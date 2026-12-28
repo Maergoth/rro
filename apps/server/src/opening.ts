@@ -1,4 +1,5 @@
 import {canHeat} from "./burners.js";
+import {STOREY} from "./commercial-walk.js";
 import {barSections} from "./dining-tables.js";
 import type {ContentRegistry} from "./content.js";
 import {dishPitModel} from "./dish-machine.js";
@@ -7,7 +8,7 @@ import {floorAccess} from "./floor-visits.js";
 import type {Database} from "./types.js";
 
 export const cleaningTools={"mop-bucket":"mop",broom:"broom",vacuum:"vacuum"} as const;
-type Fixture={id:string,definitionId:string,x:number,y:number,rotation:number,width?:number,height?:number,rank?:number,state:string,wear:number};
+type Fixture={id:string,definitionId:string,x:number,y:number,level?:number,rotation:number,width?:number,height?:number,rank?:number,state:string,wear:number};
 type Plan={objects:Fixture[],width:number,height:number,entrance:{x?:number},pos:{tablets:boolean,terminalIds:string[]}};
 type Item={id:string,label:string,level:"required"|"recommended"|"optional",have:number,need:number,
   detail:string,definitionIds:string[],action?:"floor"|"door"|"supplies",fix?:{id:string,issue:"access"|"repair"}};
@@ -15,13 +16,14 @@ type Item={id:string,label:string,level:"required"|"recommended"|"optional",have
 // Furnished properties include the three tools in the original janitor bay.
 // A purchased unit of the same kind replaces the included one at its own bay.
 export function cleaningBays(plan:Pick<Plan,"objects">,included:boolean,dock:{x:number,y:number}|null){
-  const bays:Record<string,{x:number,y:number,rank:number,objectId?:string}>={};
+  const bays:Record<string,{x:number,y:number,elevation?:number,rank:number,objectId?:string}>={};
   for(const [sku,tool] of Object.entries(cleaningTools)){
     const unit=plan.objects.filter(o=>o.definitionId===sku && canHeat(o.state,o.wear))
       .sort((a,b)=>(b.rank??1)-(a.rank??1))[0];
     if(unit){
       const w=unit.width??1,h=unit.height??1;
-      bays[tool]={x:unit.x+(unit.rotation%180?h:w)/2,y:unit.y+(unit.rotation%180?w:h)/2,rank:unit.rank??1,objectId:unit.id};
+      bays[tool]={x:unit.x+(unit.rotation%180?h:w)/2,y:unit.y+(unit.rotation%180?w:h)/2,rank:unit.rank??1,objectId:unit.id,
+        ...(unit.level?{elevation:unit.level*STOREY}:{})};
     }else if(included && dock)bays[tool]={...dock,rank:1};
   }
   return bays;

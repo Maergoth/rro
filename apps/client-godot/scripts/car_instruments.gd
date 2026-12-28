@@ -163,7 +163,7 @@ func energy_face() -> String:
 	var icon:='<path fill="#dbebfa" d="M-28 68V53Q-28 51-26 51H-19Q-17 51-17 53V68H-15V70H-30V68Z"/><rect x="-26" y="53" width="7" height="5" fill="#121d29"/><path d="M-17 61Q-14 61-14 64V66Q-11 70-11 65V56L-14 53" stroke="#dbebfa" stroke-width="2" fill="none"/>'
 	if electric:
 		icon='<rect x="-29" y="54" width="17" height="12" rx="2" stroke="#70efda" stroke-width="2" fill="none"/><path d="M-10 57H-8V63H-10ZM-19 54L-24 61H-21L-22 66L-17 59H-20Z" fill="#70efda"/>'
-	return icon+'<g transform="translate(-35 72)">'+energy_segments("#33495a")+'</g>'
+	return '<g transform="translate(-5 0)">'+icon+'</g>'+'<g transform="translate(-35 72)">'+energy_segments("#33495a")+'</g>'
 
 func face(mph:bool) -> Texture2D:
 	var key:="%d-%d-%s-%s-%s"%[style,tier,glow,mph,digital]
@@ -321,15 +321,19 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 	backing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(energy_panel)
 	energy_panel.add_child(backing)
+	# Sprite centres sort differently as the driver looks around. Keep the
+	# fill and text above the face without disabling depth against the rim.
+	energy_bar.render_priority=1
 	energy_bar.texture=energy_strip
 	energy_bar.region_enabled=true
 	energy_bar.pixel_size=.001/3.
 	energy_bar.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	energy_panel.add_child(energy_bar)
 	energy_label.position=Vector3(.014,.005,.001)
+	energy_label.render_priority=1
 	energy_label.font=digits
 	energy_label.font_size=64
-	energy_label.pixel_size=.00030
+	energy_label.pixel_size=.00026
 	energy_label.outline_size=0
 	energy_label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	energy_panel.add_child(energy_label)

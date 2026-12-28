@@ -51,6 +51,34 @@ func _initialize() -> void:
 func check(ok:bool,message:String) -> void:
 	if not ok and failures.size()<16:failures.append(message)
 
+func inspect_stop_lines() -> void:
+	# Opposing lanes round to slightly different distances on a large map.
+	# Preserve arrival order and keep both halves of a divided turn together.
+	var flow:=Traffic.new()
+	var path:=Traffic.Circuit.new()
+	path.approaches=PackedFloat64Array([20.,30.,90.])
+	path.crossings=PackedVector2Array([Vector2.ZERO,Vector2(10.,0.),Vector2(70.,0.)])
+	var lead:={"id":Vector2i(0,1),"point":Vector2.ZERO,"dir":Vector2.RIGHT,"d":20.,"path":path}
+	var first:={"id":Vector2i(0,2),"point":Vector2(0.,-11.0002),"dir":Vector2.DOWN,"d":9.,"path":path}
+	var last:={"id":Vector2i(0,3),"point":Vector2(-10.9998,0.),"dir":Vector2.RIGHT,"d":9.,"path":path}
+	flow.cars={lead.id:lead,first.id:first}
+	flow.reserve()
+	flow.time+=1.
+	flow.cars[last.id]=last
+	lead.point=Vector2(9.5,0.)
+	lead.d=29.5
+	flow.reserve()
+	check(flow.junctions.get(Vector2.ZERO)==lead.id,"Released inside a divided junction")
+	lead.point=Vector2(14.,0.)
+	lead.d=34.
+	flow.reserve()
+	check(flow.junctions.get(Vector2.ZERO)==lead.id,"Released before clearing the second crossing")
+	lead.point=Vector2(19.2,0.)
+	lead.d=39.2
+	flow.reserve()
+	check(flow.junctions.get(Vector2.ZERO)==first.id,"Stop-line rounding overrode arrival order")
+	flow.free()
+
 func inspect(flow:Traffic,project:Dictionary) -> void:
 	var expected:int=project.network.edges.size()*2
 	var side:=-1. if project.region.begins_with("gb-") or project.region.begins_with("jp-") else 1.
@@ -166,6 +194,7 @@ func inspect_vehicle(flow:Traffic) -> void:
 	check(flow.cars.is_empty(),"No retirement")
 
 func run() -> void:
+	inspect_stop_lines()
 	var weights:=Traffic.catchments({"ordinary":[{"model":"plot","x":6000,"z":4480},
 		{"model":"house","x":161,"z":161},{"model":"studio","x":1,"z":1}]})
 	check(weights[Vector2i(1,1)]==4 and weights[Vector2i(0,0)]==3 and weights.size()==7,"Traffic should follow households and skip vacant lots")

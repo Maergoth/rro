@@ -46,8 +46,9 @@ static func room(floor_data:Dictionary,area:Rect2i,door:int,style:String) -> voi
 				var opening:="door" if x==door else "window" if x%6 in [1,2,3,4] and abs(x-door)>1 else "solid"
 				wall(floor_data,p,"south",opening,style)
 
-static func fixture(floor_data:Dictionary,definition:String,x:int,y:int,r:=0) -> void:
-	floor_data.objects.append({"id":definition+str(x)+"-"+str(y),"definitionId":definition,"rotation":r,"x":x,"y":y})
+static func fixture(floor_data:Dictionary,definition:String,x:int,y:int,r:=0,level:=0) -> void:
+	var id:=definition+str(x)+"-"+str(y)+("-up" if level else "")
+	floor_data.objects.append({"id":id,"definitionId":definition,"rotation":r,"x":x,"y":y,"level":level})
 
 static func plan() -> Dictionary:
 	var loft:={"cells":[],"walls":[],"objects":[]}
@@ -73,8 +74,15 @@ static func plan() -> Dictionary:
 	for y in [11,15,19]:fixture(layout,"table-four",20,y)
 	fixture(layout,"table-two",7,17)
 	fixture(layout,"table-four",34,13)
-	fixture(loft,"large-planter",20,5)
-	fixture(loft,"plants",12,3)
+	fixture(layout,"large-planter",20,5,0,1)
+	fixture(layout,"plants",12,3,0,1)
+	fixture(layout,"table-two",7,17,0,1)
+	fixture(layout,"table-four",16,15,90,1)
+	fixture(layout,"range",15,3,0,1)
+	fixture(layout,"bar-well",14,9,0,1)
+	fixture(layout,"pos-terminal",11,14,0,1)
+	for c in loft.cells:
+		if c.x>=15 and c.x<18 and c.y<9:c.surfaceId="rubber-kitchen"
 	return layout
 
 func district_view(view:Room) -> Ground:
@@ -106,9 +114,54 @@ static func intersects(points:PackedVector3Array,start:Vector3,end:Vector3) -> b
 		if Geometry3D.segment_intersects_triangle(start,end,points[i],points[i+1],points[i+2])!=null:return true
 	return false
 
+func check_service(view:Room,layout:Dictionary) -> void:
+	var motion:=preload("res://scripts/movement.gd").new()
+	var tiles:=PackedByteArray()
+	tiles.resize(layout.width*layout.height)
+	motion.map={"width":layout.width,"height":layout.height,"cells":tiles,"boxes":[],
+		"stairs":layout.site.stairs,"upper":[{"cells":tiles.duplicate(),"boxes":[[10.,6.,13.,9.]]}]}
+	motion.position=Vector2(9.9,7.5)
+	check(motion.allowed(Vector2(10.1,7.5)),"Upper fixture blocked the ground floor")
+	motion.elevation=3.
+	check(not motion.allowed(Vector2(10.1,7.5)),"Upstairs fixture has no collision")
+	view.coworkers._build(view,layout.merged({"collision":motion.map},true))
+	var used:Array[Vector3]=[]
+	var serving:=view.coworkers._spot(view,"table-two7-17-up","server",used)
+	check(is_equal_approx(serving.y,3.),"Server walked to a downstairs seat")
+	var actor:=Node3D.new()
+	view.room.add_child(actor)
+	var bottom:=Vector3(3.25,0.,7.25)
+	var top:=Vector3(3.25,3.,3.75)
+	actor.position=bottom
+	var worker:={"actor":actor,"goal":bottom,"yaw":0.,"path":[]}
+	for target:Vector3 in [top,bottom]:
+		view.coworkers._route(view,worker,target,1000 if target==top else 3000)
+		check(worker.path.size()>=8,"Coworker did not queue both landings")
+		for i in 180:
+			motion.advance_walk(worker,1./60.)
+			var p:=actor.position
+			check(absf(p.y-clampf(7.-p.z,0.,3.))<.001 and absf(p.x-3.25)<.001,"Crew left stair ramp")
+		check(actor.position.is_equal_approx(target),"Coworker missed service level")
+	actor.free()
+
+func check_delivery(view:Room) -> void:
+	var lens:=preload("res://scripts/table_camera.gd").new()
+	for id:String in ["table-two7-17-up","table-two7-17"]:
+		var table:Node3D=view.placed[id]
+		var slot:=table.global_transform.translated(Vector3.UP*.77)
+		lens.focus(view,"server",{0:{"plate":slot,"drink":slot,"face":slot.origin+Vector3.UP*.52}})
+		lens.update(.5)
+		check(table.is_visible_in_tree(),"Hidden handoff target "+id)
+		var level:Node3D=view.commercial.upper[0].root
+		check(level.is_visible_in_tree()==id.ends_with("-up"),"Wrong deck in delivery camera "+id)
+		check(not view.commercial.ceilings[1].is_visible_in_tree(),"Ceiling obscured handoff "+id)
+		lens.finish()
+		check(view.commercial.ceilings[1].is_visible_in_tree(),"Closing a delivery did not restore the loft")
+
 func check_rays(view:Room) -> void:
 	var pose:=Transform3D(Basis(Vector3.UP,PI*.5),Vector3(33.,4.,-58.))
 	view.room.transform=pose
+	check_delivery(view)
 	var data:=RayScene.new().build(view)
 	check(data.vertices.size()==data.colors.size()*3,"Ray material and triangle count disagree")
 	for p:Vector2 in [Vector2(3.2,6.21),Vector2(10.65,14.1),Vector2(14.22,7.38)]:
@@ -154,10 +207,20 @@ func run() -> void:
 	check(site.high.get_node("Level1").position.y==3.,"Upper floor rise")
 	check(view.weather.windows.any(func(l):return l.position.y>3.),"Upper windows missing daylight")
 	check(view.overhead.any(func(l):return l.position.y>3.),"Missing upper fixtures")
+	check(view.placed.size()==layout.objects.size(),"Some live floor equipment has no model")
+	for obj in layout.objects:
+		var p:Vector3=view.placed[obj.id].position
+		check(floori(p.y/3.)==obj.level,"Equipment on wrong deck "+obj.id)
+	check(view.placed["table-two7-17-up"].position.is_equal_approx(view.placed["table-two7-17"].position+Vector3.UP*3.),"Stacked dining seats drifted")
+	check(view.bar_art.stations.has("bar-well14-9-up"),"Upper bar rail missing")
+	check(view.interiors.hood_lights.size()==2 and view.interiors.hood_lights.back().y>4.9,"Upstairs hood below ceiling")
+	check(view.interiors.in_kitchen(Vector3(7.8,5.,2.)) and not view.interiors.in_kitchen(Vector3(9.8,5.,2.)) and view.interiors.in_kitchen(Vector3(9.8,2.,2.)),"Lighting crossed between floors")
+	check(view.interiors.pendants.any(func(p):return p.y>5.),"Missing upper table pendants")
 	check(view.outside.has("garden") and view.mounts.has("3/space") and view.parked.has("display"),"Missing physical outdoor objects")
 	check(view.lot.get_node("Parking3").position.is_equal_approx(Vector3(15.75,0,19.)),"Rotated parking center")
 	check(view.lot.get_node("Parking3").basis.z.dot(Vector3.LEFT)>.99,"Rotated parking direction")
 	check(site.high.get_node("Level1/Deck1").layers & (1<<14)!=0,"Missing district shadow caster")
+	check_service(view,layout)
 	check_rays(view)
 	view.weather.update(view,{"localTime":"15:30","weather":{"cloud":.27}})
 	if directory:
@@ -182,6 +245,7 @@ func run() -> void:
 	root.add_child(studio)
 	var selected:=layout.merged(layout.site.upper[0],true)
 	selected.editLevel=1
+	selected.objects=layout.objects.filter(func(o):return o.level==1)
 	selected.belowCells=layout.cells
 	selected.parking=[]
 	selected.outside=[]
@@ -193,7 +257,7 @@ func run() -> void:
 	check(studio.scenery._stairs==[Rect2(2.5,4,1.5,3)],"Editor ground hid stairs")
 	check(studio.scenery.has_node("Branches"),"Missing district tree detail in studio")
 	check(not studio.commercial.high.visible and studio.dressing.get_node("WalnutStair").position.y==-3.,"Wrong selected floor height")
-	check(studio.placed.has("large-planter20-5") and not studio.placed.has("host-stand15-19"),"Floors combined while editing")
+	check(studio.placed.has("large-planter20-5-up") and studio.placed["table-two7-17-up"].position.y==0. and not studio.placed.has("host-stand15-19"),"Floors combined while editing")
 	if directory:await capture(studio,"studio","upper",Vector3(27.,20.,31.),Vector3(11.,0.,11.))
 	var vacant:=layout.merged({"editLevel":0,"cells":[],"walls":[],"objects":[],"site":{"upper":[],"stairs":[]},"entrance":{}},true)
 	studio.stage(vacant)

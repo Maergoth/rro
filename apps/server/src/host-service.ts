@@ -1,6 +1,8 @@
 import { ApiError, type Database,type FurnitureDefinition,type Snapshot } from "./types.js";
 import type {ContentRegistry} from "./content.js";
 import {servicePositions} from "./movement.js";
+import {stairFootprint,type CommercialSite} from "./commercial-site-record.js";
+import {STOREY} from "./commercial-walk.js";
 import {unloadSettings} from "./dishware.js";
 import {freeTables,floorAccess} from "./floor-visits.js";
 import {getLayout} from "./layout-service.js";
@@ -60,7 +62,7 @@ export function giveMenu(escort:Escort,input:unknown,now:number){
 }
 export type Turnover={table:string,guests:number,covers:number,spotless:boolean,piles?:number[],prebus?:boolean};
 
-type Plan={width:number,objects:{id:string,x:number,y:number,rotation:number,definitionId:string,width:number,height:number}[],
+type Plan={width:number,site?:CommercialSite,objects:{id:string,x:number,y:number,level?:number,rotation:number,definitionId:string,width:number,height:number}[],
   cells:{x:number,y:number,walkable:number,roomTag:string}[],walls:{x:number,y:number,edge:string}[]};
 const capacity=(tables:Table[])=>tables.reduce((sum,t)=>sum+t.seats,0);
 export function tableLabel(tables:Table[]){return tables.map(t=>t.label).join("+")}
@@ -72,7 +74,7 @@ export function tableGroups(layout:Snapshot["layout"],furniture:ReadonlyMap<stri
   if(size<1 || size>16 || limit<1)return [];
   const single=open.filter(t=>t.seats>=size).map(t=>[t]);
   if(size===1 || limit<2 || capacity(open)<size)return single;
-  const {cells,walls,width}=layout as Plan;
+  const {width,site}=layout as Plan;
   const objects=servicePositions((layout as Plan).objects,layout.tableSlides);
   // Counter guests sit together along the rail. Never join a row of stools
   // across an aisle to a freestanding table or around a corner.
@@ -81,23 +83,29 @@ export function tableGroups(layout:Snapshot["layout"],furniture:ReadonlyMap<stri
   if(single.length)open=open.filter(t=>counter.has(counterId(t.tableObjectId)));
   if(capacity(open)<size)return single;
   const cell=(x:number,y:number)=>x+width*y;
-  const floor=new Map(cells.filter(c=>c.walkable).map(c=>[cell(c.x,c.y),c.roomTag]));
-  const blocked=new Set<number>(),edges=new Set<string>();
-  for(const {x,y,edge} of walls){
-    const n=cell(x,y),m=n+(edge==="east"?1:edge==="west"?-1:edge==="south"?width:-width);
-    edges.add(n+":"+m);edges.add(m+":"+n);
-  }
-  const bounds=new Map<string,{x:number,y:number,w:number,h:number,fixed:boolean}>();
+  const decks=[layout as Plan,...site?.upper??[]].map(({cells,walls},level)=>{
+    const floor=new Map(cells.filter(c=>c.walkable).map(c=>[cell(c.x,c.y),c.roomTag]));
+    const blocked=stairFootprint({site},width,level),edges=new Set<string>();
+    for(const {x,y,edge} of walls){
+      const n=cell(x,y),m=n+(edge==="east"?1:edge==="west"?-1:edge==="south"?width:-width);
+      edges.add(n+":"+m);edges.add(m+":"+n);
+    }
+    return {floor,blocked,edges};
+  });
+  const bounds=new Map<string,{x:number,y:number,w:number,h:number,level:number,fixed:boolean}>();
   for(const o of objects){
     const d=furniture.get(o.definitionId);if(!d)continue;
     const w=o.rotation%180?d.height:d.width,h=o.rotation%180?d.width:d.height;
-    bounds.set(o.id,{x:o.x,y:o.y,w,h,fixed:/booth|banquette/.test(o.definitionId)});
-    for(let y=o.y;y<o.y+h;y++)for(let x=o.x;x<o.x+w;x++)blocked.add(cell(x,y));
+    const level=o.level??0,deck=decks[level];
+    if(!deck)continue;
+    bounds.set(o.id,{x:o.x,y:o.y,w,h,level,fixed:/booth|banquette/.test(o.definitionId)});
+    for(let y=o.y;y<o.y+h;y++)for(let x=o.x;x<o.x+w;x++)deck.blocked.add(cell(x,y));
   }
   function adjacent(a:Table,b:Table){
     const left=counterId(a.tableObjectId),right=counterId(b.tableObjectId);
     const l=bounds.get(left),r=bounds.get(right);
-    if(!l || !r)return false;
+    if(!l || !r || l.level!==r.level)return false;
+    const {floor,blocked,edges}=decks[l.level]!;
     if(counter.has(left) || counter.has(right)){
       const turn=counter.get(left);
       if(turn===undefined || turn!==counter.get(right))return false;
@@ -182,14 +190,22 @@ export function joinRows(db:Database,reg:ContentRegistry,party:string,shift:stri
   if(rows.length<2)return;
   const house=String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)!.restaurant_id);
   const layout=getLayout(db,reg,house,false);
-  const {width,cells,walls,objects}=layout as Plan;
+  const {width,site,objects}=layout as Plan;
   const moving=new Set(rows.map(t=>t.tableObjectId));
   const positions=servicePositions(objects,layout.tableSlides);
   const slides=layout.tableSlides as {id:string,x:number,y:number}[];
   const fixtures=positions.filter(o=>moving.has(o.id) && ["table-two","table-four"].includes(o.definitionId));
+  if(fixtures.length<2)return;
+  const level=fixtures[0]!.level??0;
+  const deck=level?site?.upper[level-1]:layout as Plan;
+  if(!deck || fixtures.some(o=>(o.level??0)!==level))return;
+  const {cells,walls}=deck;
+  const obstacles=[...positions,...objects].filter(o=>(o.level??0)===level);
   const add=db.prepare("INSERT OR IGNORE INTO party_table_slides(party_id,object_id,x,y) VALUES(?,?,?,?)");
-  const workers=db.prepare("SELECT position_x x,position_y y FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL").all(shift);
+  const workers=db.prepare(`SELECT position_x x,position_y y FROM shift_presences
+    WHERE service_shift_id=? AND left_at IS NULL AND abs(elevation-?)<0.5`).all(shift,level*STOREY);
   const safe=new Set(cells.filter(c=>c.roomTag==="dining" && c.walkable).map(c=>c.y*width+c.x));
+  for(const cell of stairFootprint({site},width,level))safe.delete(cell);
   for(const w of walls){
     const i=w.y*width+w.x;
     safe.delete(i);safe.delete(i+(w.edge==="east"?1:w.edge==="west"?-1:w.edge==="south"?width:-width));
@@ -214,7 +230,7 @@ export function joinRows(db:Database,reg:ContentRegistry,party:string,shift:stri
         let clear=true;
         for(let y=y1;y<y2;y++)for(let x=x1;x<x2;x++)if(!safe.has(y*width+x))clear=false;
         if(!clear || workers.some(w=>Number(w.x)>x1-.2 && Number(w.x)<x2+.2 && Number(w.y)>y1-.2 && Number(w.y)<y2+.2))continue;
-        if([...positions,...objects].some(o=>{
+        if(obstacles.some(o=>{
           const def=o;
           return o.x<x2 && o.y<y2 && o.x+(o.rotation%180?def.height:def.width)>x1 &&
             o.y+(o.rotation%180?def.width:def.height)>y1;

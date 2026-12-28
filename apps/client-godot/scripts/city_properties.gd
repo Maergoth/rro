@@ -8,6 +8,9 @@ const Tour=preload("res://scripts/city_tour.gd")
 const Realty=preload("res://scripts/street_realty.gd")
 const Art=preload("res://scripts/scenery.gd")
 var realty:=Realty.new()
+# Furniture meshes are shared by catalogue ID within this district. Each
+# room retains its own instances, lighting, door state and collision.
+var furnishing_art:=Tour.Room.HomeArt.new()
 var tenants:={}
 var tours:={}
 var exits:={}
@@ -17,6 +20,13 @@ var boards:={}
 var parcels:={}
 var large:Array=[]
 var commercial:Array=[]
+var riding:=false
+var sliced:=false
+var staging:Dictionary={}
+var last_position:=Vector2.INF
+var queued:Array[Dictionary]=[]
+var pending_boards:Array[Dictionary]=[]
+var retired:Array[String]=[]
 
 func setup(city) -> void:
 	var apartment:Dictionary=city.trip.unit
@@ -113,14 +123,20 @@ func sign_at(city,lot:Dictionary,at:Vector2) -> void:
 	board.set_process(false)
 	board._paint=city.paint
 	board.position=city.world(point,city.ground.height_at(point))
-	if lot.get("side","") in ["east","west"]:board.rotation.y=PI*.5
+	if lot.get("lateral",false) or lot.get("side","") in ["east","west"]:board.rotation.y=PI*.5
 	var title:String={"restaurant":lot.address,"studio":"Apartments","plot":"Land","house":"House","manor":"Manor"}[lot.model]
 	realty.post(board,{"point":Vector2.ZERO,"listingId":lot.model,"title":lot.get("title",title)})
 	board._bake(board)
 	boards[lot.id]=board
 	city.ground.register_block(board)
 
+func cancel_stage() -> void:
+	if not staging:return
+	staging.block.queue_free()
+	staging={}
+
 func clear(city,id:String) -> void:
+	if staging.get("id")==id:cancel_stage()
 	exits.erase(id)
 	if not city.active.has(id):return
 	for key in tours.get(id,[]):city.tours.erase(key)
@@ -134,29 +150,94 @@ func listings(city,list:Array) -> void:
 	commercial=list
 	city.focus=Vector2.INF
 
-func stream(city,at:Vector2) -> void:
+# Schedule from the latest survey, never from an old route after a turn,
+# a property edit or a tow. Keep the near collision ring synchronous.
+func pump(city,at:Vector2) -> void:
+	var until:=Time.get_ticks_usec()+1100
+	if pending_boards:sign_at(city,pending_boards.pop_back(),at)
+	if retired:clear(city,retired.pop_back())
+	if Time.get_ticks_usec()>=until:return
+	if staging:
+		advance(city,until)
+		return
+	if queued:
+		var job:Dictionary=queued.pop_back()
+		build(city,job.lot,job.close,true)
+
+func advance(city,until:int) -> void:
+	var shell:Block=staging.block
+	while shell.parts:
+		shell.assemble()
+		if Time.get_ticks_usec()>=until:return
+	if staging.remaining:
+		var row:Array=staging.remaining.back()
+		var key:String=row[0].id
+		if not staging.rooms.has(key):
+			var tour:=Tour.new()
+			tour.begin(staging.block,row[0],row[1])
+			staging.rooms[key]=tour
+		if staging.rooms[key].advance(city,staging.block,until):
+			staging.remaining.pop_back()
+		return
+	var ready:=staging
+	staging={}
+	var id:String=ready.id
+	clear(city,id)
+	var block:Block=ready.block
+	city.buildings.append(block)
+	city.ground.register_block(block)
+	for key in ready.rooms:
+		ready.rooms[key].publish(city)
+		city.tours[key]=ready.rooms[key]
+	tours[id]=ready.rooms.keys()
+	city.active[id]=block
+	built[id]=ready.close
+	block.show()
+
+func collect(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
+	var gap:=at.distance_squared_to(city.point(lot.sign))
+	if gap<=82.*82. and not boards.has(lot.id):
+		if sliced and gap>28.*28.:pending_boards.append(lot)
+		else:sign_at(city,lot,at)
+	consider(city,at,lot,nearby)
+
+func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
+	var cold:=not last_position.is_finite() or last_position.distance_squared_to(at)>100.*100.
+	last_position=at
+	if cold or (rolling and not riding):cancel_stage()
+	sliced=not cold and (incremental or rolling)
 	for id in exits.keys():
 		var room:Tour=exits[id]
 		if room.bounds.grow(Tour.SHOULDER).has_point(at):continue
 		clear(city,id)
 		city.focus=Vector2.INF
-	if at.distance_squared_to(city.focus)<16.:return
+	if not cold and rolling==riding and at.distance_squared_to(city.focus)<16.:
+		pump(city,at)
+		return
+	riding=rolling
+	queued.clear()
+	pending_boards.clear()
+	retired.clear()
 	city.focus=at
 	var nearby:={}
 	var key:=Vector2i((at/160.).floor())
 	for z in range(key.y-2,key.y+3):
 		for x in range(key.x-2,key.x+3):
 			for lot:Dictionary in city.origins.get(Vector2i(x,z),[]):
-				sign_at(city,lot,at)
-				consider(city,at,lot,nearby)
+				collect(city,at,lot,nearby)
 	for lot:Dictionary in large:
-		sign_at(city,lot,at)
-		consider(city,at,lot,nearby)
+		collect(city,at,lot,nearby)
 	for lot:Dictionary in commercial:sign_at(city,lot,at)
 	for id in city.active.keys():
-		if not nearby.has(id):clear(city,id)
+		if not nearby.has(id):
+			if sliced:retired.append(id)
+			else:clear(city,id)
 	for id in boards.keys():
 		if at.distance_to(city.flat(boards[id].position))>96.:remove_board(id)
+
+	if staging and (not nearby.has(staging.id) or at.distance_to(staging.at)>75.):cancel_stage()
+	queued.sort_custom(func(a,b):return a.distance>b.distance)
+	pump(city,at)
 
 func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	var number:=int(lot.lot)
@@ -165,25 +246,54 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	if foundation:p=at.clamp(Vector2(lot.x,lot.z),Vector2(lot.x+lot.width,lot.z+lot.depth))
 	var distance:=at.distance_to(p)
 	var manor:bool=lot.model=="manor"
-	if distance>(520. if manor else 185.):return
+	var radius:=520. if manor else 185.
+	if distance>radius+(42. if city.active.has(lot.id) else 0.):return
 	var vacant:bool=lot.model=="plot" and not tenants.has(number)
 	if vacant and lot.width>100.:return
 	nearby[lot.id]=true
-	if vacant:
+	if exits.has(lot.id):return
+	var loaded:bool=built.get(lot.id,false)
+	# Preserve an already open room along the block. A passing vehicle
+	# needs its facade, glazing, stairs and solids, not three home editors.
+	# Compact blocks now have up to a dozen houses inside the old 43 m
+	# radius. Allow a sprint to the doorway while avoiding a whole block of
+	# furnished apartments behind the driver. Large deeds use the plot edge.
+	var entry_radius:=35. if manor else 22.
+	var close:bool=not vacant and (distance<entry_radius+20. if loaded else not riding and distance<entry_radius)
+	if staging.get("id")==lot.id:
+		if staging.close==close:return
+		cancel_stage()
+	if city.active.has(lot.id) and (vacant or loaded==close):return
+	if sliced:
+		# Newly discovered lots need a solid street shell before their tour.
+		if close and not city.active.has(lot.id):build(city,lot,false)
+		if close or distance>32.:
+			queued.append({"distance":distance,"lot":lot,"close":close})
+			return
+	build(city,lot,close)
+
+func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
+	var number:=int(lot.lot)
+	var foundation:Dictionary=tenants.get(number,{}).get(0,{}).get("foundation",{})
+	var manor:bool=lot.model=="manor"
+	if lot.model=="plot" and not tenants.has(number):
 		if city.active.has(lot.id):return
 		var grove:Block=city.make_block(lot.padCm*.01,lot.id)
+		grove.city_bounds=Rect2(lot.x,lot.z,lot.width,lot.depth)
 		Frontage.plant_vacant(grove,city.region,lot)
 		grove._bake(grove)
 		city.ground.register_block(grove)
 		city.active[lot.id]=grove
 		return
-	if exits.has(lot.id):return
-	var close:bool=distance<(64. if built.get(lot.id,false) else 43.)
-	if built.get(lot.id)==close:return
-	if city.active.has(lot.id):clear(city,lot.id)
+	if not stage and city.active.has(lot.id):clear(city,lot.id)
 	var block:Block=city.make_block(lot.padCm*.01,lot.id)
+	block.city_bounds=Rect2(lot.x,lot.z,lot.width,lot.depth)
+	if lot.get("lateral",false):block.basis=Basis(Vector3(0.,0.,-1.),Vector3.UP,Vector3.RIGHT)
+	if stage:
+		block.hide()
+		city.buildings.erase(block)
 	var occupants:Dictionary=tenants.get(number,{})
-	var model:Dictionary=city.houses.manors[lot.variant] if manor else city.houses.studio
+	var model:Dictionary=city.houses.manors[lot.variant] if manor else city.houses.get(lot.get("homePlan","studio"),city.houses.studio)
 	var units:=occupants.duplicate()
 	var apartments:bool=lot.model=="studio"
 	if previews.has(number):
@@ -203,16 +313,25 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 		place.sharedFloors=floors
 		place.flatOnly=not places.is_empty()
 		if place.flatOnly:place.id=lot.id+"/"+str(i)
-		block.facade(place,city.region)
+		if stage:block.custom_property(place,block.parts)
+		else:block.facade(place,city.region)
 		places.append([place,unit,visit])
 		if not close and not occupants:break
 	if manor and not foundation:
-		Garden.plant(block,city.region,int(lot.variant),Vector2(lot.x+250.,lot.z+250.),lot.facing,places.front()[0])
+		Garden.plant(block,city.region,int(lot.variant),Vector2(lot.x+250.,lot.z+250.),lot.facing,places.front()[0],block.parts if stage else null)
 	elif lot.width<=100. and not foundation:
-		Frontage.approach(block,city.ground,lot,places.front()[0])
+		if stage:block.parts.append(Frontage.approach.bind(block,city.ground,Frontage.local_lot(lot),places.front()[0]))
+		else:Frontage.approach(block,city.ground,Frontage.local_lot(lot),places.front()[0])
+	if stage:
+		block.parts.append(block._bake.bind(block))
+		block.parts.append(block.window_detail.bind(close))
+		var remaining:=places.filter(func(row):return row[2])
+		remaining.reverse()
+		staging={"id":lot.id,"close":close,"block":block,"remaining":remaining,"rooms":{},"at":last_position}
+		return
 	block._bake(block)
-	city.ground.register_block(block)
 	block.window_detail(close)
+	city.ground.register_block(block)
 	tours[lot.id]=[]
 	for row in places:
 		if not row[2]:continue
@@ -224,16 +343,35 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	city.active[lot.id]=block
 	built[lot.id]=close
 
+# Shared with the server's default exterior so a purchase or an updated
+# door lock never repaints the house. Every apartment shares one palette.
+const STOCK_FINISHES:=[
+	["cream","gable","pine"],["terracotta","hip","slate"],["sky","gable","ocean"],
+	["white","hip","chestnut"],["sand","gable","slate"],["sage","hip","pine"],
+	["cream","hip","ocean"],["sand","gable","chestnut"],["sage","gable","slate"],
+	["white","hip","slate"],["sky","hip","slate"],["cream","gable","chestnut"]]
+
+static func stock_exterior(lot:Dictionary) -> Dictionary:
+	var id:String=lot.id
+	var key:=0
+	for i in id.length():key=(31*key+id.unicode_at(i))%65521
+	var selected:Array=STOCK_FINISHES[key%STOCK_FINISHES.size()]
+	return {"wallColorId":selected[0],"roof":{"styleId":selected[1],"colorId":selected[2]}}
+
 func make_place(city,lot:Dictionary,unit:Dictionary,index:int,visit:bool) -> Dictionary:
+	var lateral:bool=lot.get("lateral",false)
+	if lateral:lot=Frontage.local_lot(lot)
 	var place:={"id":lot.id,"kind":"home","name":lot.address,"x":lot.centerX,"z":lot.centerZ,
 		"facing":lot.facing,"style":posmod(hash(lot.id),Block.PAINT.size()),"cityLot":true,
 		"mine":unit.get("mine",false),"lit":true,"accessible":unit.get("accessible",true),
-		"residential":true,"stories":unit.snapshot.levels.size(),"hasGarage":unit.get("hasGarage",lot.model=="house"),
+		"residential":true,"stories":unit.snapshot.levels.size(),
+		"hasGarage":lot.model=="house" and lot.width>=21.1 and lot.get("hasGarage",true) and unit.get("hasGarage",true),
 		"snapshot":unit.snapshot,"exterior":unit.get("exterior",{}),"walkAllFloors":visit,"parcelShape":"single"}
+	if not place.exterior and lot.model in ["house","studio"]:place.exterior=stock_exterior(lot)
 	if unit.has("foundation"):
 		place.foundation=unit.foundation
-		place.x=unit.foundation.x
-		place.z=unit.foundation.z+lot.facing*(float(unit.snapshot.height)*.25-Block.Facade.front_z(place))
+		place.x=-unit.foundation.z if lateral else unit.foundation.x
+		place.z=(unit.foundation.x if lateral else unit.foundation.z)+lot.facing*(float(unit.snapshot.height)*.25-Block.Facade.front_z(place))
 	if lot.model=="studio":
 		place.apartmentStories=int(lot.stories)
 		place.apartmentFloor=index

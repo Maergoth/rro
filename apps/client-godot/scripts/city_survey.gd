@@ -221,18 +221,34 @@ func water_image(step_m:float) -> Image:
 				if l<r:image.fill_rect(Rect2i(l,z,r-l,1),Color.WHITE)
 	return image
 
+# Gates and approach paths share their lateral offset with the actual
+# threshold. Apartment stairs are open on the side of the ground landing.
 static func home_walk(lot:Dictionary) -> Vector2:
-	# Same offset as the modelled porch or stair landing in CityFrontage.
-	var place:={"x":lot.x+lot.width*.5,"facing":lot.facing,"residential":true}
-	var x:float=place.x+Facade.entry_offset(place)
+	# Work in frontage coordinates just like the block. On side streets
+	# local +Z faces east, local +X points north.
+	var lateral:bool=lot.get("lateral",false)
+	var local_x:float=-(lot.z+lot.depth*.5) if lateral else lot.x+lot.width*.5
+	var place:={"x":local_x,"facing":lot.facing,"residential":true}
+	var x:=local_x+Facade.entry_offset(place)
 	if lot.model=="studio":x+=2.35*lot.facing
-	return Vector2(x,lot.road-lot.facing*10.)
+	var z:float=lot.road-lot.facing*10.
+	return Vector2(z,-x) if lateral else Vector2(x,z)
 
-func pave(a:Vector2,b:Vector2,width:float) -> void:
+static func home_threshold(lot:Dictionary,edge:Vector2) -> Vector2:
+	var dx:float=lot.facing*Facade.FRONT
+	if lot.get("lateral",false):return Vector2(lot.centerX+dx,edge.y)
+	return Vector2(edge.x,lot.centerZ+dx)
+
+static func home_porch(lot:Dictionary) -> Vector2:
+	var threshold:=home_threshold(lot,home_walk(lot))
+	var outward:=Vector2.RIGHT if lot.get("lateral",false) else Vector2.DOWN
+	return threshold+outward*(.85 if lot.model=="studio" else 1.5)*lot.facing
+
+func pave(a:Vector2,b:Vector2,width:float,court:=0) -> void:
 	if a.distance_squared_to(b)<.001:return
 	index_line(aprons,paving.size(),a,b,absf(width)*.5+.15)
 	paving.append(Vector4(a.x,a.y,b.x,b.y))
-	paving.append(Vector4(width*.5,0.,0.,0.))
+	paving.append(Vector4(width*.5,court,0.,0.))
 
 func sidewalk(entry:Vector2,offset:float) -> Vector2:
 	# Follow the paved route itself to the sidewalk. The closest road
@@ -252,12 +268,16 @@ func sidewalk(entry:Vector2,offset:float) -> Vector2:
 		return b
 	return Vector2.INF
 
-func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float) -> void:
+func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float,threshold:=Vector2.INF,lateral:=false) -> void:
 	# Walk straight out to the angled street. If that would run across an
 	# intervening deed, try the actual frontage point instead. The renderer
 	# trims the path against the curved back edge of the public sidewalk.
 	var radius:=absf(width)*.5
-	for b:Vector2 in [Vector2(a.x,road.y),road]:
+	var straight:=Vector2(road.x,a.y) if lateral else Vector2(a.x,road.y)
+	for b:Vector2 in [straight,road]:
+		# A road may bend away from the axis of the front door. Do not
+		# finish in grass or cut a driveway off in the middle of a walk.
+		if not inside_road(b,5.5 if width<0. else 7.5):continue
 		var clear:=true
 		var bounds:=Rect2(a,Vector2.ZERO).expand(b).grow(radius)
 		var first:=Vector2i((bounds.position/pitch).floor())
@@ -271,33 +291,53 @@ func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float) 
 						clear=false
 						break
 		if not clear:continue
-		pave(a,b,width)
+		if threshold.is_finite() and b==straight:
+			pave(threshold,b,width)
+		else:
+			if threshold.is_finite():pave(threshold,a,width)
+			pave(a,b,width)
 		return
+	if threshold.is_finite():pave(threshold,a,width)
 
 func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 	for lot:Dictionary in project.ordinary:
+		# A field profile occupies only its own atlas pages. Negative court
+		# IDs distinguish an unpaved swath from public and private paving.
+		if lot.width>=65. and lot.depth>=65.:
+			var x:float=lot.x+lot.width*.5
+			var end:float=lot.z if lot.facing<0. else lot.z+lot.depth
+			var start:float=lot.road-lot.facing*5.9
+			pave(Vector2(x,start),Vector2(x,end-lot.facing*(lot.depth-.5)),lot.width-1.,-1)
 		if lot.model=="plot":continue
 		var edge:=home_walk(lot)
 		var road:=Vector2(lot.entrance[0],lot.entrance[1])
-		pave_home(edge,road,1.65 if lot.model=="studio" else 1.82,plots,pitch)
-		if lot.model=="house":
+		var threshold:=Vector2.INF
+		if lot.has("centerZ"):
+			threshold=home_threshold(lot,edge)
+		pave_home(edge,road,1.65 if lot.model=="studio" else 1.82,plots,pitch,threshold,lot.get("lateral",false))
+		if lot.model=="house" and not lot.get("lateral",false) and lot.width>=21.1 and lot.get("hasGarage",true):
 			var place:={"x":lot.x+lot.width*.5,"facing":lot.facing,"residential":true}
 			edge.x+=Facade.frontage_direction(place)*Facade.DRIVE-lot.facing*Facade.ENTRY_SHIFT
-			pave_home(edge,road,-4.,plots,pitch)
+			if threshold.is_finite():
+				threshold=Vector2(edge.x,threshold.y-lot.facing*(Facade.BAY_DEPTH-3.))
+			pave_home(edge,road,-4.,plots,pitch,threshold)
 	for venue:Dictionary in project.venues:
+		# Keep the entire route graph available for navigation. Only paint
+		# the commercial walk when its destination is present in the scene.
+		var court:=int(venue.venue.cell)+1
 		var access:Dictionary=venue.access
 		var normal:=Vector2(access.doorNormal[0],access.doorNormal[1])
 		var path:=PackedVector2Array()
 		for point:Array in access.path:path.append(Vector2(point[0],point[1]))
 		var road:=Vector2(access.entrance[0],access.entrance[1])
 		var entry:=path[-1]-normal*2.
-		pave(path[0]-normal*2.,Vector2(access.driveway[0],access.driveway[1]),-5.6)
-		for i in range(1,path.size()):pave(path[i-1],path[i],2.2)
+		pave(path[0]-normal*2.,Vector2(access.driveway[0],access.driveway[1]),-5.6,court)
+		for i in range(1,path.size()):pave(path[i-1],path[i],2.2,court)
 		var curb:=entry+normal*(road-entry).dot(normal)
-		if inside_road(curb,8.):pave(entry,curb,2.2)
+		if inside_road(curb,8.):pave(entry,curb,2.2,court)
 		else:
-			pave(entry,path[-1],2.2)
-			pave(path[-1],road,2.2)
+			pave(entry,path[-1],2.2,court)
+			pave(path[-1],road,2.2,court)
 
 func bind_surface(material:ShaderMaterial) -> void:
 	# RGBA32F keeps metre coordinates and integer offsets exact. A fragment

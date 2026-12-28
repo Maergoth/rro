@@ -1,5 +1,5 @@
 extends Control
-## A heading-up view of the live phone route in the chase camera.
+## A heading-up view of the live phone route in the driver's seat.
 ## The destination and the next instruction stay with the driver on exit.
 const Layers=preload("res://scripts/city_map_layers.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -13,45 +13,38 @@ var zoom:=4
 var heading:=0.
 var here:=Vector2.INF
 var stop:=Vector2.INF
-var elapsed:=0.
+var nav_screen
+var next_ms:=0
 
-func setup(host) -> void:
+func setup(host,panel) -> void:
 	city=host
-	hide()
+	nav_screen=panel
 	mouse_filter=MOUSE_FILTER_IGNORE
 	clip_contents=true
-	city.add_child(self)
-	city.resized.connect(layout)
-	layout()
-
-func layout() -> void:
-	var width:=clampf(city.size.x*.23,260.,360.)
-	size=Vector2(width,roundf(width*.65))
-	position=Vector2(22.,city.size.y-size.y-80.)
-	queue_redraw()
+	size=Vector2(panel.SIZE)
+	hide()
 
 func step(direction:int) -> void:
 	zoom=clampi(zoom+direction,0,ZOOM.size()-1)
 	queue_redraw()
+	nav_screen.screen.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func project(point:Vector2) -> Vector2:
 	return size*.5+(point-here).rotated(heading)*ZOOM[zoom]
 
-func refresh(dt:float) -> void:
-	if not city.driving():
-		hide()
-		return
-	elapsed+=dt
-	if visible and elapsed<.08:return
-	elapsed=0.
+func refresh() -> void:
+	var now:=Time.get_ticks_msec()
+	if now<next_ms:return
+	next_ms=now+125
 	var goal:=Vector2(city.destination.x,city.destination.z) if city.destination else Vector2.INF
-	if visible and here.distance_squared_to(city.player)<.01 and absf(heading-city.car.yaw)<.004 and stop==goal:return
+	if visible and here.distance_squared_to(city.player)<.01 and absf(heading-(city.car.yaw if city.driving() else city.aim))<.004 and stop==goal:return
 	here=city.player
 	stop=goal
-	heading=city.car.yaw
+	heading=city.car.yaw if city.driving() else city.aim
 	city.directions.prepare_map(city.district.project)
 	show()
 	queue_redraw()
+	nav_screen.screen.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _draw() -> void:
 	var nav=city.directions
@@ -79,6 +72,10 @@ func _draw() -> void:
 		draw_circle(route[-1],6.,GOLD)
 	draw_circle(middle,14.,INK,true,-1.,true)
 	draw_colored_polygon([middle+Vector2(0,-12),middle+Vector2(9,8),middle+Vector2(0,5),middle+Vector2(-9,8)],Color.WHITE)
+	for button:Vector2 in [nav_screen.PLUS,nav_screen.MINUS]:
+		draw_circle(button,23.,INK,true,-1.,true)
+		draw_line(button-Vector2.RIGHT*10.,button+Vector2.RIGHT*10.,Color.WHITE,3.,true)
+		if button==nav_screen.PLUS:draw_line(button-Vector2.DOWN*10.,button+Vector2.DOWN*10.,Color.WHITE,3.,true)
 	var font:=get_theme_default_font()
 	var compass:=Vector2(size.x-22.,22.)
 	draw_circle(compass,15.,INK,true,-1.,true)

@@ -37,7 +37,7 @@ func check_preferences() -> void:
 	for preset in Video.available_presets():
 		Video.preset(preset)
 		check(Video.current_preset() == preset, "Preset mismatch")
-		check(Video.values.ink==3 and Video.values.cel==0 and Video.values.rim==2, "Preset changed appearance")
+		check(Video.values.ink==3 and not Video.values.has("cel") and Video.values.rim==2, "Preset changed appearance")
 		check(Video.values.mode=="Windowed fullscreen", "Preset changed window mode")
 	Video.reset_appearance()
 	check(Video.current_preset() == Video.available_presets().back(), "Resetting appearance changed quality")

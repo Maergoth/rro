@@ -291,7 +291,7 @@ func run() -> void:
 	# Hold the pose still and verify individual switches affect actual pixels.
 	if root.size.x<=1920:
 		panel.scene.set_process(false)
-		for key in ["rim","cel","ink","shadows","lighting","aa","scale"]:
+		for key in ["rim","ink","shadows","lighting","aa","scale"]:
 			panel.switch("Appearance" if key in Video.APPEARANCE else "Quality")
 			var before: String = await pixels(panel)
 			var direction:= -1 if Video.values[key]==Video.VALUES[key].back() else 1
@@ -339,12 +339,13 @@ func run() -> void:
 	# Save a non-default look, clear the in-memory values and reload.
 	editor.guide.graphics_requested.emit()
 	game.video_panel.tabs.Appearance.pressed.emit()
-	game.video_panel.rows.cel.choices[2].pressed.emit()
+	assert(not game.video_panel.rows.has("cel"))
+	game.video_panel.rows.ink.choices[3].pressed.emit()
 	game.video_panel.done.pressed.emit()
 	Video.preset("Performance")
 	Video.reset_appearance()
 	Video.load_display(root)
-	if Video.current_preset()!="Ultra" or Video.values.cel!=2:quit(1);return
+	if Video.current_preset()!="Ultra" or Video.values.ink!=3 or Video.values.has("cel"):quit(1);return
 	# A changed appearance must survive Cancel, then allow an explicit exit
 	# without committing the draft or navigating through all earlier steps.
 	var guide = editor.guide

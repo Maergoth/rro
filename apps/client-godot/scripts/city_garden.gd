@@ -33,18 +33,25 @@ static func bay(center:Vector2,side:float) -> Vector2:
 	var inner:=1. if fposmod(center.x,40.)<20. else -1.
 	return center+Vector2(inner*(Facade.LOT*.5-Facade.PORCH-Facade.DRIVE+3.),-side*Facade.BAY_DEPTH)
 
-static func plant(block,region:String,variant:int,center:Vector2,side:float,place:Dictionary={}) -> void:
+static func plant(block,region:String,variant:int,center:Vector2,side:float,place:Dictionary={},jobs=null) -> void:
 	var art:=Yard.new()
 	art.surface=block._paint
-	drive(block,art,variant,center,side)
+	# A cancelled approach frees any unbaked rows with the hidden block.
+	block.add_child(art)
+	var steps:Array[Callable]=[drive.bind(block,art,variant,center,side)]
 	for flank:float in [-1.,1.]:
-		# The avenue and gate preserve the wide sweep into the court.
-		gate(block,center+Vector2(28.*flank,237.*side),flank,variant)
+		steps.append(gate.bind(block,center+Vector2(28.*flank,237.*side),flank,variant))
 		match variant:
-			0:avenue(block,region,center,flank,side)
-			1:parterre(block,art,region,center,flank,side)
-			2:meadow(block,art,region,center,flank,side)
-	grounds(block,art,region,variant,center,side,place)
+			0:steps.append(avenue.bind(block,region,center,flank,side))
+			1:steps.append(parterre.bind(block,art,region,center,flank,side))
+			2:steps.append(meadow.bind(block,art,region,center,flank,side))
+	steps.append(grounds.bind(block,art,region,variant,center,side,place))
+	steps.append(finish.bind(block,art))
+	if jobs!=null:jobs.append_array(steps)
+	else:
+		for step in steps:step.call()
+
+static func finish(block,art:Yard) -> void:
 	# Basin, spray and flowers retain their authored UVs and relief. Group
 	# both sides in one instancer per profile. The block owns their lifetime.
 	if art.rows:art.bake(block)

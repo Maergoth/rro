@@ -169,12 +169,12 @@ static func spray(block,p:Vector3,size:Vector3,turn:float,tone:String) -> void:
 	var axes:=Basis(Vector3.UP,turn)*Basis.from_scale(size)
 	block._foliage.append([Transform3D(axes,p),tone])
 
-static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune:=Vector2.ZERO,street_side:=0.) -> void:
+static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune:=Vector2.ZERO,street_side:=0.,ground_y:=0.) -> void:
 	var rng:RandomNumberGenerator=block._rng
 	var selection:=palette(district,rng)
 	var colors:Array
 	if not block is Survey:colors=STREET[selection] if selection<3 else PALETTES[selection]
-	var base:=Vector3(x,bed,z)
+	var base:=Vector3(x,ground_y+bed,z)
 	var narrow:=bed>.5 # Raised beds sit beside the showroom canopy.
 	var turn:=rng.randf()*TAU
 	var bias:=Vector3(prune.x,0.,prune.y)

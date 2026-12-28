@@ -337,9 +337,11 @@ test("tow updates the current city parking row, never the compact parking table"
   assert.equal(cash(),before-750);
 });
 
-test("a family home's outlet requires the car and driver together on the actual plot",t=>{
+for(const front of ["default","lateral"])test("a family home's outlet requires the car and driver together on the actual plot ("+front+")",t=>{
   const {db,id,now,call,cash}=fixture(t,ev);
-  ensureResidence(db,id,now);
+  const site=front==="lateral"?city.ordinary.find(p=>p.model==="house"&&p.lateral&&p.depth<=14):undefined;
+  if(front==="lateral")assert.ok(site);
+  ensureResidence(db,id,now,regionId,site?.area,site);
   const {lot}=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id);
   const house=city.ordinary.find(p=>p.lot===lot);
   const [x,z]=house.sign,y=house.padCm*.01;
@@ -347,8 +349,20 @@ test("a family home's outlet requires the car and driver together on the actual 
   const {spawn}=call(id,{action:"start",home:true});
   call(id,spawn);
   assert.equal(request("view").energy.canCharge,false);
-  saveCar(db).run(id,ev,regionId,city.revision,x+2,z-house.facing*3,0);
-  const near={mode:"foot",x,y,z:z-house.facing*3,yaw:0};
+  // On narrow plots the sign can be less than two metres from a side
+  // boundary. Park toward the middle of the frontage, on either axis.
+  const dx=house.lateral?-house.facing:0,dz=house.lateral?0:-house.facing;
+  const near={mode:"foot",x:x+dx,y,z:z+dz,yaw:0};
+  const park=(px,pz)=>saveCar(db).run(id,ev,regionId,city.revision,px,pz,house.lateral?Math.PI/2:0);
+  call(id,near);
+  const outside={...near,x:x-2*dx,z:z-2*dz};
+  park(outside.x,outside.z);
+  assert.equal(request("view").energy.canCharge,false,"a nearby car off the plot cannot charge");
+  park(near.x,near.z);
+  call(id,outside);
+  assert.equal(request("view").energy.canCharge,false,"a nearby driver off the plot cannot charge");
+  park(near.x+(house.lateral?0:2*Math.sign(house.centerX-x)),
+    near.z+(house.lateral?2*Math.sign(house.centerZ-z):0));
   call(id,{...near,y:y+3});
   assert.throws(()=>request("charge"),/home/);
   call(id,near);

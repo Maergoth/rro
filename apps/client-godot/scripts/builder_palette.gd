@@ -49,7 +49,6 @@ var previous:Button
 var following:Button
 var storey:Label
 var add_storey:Button
-const UPPER_GROUPS:=["Lot","Floors","Walls","Decor"]
 
 func _ready() -> void:
 	add_theme_constant_override("separation",8)
@@ -172,10 +171,10 @@ func _levels() -> void:
 	following.disabled=level>=layout.site.upper.size()
 	add_storey.disabled=not following.disabled or level>=3
 	for key in group_buttons:
-		group_buttons[key].disabled=level>0 and key not in UPPER_GROUPS
+		group_buttons[key].disabled=level>0 and key=="Patio"
 		group_buttons[key].tooltip_text="Available on the ground floor" if group_buttons[key].disabled else ""
 		group_buttons[key].add_theme_color_override("font_disabled_color",Color("7893a8"))
-	if level and group not in UPPER_GROUPS:group="Floors"
+	if level and group=="Patio":group="Floors"
 
 func _lot_card(tool:String,id:String,title:String,detail:String) -> void:
 	var card:=UI.button(cards,Rect2(),"",select_catalog.bind(tool,id),15)
@@ -275,7 +274,7 @@ func set_layout(data: Dictionary) -> void:
 	site.fit.prepare(data)
 	limits.visible=data.has("objectLimit") and data.has("outdoorLimit")
 	if limits.visible:
-		limits.text="Decor  %d / %d"%[data.objects.size(),data.objectLimit] if data.get("level",0) else "Indoor  %d / %d     ·     Patio  %d / %d"%[data.objects.size(),data.objectLimit,data.outside.size(),data.outdoorLimit]
+		limits.text="Indoor  %d / %d"%[data.objects.size(),data.objectLimit] if data.get("level",0) else "Indoor  %d / %d     ·     Patio  %d / %d"%[data.objects.size(),data.objectLimit,data.outside.size(),data.outdoorLimit]
 		limits.add_theme_color_override("font_color",UI.GOLD if data.objects.size()>=data.objectLimit or data.outside.size()>=data.outdoorLimit else UI.PAPER)
 	var opening:Dictionary=data.get("openingChecklist",{})
 	var shop:Dictionary=data.get("equipmentShop",{})
@@ -320,7 +319,12 @@ func _open_need(row:Dictionary) -> void:
 	select_catalog("select","")
 	if row.has("fix"):
 		if site.iso.eye_view:site.toggle_view()
-		for item in layout.objects:
+		var level:int=site.draft.object_level(row.fix.id)
+		if level<0:
+			site.say("This item is no longer on the plan.")
+			return
+		if level!=site.draft.level:site.go_level(level)
+		for item in site.plan.objects:
 			if item.id!=row.fix.id:continue
 			var point:Vector2=site.size*.5
 			if site.iso.placed.has(item.id):point=site.at(site.iso.placed[item.id].position)
@@ -446,7 +450,7 @@ func refresh() -> void:
 			return
 	var rotating:=query.is_empty() and group==ROTATION
 	var subset:=choices.filter(func(entry):
-		if layout.get("level",0) and entry.category not in UPPER_GROUPS:return false
+		if layout.get("level",0) and entry.category=="Patio":return false
 		if query:
 			var terms:String=entry.caption+" "+entry.category+" "+entry.id+" "+str(entry.item.get("tier",""))
 			if entry.tool=="floor":terms+=" "+str(entry.item.get("spaceType",""))
@@ -474,7 +478,6 @@ func refresh() -> void:
 		summary.text="Drag a rectangle or Shift-click a room"
 		if layout.has("site"):summary.text+=". New tiles add "+site.cash(layout.lot.buildRate)+" each."
 	elif query=="" and group=="Patio":summary.text="Click to choose a style" if site.iso.eye_view else "Click for styles or drag for the base style"
-	if query=="" and group=="Decor" and layout.get("level",0):summary.text="Upstairs decor   ·   Standard pieces only"
 	if selected:highlight(selected.tool,selected.id)
 	_budget()
 

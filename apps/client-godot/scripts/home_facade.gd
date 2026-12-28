@@ -158,7 +158,9 @@ func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,job
 	kit=artist
 	plan=snapshot
 	wall=paint
-	trim=paint.darkened(.52)
+	# Keep pale siding below display white when it catches direct sun.
+	if kit.address.get("cityLot",false) and paint.get_luminance()>.83:wall=paint.darkened(.115)
+	trim=wall.darkened(.52)
 	cover=tiles
 	width=plan.width*.5
 	depth=plan.height*.5
@@ -183,6 +185,10 @@ func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,job
 		var flat_only:bool=kit.address.get("flatOnly",false)
 		var occupied:Array=kit.address.get("sharedFloors",[])
 		for i in (plan.levels.size() if flat_only else floors):
+			# Playable wall meshes carry the chosen indoor finish on both
+			# faces. Apply the matching street siding only outside the room.
+			if i<plan.levels.size() and kit.address.get("cityLot",false) and kit.address.get("walkAllFloors",false) and not custom(kit.address):
+				jobs.append(street_finish.bind(i))
 			# A furnished city tour mounts each saved floor in this frame.
 			# Keep the roof and neighbouring apartments in the street shell.
 			if i>0 and i<plan.levels.size() and kit.address.get("walkAllFloors",false):continue
@@ -192,6 +198,56 @@ func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,job
 			if i>=plan.levels.size() and physical in occupied:continue
 			jobs.append(storey.bind(i,physical,i==floors-1 and not covered))
 	jobs.append(finish_shell.bind(roof,covered,door_x))
+
+# Reuse the room's actual window spans and enlarged entry cut. These
+# narrow strips join the same shell instance batch, including upstairs.
+func street_finish(i:int) -> void:
+	var floor_frame:=frame.translated_local(Vector3.UP*((i+unit)*STOREY))
+	var level:Dictionary=plan.levels[i]
+	for edge in 4:
+		var span:=width if edge%2==0 else depth
+		var count:=roundi(span*2.)
+		var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][edge]
+		var turn:float=[PI,PI*.5,0.,-PI*.5][edge]
+		kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),offset)
+		var panes:=PackedInt32Array(level.windows[edge])
+		var openings:=PackedInt32Array(doors[edge]) if i==0 and doors else PackedInt32Array()
+		if edge==2 and i==0 and not openings.has(front.y):openings.append(front.y)
+		var cuts:=Door.offsets(count,openings,frame.basis.x.length())
+		var start:=0
+		while start<count:
+			var door:=openings.has(start)
+			var pane:=panes.has(start)
+			var end:=start+1
+			while end<count and openings.has(end)==door and panes.has(end)==pane:end+=1
+			var a:=start*.5+cuts[start]
+			var b:=end*.5+cuts[end]
+			var w:=b-a
+			var x:float=(a+b)*.5
+			if edge<2:x=span-x
+			if pane or door:
+				part(x,(STOREY+LINTEL)*.5,.079,w,STOREY-LINTEL,.067,wall)
+				part(x,LINTEL-.039,.107,w+.095,.129,.084,trim)
+				part(x,LINTEL+.013,.127,w+.129,.032,.087,CREAM)
+				var bottom:=0. if door else SILL
+				for signum in [-1.,1.]:
+					part(x+signum*(w*.5-.025),(LINTEL+bottom)*.5,.082,.077,LINTEL-bottom,.114,trim)
+				if pane:
+					part(x,SILL*.5,.079,w,SILL,.067,wall)
+					part(x,SILL,.114,w+.106,.104,.155,trim)
+					part(x,SILL+.052,.123,w+.14,.025,.139,CREAM)
+			else:
+				part(x,STOREY*.5,.079,w,STOREY,.067,wall)
+				if w>1.:
+					for row in 10:part(x,.382+row*.212,.114,w,.022,.01,wall.darkened(.12))
+			if not door:
+				part(x,.109,.104,w,.219,.086,trim)
+				part(x,.23,.115,w,.038,.083,CREAM)
+			start=end
+		part(span*.5,STOREY-.061,.12,span,.11,.056,trim)
+		for x in [.043,span-.043]:
+			part(x,STOREY*.5,.103,.107,STOREY,.098,CREAM)
+			part(x,.173,.121,.13,.346,.067,trim)
 
 func storey(i:int,physical:int,open_roof:bool) -> void:
 	var floor_frame:=frame.translated_local(Vector3.UP*(physical*STOREY))
@@ -290,6 +346,7 @@ func storey(i:int,physical:int,open_roof:bool) -> void:
 		glass=null
 	if i==0 and clear_glass and not open_gate:
 		var door:=Door.new()
+		if kit.address.get("cityLot",false):door.paint(kit.address.exterior)
 		kit.add_child(door)
 		door.transform=kit.doors[front].translated_local(Vector3.RIGHT*kit.get_meta("hinge_offset",0.))
 
@@ -417,11 +474,12 @@ func doorway(x:float,w:float) -> void:
 		part(x+s*.398*w,LINTEL*.5,0,.026*w,LINTEL,.097,CREAM)
 		part(x+s*.436*w,.146*UNIT,0,.128*w,.292*UNIT,.104,trim)
 	if clear_glass:return
-	part(x,1.10,.002,w*.78,2.20,.061,cover)
+	var enamel:=Door.enamel(kit.address.exterior) if kit.address.get("cityLot",false) else cover
+	part(x,1.10,.002,w*.78,2.20,.061,enamel)
 	part(x,1.49,.04,w*.576,.817,.032,INK)
 	for i in 3:part(x,1.237+i*.254,.061,w*.51,.221,.016,Color("68898a"))
-	part(x,.599,.039,w*.576,.72,.032,cover.darkened(.28))
-	part(x,.599,.063,w*.517,.658,.022,cover)
+	part(x,.599,.039,w*.576,.72,.032,enamel.darkened(.28))
+	part(x,.599,.063,w*.517,.658,.022,enamel)
 	part(x+.288*w,1.057,.082,.046,.211,.065,BRASS)
 
 func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,finishes:Array,ground:bool,gaps:Dictionary={}) -> void:

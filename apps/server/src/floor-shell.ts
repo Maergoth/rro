@@ -91,7 +91,7 @@ export function entryCells(db:Database,id:string){
 // Sliding tables and bins are applied separately from the permanent fixtures.
 export function physicalPlan(shell:Shell,registry:ContentRegistry,layout:Record<string,unknown> & {objects:Record<string,unknown>[]}){
   const fixtures=JSON.stringify([layout.width,layout.height,layout.entrance,
-    layout.objects.map(o=>[o.id,o.definitionId,o.x,o.y,o.rotation,o.rank])]);
+    layout.objects.map(o=>[o.id,o.definitionId,o.x,o.y,o.level,o.rotation,o.rank])]);
   if(shell.physical?.fixtures!==fixtures || shell.physical.registry!==registry){
     const plan=recoveryLayout(layout,registry);
     for(const tile of plan.cells)Object.freeze(tile);

@@ -23,6 +23,31 @@ export function residence(id,variant=0){
       put("chair",1,5,180);put("bookcase",9,5,90);put("rug",3,3);
       continue;
     }
+    if(id==="cottage"){
+      put("bed",1,0);put("nightstand",4,0);put("wardrobe",6,0);put("dresser",0,5);
+      put("toilet",12,0);put("shower",14,0);
+      put("fridge",9,0);put("range",9,3);put("sink",14,5,90);
+      put("table-two",3,9);put("chair",2,9,270);put("chair",5,10,90);
+      put("sofa",14,9,90);put("coffee-table",12,10,90);put("tv",9,8,270);
+      put("rug",11,9);put("plants",0,13);
+      continue;
+    }
+    if(id==="townhouse"){
+      put("bed",2,0);put("nightstand",1,0);put("wardrobe",6,0);put("dresser",0,5);
+      put("toilet",13,0);put("shower",16,0);
+      put("desk",1,14);put("chair",2,13);put("bookcase",4,14);
+      if(!floor){
+        put("range",10,0);put("fridge",10,3);put("sink",16,5,90);
+        put("table-two",7,4);put("chair",6,4,270);put("chair",9,5,90);
+        put("sofa",16,10,90);put("coffee-table",14,11,90);put("tv",14,8);
+        put("floor-lamp",16,14);put("plants",6,8);
+      }else{
+        put("bed",0,8);put("nightstand",3,8);put("bookcase",10,0);
+        put("washer",10,3);put("sink",16,5,90);
+        put("armchair",16,12,90);put("floor-lamp",16,14);put("plants",6,8);
+      }
+      continue;
+    }
     function lounge(x,y){
       put("sofa",x+2,y+6,180);put("coffee-table",x+3,y+4);
       put("armchair",x,y+3,270);put("floor-lamp",x,y+6);

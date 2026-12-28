@@ -88,11 +88,11 @@ export function moveOffer(db:Database,reg:ContentRegistry,shift:string,house:str
     const layout=getLayout(db,reg,house,false);
     const door=layout.entrance as {x:number;y:number}|undefined;
     if(!door)return;
-    const points=new Map((layout.objects as {id:string;x:number;y:number}[]).map(o=>[o.id,o]));
+    const points=new Map((layout.objects as {id:string;x:number;y:number;level?:number}[]).map(o=>[o.id,o]));
     function distance(table:typeof current){
       return Math.min(...(table.members??[]).map(m=>{
         const at=points.get(counterId(m.tableObjectId));
-        return at?Math.hypot(at.x-door!.x,at.y-door!.y):0;
+        return at?Math.hypot(at.x-door!.x,at.y-door!.y,(at.level??0)*6):0;
       }));
     }
     tables.sort((a,b)=>distance(b)-distance(a));

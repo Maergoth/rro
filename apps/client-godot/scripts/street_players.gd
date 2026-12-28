@@ -264,12 +264,14 @@ func sync(list:Array) -> void:
 		# A wardrobe can change a walker in place, with no mode transition.
 		var changed_outfit:=false
 		if entry.get("look") is Dictionary:
+			if street.has_method("vehicle_elevation"):g.appearance=entry.look
 			var next_style:=Appearance.account(entry.look)
 			changed_outfit=g.mode=="foot" and g.style!=next_style
 			g.style=next_style
 		g.target=Vector2(float(entry.x),float(entry.z))
 		g.velocity=Vector2(float(entry.get("vx",0.)),float(entry.get("vz",0.)))
 		g.yaw=float(entry.yaw)
+		if entry.has("speed"):g.speed=entry.speed
 		g.stopped=entry.get("stopped",false)
 		g.halted=g.stopped or entry.get("occupied",false)
 		g.heard=now-float(entry.get("ageMs",0.))*.001

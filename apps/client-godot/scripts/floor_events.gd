@@ -48,8 +48,11 @@ func _floor(view,layout: Dictionary,point: Vector3) -> Vector3:
 	var chosen:=point
 	# Visit cells close to the spill before checking every fixture in the room.
 	var candidates:=[]
-	for cell in layout.cells:
-		var candidate:=Vector3((cell.x+.5)*.5,.004,(cell.y+.5)*.5)
+	var level:=roundi(point.y/3.)
+	var upper:Array=layout.get("site",{}).get("upper",[]) if layout.get("site") else []
+	var cells:Array=upper[level-1].cells if level>0 and level<=upper.size() else layout.cells
+	for cell in cells:
+		var candidate:=Vector3((cell.x+.5)*.5,level*3.+.004,(cell.y+.5)*.5)
 		if candidate.distance_squared_to(point)<4.:candidates.append(candidate)
 	var local:=_nearest_tile(view,layout,candidates,point)
 	if local!=Vector3.INF:
@@ -57,7 +60,7 @@ func _floor(view,layout: Dictionary,point: Vector3) -> Vector3:
 		return local
 	# A completely blocked nearby area is uncommon in a stock venue.
 	candidates.clear()
-	for cell in layout.cells:candidates.append(Vector3((cell.x+.5)*.5,.004,(cell.y+.5)*.5))
+	for cell in cells:candidates.append(Vector3((cell.x+.5)*.5,level*3.+.004,(cell.y+.5)*.5))
 	local=_nearest_tile(view,layout,candidates,point)
 	if local!=Vector3.INF:chosen=local
 	floor_points[point]=chosen
@@ -71,7 +74,7 @@ func _nearest_tile(view,layout:Dictionary,candidates:Array,point:Vector3) -> Vec
 		if gap>=best:continue
 		var valid:=true
 		for obj in layout.objects:
-			if not view.placed.has(obj.id):continue
+			if int(obj.get("level",0))!=roundi(point.y/3.) or not view.placed.has(obj.id):continue
 			var shape: Array=view.library.index[view.ids[obj.definitionId]].footprint
 			var model: Node3D=view.placed[obj.id]
 			var offset:=model.basis.inverse()*(candidate-model.position)
@@ -122,7 +125,7 @@ func sync(view,data: Dictionary) -> void:
 	for incident in data.get("incidents",[]):
 		if "spill" not in str(incident.type) or incident.get("state")=="resolved":continue
 		spills[incident.id]={"id":spills.get(incident.id,{}).get("id",""),"incident":incident.id,
-			"point":{"x":incident.x,"y":incident.y}}
+			"point":{"x":incident.x,"y":incident.y,"elevation":incident.get("elevation",0.)}}
 	var pending: Array=data.get("pass",[]).filter(func(row):return active.get(row.taskId,true))
 	# A reservation hides the wipe job while people sit here. The previous
 	# party's mess stays visible until a real reset clears that surface.
@@ -288,19 +291,19 @@ func sync(view,data: Dictionary) -> void:
 		var point:=_floor(view,data.layout,pit.position+pit.basis*Vector3(1.22,0,0))
 		_bin(view,"trash",point,jobs.trash.id,int(counts.get("trash",0)),10)
 	for can in cans:
-		var point:=Vector3(can.x,0,can.y)*.5
+		var point:=Vector3(can.x*.5,float(can.get("elevation",0.)),can.y*.5)
 		_bin(view,"trash/"+can.id,point,waste.get(can.id,""),int(can.count),int(can.capacity))
 		if bags.has(can.id):
-			var tied:=Vector3(can.bagX,0,can.bagY)*.5 if can.has("bagX") and can.has("bagY") else point+Vector3.UP*.58
+			var tied:=Vector3(can.bagX*.5,point.y,can.bagY*.5) if can.has("bagX") and can.has("bagY") else point+Vector3.UP*.58
 			_mesh(view,"bag/"+can.id,racks.sack(),tied,bags[can.id])
 	for spill in spills.values():
 		var point: Vector3
 		if spill.point and spill.point.has("x") and spill.point.has("y"):
-			point=Vector3(spill.point.x,0,spill.point.y)*.5
+			point=Vector3(spill.point.x*.5,float(spill.point.get("elevation",0.)),spill.point.y*.5)
 		elif window and not spill.incident:
 			point=_floor(view,data.layout,window.position+window.basis*Vector3(0,0,.65))
 		else:continue
-		point.y=.012
+		point.y+=.012
 		var id: String="spill/"+spill.incident if spill.incident else "spill"
 		var obj:=_mesh(view,id,art.spill(spill.incident!=""),point,spill.id)
 		obj.rotation.y=hash(spill.id)%628*.01

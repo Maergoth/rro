@@ -11,7 +11,7 @@ import type {freeBurner} from "./burners.js";
 import type {sideStatus} from "./side-batches.js";
 
 type Seat={id:string,roleId:string,slotIndex:number,staffing:string};
-type Station={x:number;y:number;reach:number;objectId?:string;standOff?:number};
+type Station={x:number;y:number;elevation?:number;reach:number;objectId?:string;standOff?:number};
 type MopRun={bay:Station;spill:Station;duration:number};
 type StockRun={house:string;kind:"protein"|"produce";item:string;count:number;ready:number;destinationId:string;carry?:ReturnType<typeof pickStock>};
 type Haul={destination:string;load?:number[];canId?:string;origin?:Station;stock?:StockRun};
@@ -110,7 +110,7 @@ function carryRoute(db:Database,shift:string,task:Candidate,c:Details):WorkRoute
     if(typeof c.canId==="string")haul.canId=c.canId;
     const point=c.worldPosition as Station|undefined;
     if(point && Number.isFinite(point.x) && Number.isFinite(point.y)){
-      haul.origin={x:point.x,y:point.y,reach:2.35};
+      haul.origin={x:point.x,y:point.y,...(point.elevation?{elevation:point.elevation}:{}),reach:2.35};
       return {stop:task.id,spot:haul.origin,pickup:"trash-can",haul};
     }
     return {stop:"dish-machine",pickup:"dish-machine",haul};
@@ -133,7 +133,7 @@ function serverRoute(task:Candidate,c:Details,table:string,guests:number):WorkRo
 function workRoute(task:Candidate,c:Details,table:string|null,guests:number,spot?:Station|string):WorkRoute|undefined{
   if(c.guestChallenge || c.practice)return;
   if(typeof spot==="string")return {stop:spot,applianceId:spot};
-  if(spot)return {stop:task.id,spot:{x:spot.x,y:spot.y,reach:spot.reach}};
+  if(spot)return {stop:task.id,spot:{x:spot.x,y:spot.y,...(spot.elevation?{elevation:spot.elevation}:{}),reach:spot.reach}};
   switch(task.activity_id){
     case "cook-knife-prep":return {stop:"prep"};
     case "kitchen.side-prep":return {stop:"prep"};
@@ -468,7 +468,7 @@ export class Coworkers{
     if(current?.route && mop){
       const route=current.route;
       const bay=mopBay?.();
-      if(!at || !bay || bay.objectId!==mop.bay.objectId || bay.x!==mop.bay.x || bay.y!==mop.bay.y){
+      if(!at || !bay || bay.objectId!==mop.bay.objectId || bay.x!==mop.bay.x || bay.y!==mop.bay.y || bay.elevation!==mop.bay.elevation){
         // Bay removed or a human collected the mop while we approached.
         // Drop the route, never touch the spill.
         team.delete(person.slot);

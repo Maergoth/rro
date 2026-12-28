@@ -1,4 +1,5 @@
-import {stairFootprint} from "./commercial-site-record.js";
+import {stairFootprint,type CommercialSite} from "./commercial-site-record.js";
+import {STOREY} from "./commercial-walk.js";
 import {barSections} from "./dining-tables.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
@@ -98,53 +99,61 @@ export function changeTablets(db:Database,id:string,action:string,now:number){
 const faces=[[0,1],[-1,0],[0,-1],[1,0]] as const;
 const sides=["south","west","north","east"];
 type Layout=Record<string,unknown> & {objects:Record<string,unknown>[]};
-type Terminal={id:string,definitionId:"pos-terminal",x:number,y:number,rotation:number};
+type Terminal={id:string,definitionId:"pos-terminal",x:number,y:number,rotation:number,level?:number};
+type Worker={x:number,y:number,elevation:number};
 
 // Pick a reachable floor cell beside the counter, with a distinct standing
 // point on the screen side. Reject any cut that would disconnect an aisle.
-function placeTerminal(layout:Layout,reg:ContentRegistry,anchor:string,occupied:{x:number,y:number}[]):Terminal|undefined{
+function placeTerminal(layout:Layout,reg:ContentRegistry,anchor:string,occupied:Worker[]):Terminal|undefined{
   const plan={...layout,...recoveryLayout(layout,reg),walkToWork:true};
   const access=floorAccess(plan,reg.furnitureById);
   if(!access)return;
-  const {width,index,room,reachable,reached,fixtures,interactionPoints,blocked}=access;
+  const {width,height,room,reachable,reached,fixtures,interactionPoints,blocked}=access;
   const counter=fixtures.find(f=>f.id===anchor);
   if(!counter)return;
-  const dock=amenities(layout,reg).janitorDock;
-  const clear=stairFootprint({site:layout.site},width);
-  const finished=layout.site?new Set((layout.cells as {x:number;y:number}[]).map(c=>index(c.x,c.y))):null;
+  const level=counter.level,offset=level*width*height;
+  const layer=(layout.site as CommercialSite|undefined)?.upper?.[level-1];
+  if(level&&!layer)return;
+  const index=(x:number,y:number)=>access.index(x,y,level);
+  const dock=level?null:amenities(layout,reg).janitorDock;
+  const clear=new Set([...stairFootprint({site:layout.site},width,level)].map(n=>n+offset));
+  const tiles=layer?.cells??layout.cells as {x:number;y:number}[];
+  const finished=layout.site?new Set(tiles.map(c=>index(c.x,c.y))):null;
   // Keep the included terminal out of the guest aisle and leave room to
   // extend either end by a two-stool section plus its aisles.
-  for(const {def,x,y,w,h,turn} of fixtures){
+  for(const {def,x,y,w,h,turn,level:storey} of fixtures){
+    if(storey!==level)continue;
     if(!barSections.has(def.id) && def.id!=="bar-well")continue;
     const dx=turn%2?1:3,dy=turn%2?3:1;
     for(let cy=y-dy;cy<y+h+dy;cy++)for(let cx=x-dx;cx<x+w+dx;cx++){
       if(cx>=0 && cx<width && cy>=0 && cy<access.height)clear.add(index(cx,cy));
     }
   }
-  for(const wall of plan.walls){
+  for(const wall of layer?.walls??plan.walls){
     if(!["door","arch","service-door"].includes(wall.openingType))continue;
     const [dx,dy]=faces[sides.indexOf(wall.edge)]!;
     clear.add(index(wall.x,wall.y));
     clear.add(index(wall.x+dx,wall.y+dy));
   }
-  const approaches=new Set(Object.values(interactionPoints).flat().map(p=>index(Math.floor(p.x),Math.floor(p.y))));
+  const approaches=new Set(Object.values(interactionPoints).flat().filter(p=>(p.elevation??0)===level*STOREY)
+    .map(p=>index(Math.floor(p.x),Math.floor(p.y))));
   const candidates:(Terminal & {score:number})[]=[];
   const id=newId("pos");
   for(const cell of reachable){
     if(finished&&!finished.has(cell))continue;
-    const x=cell%width,y=Math.floor(cell/width);
+    const x=cell%width,y=Math.floor((cell-offset)/width);
     if(clear.has(cell) || approaches.has(cell) || ["restroom","janitor"].includes(room[cell]!))continue;
-    const cold=plan.walkIn;
+    const cold=level?null:plan.walkIn;
     if(cold && x>=cold.x && x<cold.x+cold.width && y>=cold.y && y<cold.y+cold.height)continue;
     if(dock && Math.abs(x+.5-dock.x)<1 && Math.abs(y+.5-dock.y)<1)continue;
-    if(occupied.some(p=>Math.abs(x+.5-p.x)<.71 && Math.abs(y+.5-p.y)<.71))continue;
+    if(occupied.some(p=>Math.abs(p.elevation-level*STOREY)<.2 && Math.abs(x+.5-p.x)<.71 && Math.abs(y+.5-p.y)<.71))continue;
     const distance=Math.hypot(x+.5-counter.x-counter.w/2,y+.5-counter.y-counter.h/2);
     for(const [turn,[dx,dy]] of faces.entries()){
       const front=index(x+dx,y+dy);
       if(!reached[front] || (blocked[cell]! & (1<<((turn+1)%4))) || clear.has(front))continue;
       const score=distance+(turn===counter.turn?0:1)+(room[cell]==="dining"?0:4)+
         (approaches.has(front)?5:0)+(reached[index(x+dx*2,y+dy*2)]?0:1)+(blocked[cell]?0:1);
-      candidates.push({id,definitionId:"pos-terminal",x,y,rotation:turn*90,score});
+      candidates.push({id,definitionId:"pos-terminal",x,y,rotation:turn*90,score,...(level?{level}:{})});
     }
   }
   candidates.sort((a,b)=>a.score-b.score || a.y-b.y || a.x-b.x);
@@ -173,15 +182,16 @@ export function posLayout(db:Database,reg:ContentRegistry,id:string,layout:Layou
     if(table)anchors.push(String(table.id));
   }
   if(!anchors.length)return {...kit,terminalIds};
-  const occupied=db.prepare(`SELECT position_x x,position_y y FROM shift_presences p
-    JOIN service_shifts s ON p.service_shift_id=s.id WHERE s.restaurant_id=? AND p.left_at IS NULL`).all(id) as {x:number,y:number}[];
+  const occupied=db.prepare(`SELECT position_x x,position_y y,p.elevation FROM shift_presences p
+    JOIN service_shifts s ON p.service_shift_id=s.id WHERE s.restaurant_id=? AND p.left_at IS NULL`).all(id) as Worker[];
   // Check the permanent positions and any slides already present on an old save.
   const slides=db.prepare("SELECT object_id id,x,y FROM active_table_slides WHERE restaurant_id=?").all(id);
   const base={...layout,tableSlides:[]};
   transaction(db,()=>{
     const now=Date.now();
     for(const anchor of anchors){
-      if(layout.objects.length>=Number(layout.objectLimit))break;
+      const level=layout.objects.find(o=>o.id===anchor)?.level??0;
+      if(layout.objects.filter(o=>(o.level??0)===level).length>=Number(layout.objectLimit))continue;
       const terminal=placeTerminal(base,reg,anchor,occupied);
       if(!terminal)continue;
       if(slides.length){
@@ -190,8 +200,8 @@ export function posLayout(db:Database,reg:ContentRegistry,id:string,layout:Layou
         const after=floorAccess({...before,objects:[...base.objects,terminal]},reg.furnitureById);
         if(!current || !after?.interactionPoints[terminal.id]?.length || after.reachable.length!==current.reachable.length-1)continue;
       }
-      db.prepare(`INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?)`).run(terminal.id,id,terminal.definitionId,terminal.x,terminal.y,terminal.rotation,now,now);
+      db.prepare(`INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at,level)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(terminal.id,id,terminal.definitionId,terminal.x,terminal.y,terminal.rotation,now,now,terminal.level??0);
       // The included equipment has no purchase value or monthly ownership charge.
       db.prepare("DELETE FROM house_assets WHERE source='object_instances' AND unit=?").run(terminal.id);
       layout.objects.push({...terminal,wear:0,state:"operational",primaryColor:null,secondaryColor:null,

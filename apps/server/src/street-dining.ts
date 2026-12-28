@@ -15,7 +15,7 @@ const frontage=prepareOnce(`SELECT d.cell,g.capacity,r.is_npc,r.light_level,
   FROM district_sites d JOIN regions g ON g.id=d.region_id JOIN restaurants r ON r.id=d.restaurant_id
   LEFT JOIN service_shifts s ON s.restaurant_id=r.id AND s.state IN ('open','crew-call','closing')
   WHERE d.restaurant_id=? AND d.region_id=? AND r.status='active'`);
-const workers=prepareOnce(`SELECT d.id,d.role_id roleId,d.slot_index slotIndex,p.position_x x,p.position_y y
+const workers=prepareOnce(`SELECT d.id,d.role_id roleId,d.slot_index slotIndex,p.position_x x,p.position_y y,p.elevation
   FROM duty_slots d LEFT JOIN shift_presences p ON p.service_shift_id=d.service_shift_id
     AND p.duty_slot_id=d.id AND p.left_at IS NULL AND p.kind='employee'
   WHERE d.service_shift_id=? ORDER BY d.role_id,d.slot_index`);
@@ -93,7 +93,7 @@ export function streetDiningActivity(db:Database,paths:CrewPaths,id:string,venue
     const at=slot.x===null?positions.get(String(slot.id)):slot;
     if(!at)return [];
     const npc=slot.x===null?cast?.display.get(String(slot.id)):undefined;
-    return [{id:slot.roleId+"-"+slot.slotIndex,roleId:slot.roleId,slotIndex:slot.slotIndex,x:at.x,y:at.y,...(npc?{npc}:{})}];
+    return [{id:slot.roleId+"-"+slot.slotIndex,roleId:slot.roleId,slotIndex:slot.slotIndex,x:at.x,y:at.y,...(at.elevation?{elevation:at.elevation}:{}),...(npc?{npc}:{})}];
   });
   const rows=customers(db).all(room.id);
   if(!rows.length)return {...publicRoom,crew,parties:[]};

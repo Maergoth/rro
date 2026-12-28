@@ -154,7 +154,8 @@ export function apartmentUnit(model:unknown,area:unknown,region:string,lot:numbe
 }
 export function residentialFeatures(model:unknown,area:unknown,region:string,lot:number,levels=1,savedFloor=0){
   const apartment=apartmentUnit(model,area,region,lot,levels,savedFloor);
-  return {hasGarage:!apartment&&model!=="plot"&&model!=="loft",...apartment};
+  return {hasGarage:!apartment&&model!=="plot"&&model!=="loft"&&
+    (!isCityLot(lot)||cityLot(region,lot).hasGarage!==false),...apartment};
 }
 
 // The lobby is public. Every other landing can hold one separate lease

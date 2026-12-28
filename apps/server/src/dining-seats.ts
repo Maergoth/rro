@@ -23,7 +23,7 @@ export function currentParty(db:Database,shift:string,character:string){
 // Only two visitors can be live here. A single indexed room read only runs
 // while diners are still available to share their first course.
 const available=prepareOnce(`SELECT p.id,p.created_at AS arrived,p.table_label AS label,v.stage,c.name,c.id AS guest,
-    o.definition_id AS definition,c.account_id AS account
+    o.definition_id AS definition,o.level,c.account_id AS account
   FROM shift_presences s JOIN parties p ON p.service_shift_id=s.service_shift_id AND p.guest_character_id=s.character_id
   JOIN characters c ON c.id=s.character_id JOIN dining_visits v ON v.party_id=p.id
   JOIN party_tables t ON t.party_id=p.id JOIN object_instances o ON o.id=t.object_id
@@ -86,6 +86,9 @@ export function tableAction(db:Database,reg:ContentRegistry,shift:string,charact
   const seat=db.prepare("INSERT INTO dining_seats(party_id,character_id,seat) VALUES(?,?,?)");
   seat.run(party,other.guest!,1);
   seat.run(party,character,2);
+  if(Number(me.level)!==Number(other.level))
+    db.prepare("UPDATE shift_presences SET away_from_table=1 WHERE service_shift_id=? AND character_id=?")
+      .run(shift,character);
   const voice=JSON.parse(String(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party)!.guest_voice));
   const {diners,speakers,positions}=newPreferences(party,String(other.label),voice.sides,false,2);
   db.prepare("UPDATE party_orders SET guest_voice=? WHERE party_id=?")

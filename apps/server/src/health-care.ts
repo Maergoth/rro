@@ -29,7 +29,7 @@ function clinic(db:Database,id:string,session:string,body:Body,now:number){
 export function healthCare(db:Database,reg:ContentRegistry,id:string,session:string,body:Body,now=Date.now()){
   return transaction(db,()=>{
     const {action}=body;
-    const current=db.prepare(`SELECT p.kind,p.service_shift_id,p.position_x,p.position_y,s.restaurant_id
+    const current=db.prepare(`SELECT p.kind,p.service_shift_id,p.position_x,p.position_y,p.elevation,s.restaurant_id
       FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
       WHERE p.character_id=? AND p.left_at IS NULL AND s.state IN ('crew-call','open','closing')`).get(id);
     const shift=current?.kind==="employee"?String(current.service_shift_id):"";

@@ -38,7 +38,7 @@ function checkGrants(input:unknown):string[]{
 
 function duty(db:Database,id:string,worker:string){
   const now=Date.now();
-  return db.prepare(`SELECT p.service_shift_id,p.position_x,p.position_y,p.role_id FROM shift_presences p
+  return db.prepare(`SELECT p.service_shift_id,p.position_x,p.position_y,p.elevation,p.role_id FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE s.restaurant_id=? AND p.character_id=?
     AND s.state='open' AND s.opened_at<=? AND s.closes_at>? AND p.kind='employee' AND p.left_at IS NULL`)
     .get(id,worker,now,now);
@@ -112,8 +112,8 @@ function dashboard(db:Database,reg:ContentRegistry,live:LiveService,id:string,re
   const offers=mayUpgrade?equipmentShop(db,reg,id,now).offers:[];
   let tables=0,seats=0,repairCount=0;
   const equipment=[];
-  for(const row of db.prepare(`SELECT id,definition_id,equipment_rank,grid_x,grid_y,wear,state
-      FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*' ORDER BY definition_id,grid_y,grid_x`).all(id)){
+  for(const row of db.prepare(`SELECT id,definition_id,equipment_rank,grid_x,grid_y,level,wear,state
+      FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*' ORDER BY definition_id,level,grid_y,grid_x`).all(id)){
     const rank=Number(row.equipment_rank),definitionId=String(row.definition_id);
     const def=ranked(reg.furnitureById.get(definitionId),rank);
     if(!def)continue;
@@ -122,7 +122,7 @@ function dashboard(db:Database,reg:ContentRegistry,live:LiveService,id:string,re
     if(repairCents)repairCount++;
     const upgrades=offers.filter(o=>o.definitionId===definitionId && o.rank>rank && o.stock!==0 &&
       (!wages.locked || o.width===def.width && o.height===def.height));
-    equipment.push({objectId:row.id,definitionId,name:def.name,rank,x:row.grid_x,y:row.grid_y,
+    equipment.push({objectId:row.id,definitionId,name:def.name,rank,x:row.grid_x,y:row.grid_y,level:row.level,
       wear,state,repairCents,upgrades,form:def.ratings?.form??0,function:def.ratings?.function??0});
   }
   return {sections,bar:barOffice(db,id,shift?String(shift):undefined),opening:owner?opening:{...opening,recent:undefined},

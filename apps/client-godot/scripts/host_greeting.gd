@@ -126,6 +126,11 @@ func tick(hud,enabled:bool,now:=Time.get_ticks_msec()) -> void:
 	var actor_map:Dictionary=view.diners.guests
 	var host:Vector2=hud.room.motion.position*.5
 	var entry:Dictionary=hud.data.layout.get("entrance",{})
+	var elevation=hud.room.motion.get("elevation")
+	var height:=float(elevation) if elevation!=null else 0.
+	var level:=roundi(height/3.)
+	var upper:Array=hud.data.layout.get("site",{}).get("upper",[])
+	var deck:Dictionary=upper[level-1] if level>0 and level<=upper.size() else hud.data.layout
 	if not entry.has("x"):
 		dismiss()
 		return
@@ -140,12 +145,13 @@ func tick(hud,enabled:bool,now:=Time.get_ticks_msec()) -> void:
 		var n:=_next(id,g,host,door,now)
 		if n<0:continue
 		var target:Vector3=g.actor.position
+		if absf(height-level*3.)>.01 or absf(target.y-height)>.5 or (n!=3 and level):continue
 		var pt:=Vector2(target.x,target.z)
 		var face:float=Vector2(forward.x,forward.z).dot((pt-host).normalized())
 		if face<.12 and pt.distance_to(host)>.82:continue
 		var priority:=face+(2. if n!=3 else 0.)+(1. if selected==id and step==n else 0.)+(1.5 if n in [2,6] else 0.)
 		if priority<=best:continue
-		if not Sight.clear_line(host*2.,(pt if n==3 else door)*2.,hud.data.layout.get("walls",[])):continue
+		if not Sight.clear_line(host*2.,(pt if n==3 else door)*2.,deck.get("walls",[])):continue
 		best=priority
 		winner=id
 		choice=n

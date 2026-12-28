@@ -736,7 +736,9 @@ func _equipment() -> void:
 		var row:=_button(list,Rect2(0,i*64,357,58),"",func():selected=item.objectId;_draw_screen(),MINT if item.objectId==selected or (i==0 and not selected) else PALE)
 		row.name="Installed"+str(i)
 		_label(row,Rect2(16,3,244,30),item.name,17,INK,800)
-		_label(row,Rect2(16,28,250,25),"Rank %d    ·    Grid %d, %d"%[item.rank,item.x,item.y],15,MID,620)
+		var spot:="Rank %d  ·  Grid %d, %d"%[item.rank,item.x,item.y]
+		if item.has("level"):spot="Floor %d  ·  "%(int(item.level)+1)+spot
+		_label(row,Rect2(16,28,239,25),spot,15,MID,620)
 		_label(row,Rect2(250,4,91,49),"%d%% wear"%item.wear,15,RED if item.repairCents else MID,720,RIGHT)
 	var unit:=selected_unit
 	var info:=_panel(body,Rect2(409,0,620,153),PALE)

@@ -82,7 +82,7 @@ test("all 13 surveyed cities have dry signs, a real street arrival, a legal firs
       assert.ok(sx>=lot.x&&sx<=lot.x+lot.width&&sz>=lot.z&&sz<=lot.z+lot.depth,lot.id);
       assert.equal(cityWater(c,{x:sx,z:sz}),false,lot.id);
       const [ax,az]=lot.entrance;
-      assert.ok(Math.abs(verge(c,[ax,az])-lot.padCm*.01)<=.064*Math.abs(az-(lot.road-lot.facing*18))+.01,lot.id);
+      assert.ok(Math.abs(verge(c,[ax,az])-lot.padCm*.01)<=.064*Math.abs((lot.lateral?ax:az)-(lot.road-lot.facing*18))+.01,lot.id);
       assert.equal(cityWater(c,{x:ax,z:az}),false,lot.id);
     }
     for(const lot of [...c.lots,...c.belt.lots]){

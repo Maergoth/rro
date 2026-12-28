@@ -385,6 +385,38 @@ test("a visiting diner sees an actual server arrive before the order conversatio
   assert.ok(state.visit.lines[0].delivered);
 });
 
+test("an upstairs diner walks to the assigned table and reconnects on the correct level",t=>{
+  const {db,live,account,shift,partyId,advance,view,join}=table(t);
+  const seat=seated=>live.handleCommand(account,{type:"guest.seat",shiftId:shift,id:randomUUID(),payload:{partyId,seated}});
+  const {id,house}=db.prepare(`SELECT o.id,o.restaurant_id house FROM party_tables t
+    JOIN object_instances o ON o.id=t.object_id WHERE t.party_id=?`).get(partyId);
+  const ground=getLayout(db,content,house,false);
+  const upper={cells:ground.cells.map(c=>({...c,walkable:1,roomTag:"dining"})),walls:[],objects:[]};
+  const stairs=[{x:Math.max(0,Math.floor(ground.entrance.x)-1),y:ground.height-10,level:0}];
+  db.prepare("INSERT INTO commercial_sites VALUES(?,?,?)").run(house,randomUUID(),
+    JSON.stringify({entrance:ground.entrance,upper:[upper],stairs,bays:[]}));
+  db.prepare("UPDATE object_instances SET level=1,grid_x=2,grid_y=2 WHERE id=?").run(id);
+  advance();
+  assert.equal(view().awayFromTable,true);
+  const layout=getLayout(db,content,house,false);
+  markWorkPoints(layout,content);
+  const target=layout.interactionPoints[id][0];
+  assert.equal(target.elevation,3);
+  const position=db.prepare("SELECT position_x x,position_y y,elevation FROM shift_presences WHERE character_id=?");
+  const move=db.prepare("UPDATE shift_presences SET position_x=?,position_y=?,elevation=? WHERE character_id=?");
+  move.run(target.x,target.y,0,account.characterId);
+  assert.throws(()=>seat(true),/Walk back/);
+  move.run(target.x,target.y,3,account.characterId);
+  join();
+  assert.equal(view().awayFromTable,true);
+  assert.equal(position.get(account.characterId).elevation,3);
+  seat(true);
+  assert.equal(view().awayFromTable,false);
+  seat(false);
+  assert.equal(position.get(account.characterId).elevation,3);
+  assert.equal(view().awayFromTable,true);
+});
+
 test("a diner can leave the chair and return from the aisle without resetting the visit",t=>{
   const {db,live,account,shift,partyId,advance,send,view}=table(t);
   const act=(type,payload)=>live.handleCommand(account,{type,shiftId:shift,id:randomUUID(),payload});

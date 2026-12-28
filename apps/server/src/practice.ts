@@ -158,7 +158,7 @@ export function practice(db:Database,reg:ContentRegistry,id:string,body:Record<s
 
 function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Record<string,unknown>,changed:()=>void,walkToWork:boolean){
   const now=Date.now();
-  const presence=db.prepare(`SELECT s.restaurant_id,p.role_id,p.position_x,p.position_y,g.demand FROM shift_presences p
+  const presence=db.prepare(`SELECT s.restaurant_id,p.role_id,p.position_x,p.position_y,p.elevation,g.demand FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id JOIN regions g ON g.id=r.region_id
     WHERE p.character_id=? AND p.service_shift_id=? AND p.kind='employee' AND p.left_at IS NULL
       AND s.state='open' AND s.opened_at<=? AND s.closes_at>? AND r.status='active'`).get(id,shift,now,now);

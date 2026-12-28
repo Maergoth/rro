@@ -2,7 +2,6 @@ extends RefCounted
 ## Route on the actual public sidewalks around the active restaurant.
 ## A kerb is joined to its opposite only at a painted crossing.
 const Terrain=preload("res://scripts/city_terrain.gd")
-const Facade=preload("res://scripts/home_facade.gd")
 const WALK:=8.25
 const STEP:=4.5
 const REACH:=7.5
@@ -88,12 +87,7 @@ func gate(entry:Vector2) -> int:
 	return vertex(target)
 
 static func home_path(lot:Dictionary) -> PackedVector2Array:
-	var side:float=lot.facing
-	var place:={"x":lot.centerX,"facing":side,"residential":true}
-	var door:=Vector2(lot.centerX+Facade.entry_offset(place),lot.centerZ+side*Facade.FRONT)
-	# Match CityFrontage.approach, including the public stair landing.
-	var porch:=door+(Vector2(2.35,.85) if lot.model=="studio" else Vector2(0.,1.5))*side
-	return PackedVector2Array([porch,Terrain.Survey.home_walk(lot)])
+	return PackedVector2Array([Terrain.Survey.home_porch(lot),Terrain.Survey.home_walk(lot)])
 
 static func inside(street,from:Vector2,to:Vector2) -> bool:
 	var steps:=maxi(1,ceili(from.distance_to(to)/.1))

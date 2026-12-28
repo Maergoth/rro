@@ -110,7 +110,9 @@ func free_space(p:Vector2,heading:Vector2) -> bool:
 			if district.ground.water_at(p+heading*body.half_length*f+side*body.half_width*s):
 				wet_contact=true
 				return false
+	var reach:float=body.half_length+body.half_width
 	for block in district.buildings:
+		if block.city_bounds.has_area() and not block.city_bounds.grow(reach).has_point(p):continue
 		var local:Transform3D=block.transform.affine_inverse()
 		body.at=district.flat(local*district.world(p))
 		body.facing=district.flat(local.basis*district.world(heading))

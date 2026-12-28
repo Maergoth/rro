@@ -4,6 +4,7 @@ const Vehicle=preload("res://scripts/city_vehicle.gd")
 const Neighborhood=preload("res://scripts/city_neighborhood.gd")
 const Venue=preload("res://scripts/city_venue.gd")
 const Terrain=preload("res://scripts/city_terrain.gd")
+const Sidewalks=preload("res://scripts/city_walk_routes.gd")
 const ATLAS:="res://../../run/city-elevation/proposals/"
 var district:Neighborhood
 var camera:Camera3D
@@ -13,6 +14,7 @@ var aim:=0.
 var car:Vehicle
 var playing:=false
 var route:Array[Vector2]=[]
+var sidewalk:Array[Vector2]=[]
 var next_stop:=0
 var manor_stop:=0
 var visited_manor:=false
@@ -77,6 +79,10 @@ func start() -> void:
 	car.park(district,camera)
 	district.car=car
 	build_route()
+	if failed:
+		district.free()
+		quit(1)
+		return
 	print("City ",region," bay ",district.plan.bay," door ",district.service_door," diners ",district.dining.diners.guests.size()," stairs ",stairs.origin)
 	if "--test" in args:
 		await capture("flat",player,flat.door,district.gallery)
@@ -123,10 +129,10 @@ func verify() -> void:
 	for p in [stair.point(.78,.85),stair.point(.78,turn),stair.point(-.78,turn),stair.point(-.78,.85),stair.point(2.35,.85)]:
 		if not leg(p):return
 	check(absf(district.gallery-district.apartment.position.y)<.01,"Incomplete descent")
-	var gate:=Vector2(player.x,district.trip.unit.road-9.*stair.facing)
-	if not leg(gate):return
 	var path:Array=district.plan.path
-	for p in to_parking():
+	for p in sidewalk:
+		if not leg(p):return
+	for p in [path[1],district.plan.exit]:
 		if not leg(p):return
 	check(car.near_door(player),"Walk misses driver door")
 	await capture("street",path[-3]+district.front*4.,district.service_door,district.street_level)
@@ -172,20 +178,32 @@ func range_path(path:Array) -> Array:
 	back.reverse()
 	return back
 
-func to_parking() -> Array[Vector2]:
-	var pavement:Vector2=district.plan.path[2]
-	var path:Array[Vector2]=[Vector2(pavement.x,district.trip.unit.road-9.*district.stairs.facing),pavement]
-	path.append(district.plan.path[1])
-	path.append(district.plan.exit)
-	return path
-
 func build_route() -> void:
 	var stair:=district.stairs
 	var turn:=stair.TURN+.62
 	route=[stair.point(0.,.85),stair.point(.78,.85),stair.point(.78,turn),stair.point(-.78,turn),stair.point(-.78,.85),stair.point(2.35,.85)]
-	route.append(Vector2(route[-1].x,district.trip.unit.road-9.*stair.facing))
-	route.append_array(to_parking().slice(0,2))
-	route.append_array(district.plan.path.slice(3))
+	# The apartment and parking court can face different streets. Trace
+	# both legs on the same public sidewalks and crossings the visitors use.
+	var gate:=Vector2(route[-1].x,district.trip.unit.road-10.*stair.facing)
+	var pavement:Vector2=district.plan.path[-3]
+	var walks:=Sidewalks.new()
+	walks.network(district.ground,(gate+pavement)*.5)
+	var start:=walks.gate(gate)
+	var end:=walks.gate(pavement)
+	if start<0 or end<0:
+		check(false,"Missing public approach between %s (%d) and %s (%d)"%[gate,start,pavement,end])
+		return
+	var points:=walks.graph.get_point_path(start,end)
+	if points.is_empty():
+		check(false,"Disconnected public approaches between %s and %s"%[gate,pavement])
+		return
+	sidewalk=[gate]
+	for p:Vector2 in points:
+		if sidewalk[-1].distance_to(p)>.01:sidewalk.append(p)
+	if sidewalk[-1].distance_to(pavement)>.01:sidewalk.append(pavement)
+	route.append_array(sidewalk)
+	route.append_array(district.plan.path.slice(-2))
+	for i in range(district.plan.path.size()-4,1,-1):sidewalk.append(district.plan.path[i])
 
 func road_trip() -> void:
 	inbound=false
@@ -442,10 +460,11 @@ func walk_home() -> void:
 	var turn:=stair.TURN+.62
 	var porch:=stair.point(2.35,.85)
 	# Clear the actual bumper before turning towards the sidewalk.
-	var path:=to_parking()
 	var flat:Neighborhood.Tour=district.tours[district.trip.unit.id]
-	route=[player-car.direction()*2.95,path[1],path[0],Vector2(porch.x,path[0].y),porch,
+	route=[player-car.direction()*2.95]
+	for i in range(sidewalk.size()-1,-1,-1):route.append(sidewalk[i])
+	route.append_array([porch,
 		stair.point(-.78,.85),stair.point(-.78,turn),stair.point(.78,turn),
-		stair.point(.78,.85),stair.point(0.,.85),flat.door-Vector2(0.,flat.side*.75)]
+		stair.point(.78,.85),stair.point(0.,.85),flat.door-Vector2(0.,flat.side*.75)])
 	next_stop=0
 	goal="Apartment"

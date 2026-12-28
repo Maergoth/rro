@@ -39,7 +39,7 @@ The saved floor contains only finished tiles on large plots. From 1,024 paved ti
 
 Private deeds include the first 56 × 56 m in the base price. The current estimate adds 35,000 to the reference purchase price and 450 to monthly reference rent per additional equivalent square, prorated by area. Apartment tenants share the land and incur no extra area charge.
 
-The region's cost index and a local land factor apply to new quotes. The factor ranges from 0.75 on open ground to 1.40 among dense apartment blocks. It samples the surrounding 320 m in each direction and weights nearby streets most heavily. A detached house counts once, a walk-up counts its three households and vacant land counts zero. It uses the survey so a neighbour logging out or selling cannot change a pending quote. Check affordability against player earnings before release.
+The region's cost index and a local land factor apply to new quotes. The factor ranges from 0.75 on open ground to 1.40 among dense apartment blocks. It samples the surrounding 320 m in each direction and weights nearby streets most heavily. A detached house counts once, a walk-up counts its one to three households and vacant land counts zero. It uses the survey so a neighbour logging out or selling cannot change a pending quote. Check affordability against player earnings before release.
 
 ## Shared construction tools
 
@@ -53,7 +53,7 @@ The restaurant plan combines interior floors, walls, openings, placements, moves
 
 Lay floor tiles anywhere within the deed. Leave undeveloped ground between buildings, connect entrances with paving, and place outdoor furniture and parking in the same plan. On the ground floor, bare land remains walkable. The entrance must have a clear route to the street. Customers and crew avoid marked parking, solid yard objects and stair openings. An entrance inside a sealed courtyard cannot serve as the public entrance.
 
-The studio supports four levels. Upper tiles need support below, and adjacent levels connect with a north–south flight measuring three by eight tiles including its landings. Players walk the steps in the world and during a shift. Upstairs supports decoration. Keep tables, working equipment, the host stand and guest service on the ground floor. The game validates the route to every service point before accepting a layout.
+The studio supports four levels. Upper tiles need support below, and adjacent levels connect with a north–south flight measuring three by eight tiles including its landings. Players, guests and staff use these stairs. Place dining tables and working equipment on any connected floor. Keep both landings clear and leave room on the working side of each station. The game checks routes from the street entrance before accepting the layout. A server standing one floor below a table cannot serve it through the ceiling.
 
 ## Construction checks
 

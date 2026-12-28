@@ -1,6 +1,6 @@
 import {transaction} from "./database.js";
 import {areaAt,businessLots,location,parcelAt,residencePoint,residentialFeatures,seed} from "./district-lots.js";
-import {isCityLot} from "./city-world.js";
+import {cityLot,isCityLot,type CityLot} from "./city-world.js";
 import {requireCityGround} from "./property-sign.js";
 import {homeSnapshot,readResidencePlan} from "./home-snapshot.js";
 import type {HomeLayout} from "./home-layout.js";
@@ -12,7 +12,20 @@ const surfaces=["grass","stone","brick","gravel","slate","timber","sand","tile"]
 const props=["maple","cypress","palm","cherry","topiary","hedge","lavender","roses","urn","planter","bench",
   "chair","lamp","lantern","fountain","birdbath","mailbox","fence","rock","bistro","sign","bollard"];
 
-export function modelFacade(model:unknown){
+// Keep stock residences identical on approach, on tour, at purchase and
+// when opening the exterior editor. A saved design always takes precedence.
+const streetPaint=[
+  ["cream","gable","pine"],["terracotta","hip","slate"],["sky","gable","ocean"],["white","hip","chestnut"],
+  ["sand","gable","slate"],["sage","hip","pine"],["cream","hip","ocean"],["sand","gable","chestnut"],
+  ["sage","gable","slate"],["white","hip","slate"],["sky","hip","slate"],["cream","gable","chestnut"]
+] as const;
+export function modelFacade(model:unknown,site?:CityLot){
+  if(site&&(site.model==="house"||site.model==="studio")){
+    let h=0;
+    for(const c of site.id)h=(31*h+c.charCodeAt(0))%65521;
+    const [wallColorId,styleId,colorId]=streetPaint[h%streetPaint.length]!;
+    return {wallColorId,roof:{styleId,colorId}};
+  }
   if(model==="ranch")return {roof:{styleId:"hip",colorId:"pine"},wallColorId:"sand"};
   if(model==="gallery")return {roof:{styleId:"flat",colorId:"slate"},wallColorId:"terracotta"};
   if(model==="manor")return {roof:{styleId:"mansard",colorId:"ocean"},wallColorId:"cream"};
@@ -149,7 +162,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     let version=Number(saved?.version??0);
     let design:ReturnType<typeof validate>=saved?JSON.parse(String(saved.design)):
       {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",
-        ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
+        ...(home?modelFacade(place.type,isCityLot(place.lot)?cityLot(String(place.region_id),Number(place.lot)):undefined):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
     const city=home&&isCityLot(place.lot)?{cityLot:true}:{};
     const snapshot=home?{...homeSnapshot(loadedPlan??readResidencePlan(String(place.layout_json),place.tenure,place.type,place.area),true),...city}:undefined;

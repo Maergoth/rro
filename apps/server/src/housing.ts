@@ -42,12 +42,13 @@ const models=[
     description:"Start with empty land. Lay floors and build walls, doors and stairs to suit your plans."}
 ].map(model=>({...model,floorCount:["townhouse","estate","gallery","manor","plot"].includes(model.id)?2:1}));
 const detached={...models[0]!,id:"house",name:"Garden House",
-  description:"A furnished studio with a private entrance and its own grounds."};
+  description:"A furnished home with a private entrance and its own grounds."};
 
 // One half-metre grid follows the legal boundaries of the deed. Its
 // centre is independent of both the road entrance and the editor camera.
 function cityFoundation(site:CityLot){
-  return {width:Math.floor(site.width*2),height:Math.floor(site.depth*2)};
+  const width=Math.floor(site.width*2),height=Math.floor(site.depth*2);
+  return site.lateral?{width:height,height:width}:{width,height};
 }
 
 function onParcel(base:typeof models[number],shape:unknown,area:unknown="suburb"){
@@ -140,6 +141,10 @@ function listings(db:Database,regionId:string,area:unknown,shape:unknown="single
       if(plan)Object.assign(spec,{width:plan.width,height:plan.height,floorCount:homeFloors(plan).length});
       else if(model.id==="plot")Object.assign(spec,cityFoundation(site),{floorCount:1});
       else throw new ApiError(409,"The furnished plan for this home is unavailable.");
+      if(site.model==="house")spec.description=(site.homePlan==="terrace"
+        ?"Two furnished floors with a study and upstairs bedrooms."
+        :"A furnished cottage with a separate bedroom and kitchen.")+
+        (site.hasGarage?" Includes a garage.":" Street parking.");
     }
     // The base price includes the first square. Price each adjoining
     // garden at the same local land rate, including when renting.
@@ -303,7 +308,7 @@ function describeResidences(sites:ReturnType<typeof cityResidenceRows>,region:st
       ...residencePoint(region,lot),area:site.area,stories:snapshot.levels.length,snapshot,...features,
       ...(plan.buildSite?{foundation:{x:site.x+site.width/2,z:site.z+site.depth/2}}:{}),
       ...(used?{layout:plan,furniture:furnishings.filter(def=>used.has(def.id))}:{}),
-      exteriorVersion:Number(row.garden??0),exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
+      exteriorVersion:Number(row.garden??0),exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id,site)??{}};
   });
 }
 
@@ -317,7 +322,7 @@ function tourAt(parcel:ReturnType<typeof inspectParcel>,offer:ReturnType<typeof 
   const stories=snapshot.levels.length;
   return {tour:true,id:"tour-"+lot,kind:"home",residential:true,mine:false,accessible:true,ownerId:"",
     ...residencePoint(offer.regionId,lot),address,area,parcelShape:shape,name:offer.name,style:seed(offer.id)%10,lit:hour<6||hour>=18,
-    stories,snapshot,...city,exterior:modelFacade(offer.id)??{},
+    stories,snapshot,...city,exterior:modelFacade(offer.id,isCityLot(lot)?cityLot(offer.regionId,lot):undefined)??{},
     ...residentialFeatures(offer.id,area,offer.regionId,lot,stories,floor),
     ...(plan.buildSite?{customLot:true,buildSite:true,planWidth:plan.width,planHeight:plan.height}:{})};
 }
@@ -338,7 +343,7 @@ function cityListings(db:Database,viewer:string,region:string,area?:string){
     if(area!==undefined&&site.area!==area)continue;
     const units=occupied.get(site.lot);
     if(units&&(units.has(0)||units.size>=site.stories-1))continue;
-    const key=[site.model,site.width,site.depth].join("/");
+    const key=[site.model,site.homePlan,site.width,site.depth].join("/");
     const distance=(site.sign[0]-x)**2+(site.sign[1]-z)**2;
     if(distance<(nearest.get(key)?.distance??Infinity))nearest.set(key,{site,distance});
   }
@@ -756,8 +761,13 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
           const city=savedCitySite(row);
           const parcel=city?cityFoundation(city):homeModel("plot",row.shape??"single",currentArea);
           // Leave the approach on the same side when the walls become editable.
-          const front=city?Math.round(parcel.height/2+2*(city.centerZ-city.z-city.depth/2)*city.facing-3):undefined;
-          const {layout,dx,dy}=openParcel(plan,parcel,front);
+          const offset=city?.lateral?city.centerX-city.x-city.width/2:city?city.centerZ-city.z-city.depth/2:0;
+          const front=city?Math.round(parcel.height/2+2*offset*city.facing-3):undefined;
+          // Match the stock porch pivot to the nearest half-metre column.
+          const axis=city?.lateral?-city.centerZ:city?.centerX??0;
+          const inward=(axis%40+40)%40<20?1:-1;
+          const across=city?.model==="house"?Math.round(1.6*inward*city.facing):0;
+          const {layout,dx,dy}=openParcel(plan,parcel,front,across);
           // A new coordinate frame is a shared change. Preserve positions,
           // occupancy, stair landings and piece IDs without selling anything.
           db.prepare("UPDATE home_visitors SET map_width=?,map_height=?,x=x+?,y=y+? WHERE owner_id=?")

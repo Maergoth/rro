@@ -16,6 +16,7 @@ static func index(layout:Dictionary) -> Dictionary[Vector2i,String]:
 		spaces[Vector2i(cell.x,cell.y)]=area
 	# Older restaurants installed the well over the dining room finish.
 	for obj in layout.get("objects",[]):
+		if int(obj.get("level",0))!=int(layout.get("editLevel",0)):continue
 		if obj.definitionId not in ["bar-well","bar-seat","bar-pair"]:continue
 		var span:=Vector2i(obj.get("width",4),obj.get("height",2))
 		if int(obj.get("rotation",0))%180:span=Vector2i(span.y,span.x)

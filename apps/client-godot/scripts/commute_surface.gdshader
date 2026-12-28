@@ -163,8 +163,9 @@ void fragment() {
 	if(skin==237)kind=9; // folded zinc
 	bool frontage_lamp=false;
 	float curb=24.;
+	float path_light=0.;
 	if(ground && atlas_ground){
-		base=atlas_surface(world.xz,kind,curb);
+		base=atlas_surface(world.xz,(to_street * INV_VIEW_MATRIX[3]).xz,kind,curb,path_light);
 	} else if(ground){
 		ivec2 grid=textureSize(zoning,0);
 		ivec2 cell=clamp(ivec2(floor(world.xz/40.)),ivec2(0),grid-1);
@@ -350,7 +351,8 @@ void fragment() {
 			if(abs(source-shape.z)<.05)shade=max(shade,projected_shade(world.xz,projected_axis[i],shape));
 		}
 	}
-	if(!ground || frontage_lamp)sky+=vec3(.94,.64,.32)*pool*pool*(1.-day)*(1.-shade);
+	// Only the original 40 m block has lamps at these grid coordinates.
+	if(!atlas_lighting && (!ground || frontage_lamp))sky+=vec3(.94,.64,.32)*pool*pool*(1.-day)*(1.-shade);
 	if(showroom){
 		// Two rows of canopy strips, one per bay. Keep this on the
 		// dealership batch so it costs no extra lights or shadow passes.
@@ -381,7 +383,7 @@ void fragment() {
 	// out of the district-wide ground pass and the other building batches.
 	vec3 glow=vec3(0.);
 	if(relay.z>.5)station_light(world.xz-relay.xy,local_y,n,day,sky,direct,glow);
-	vec3 lit=base*sky+glow;
+	vec3 lit=base*sky+glow+vec3(1.,.735,.415)*path_light;
 	if(skin==240){
 		// The window's warmth fades across the wood stops and stone sill.
 		vec2 edge=max(abs(saved_floor.xy)-vec2(.57,.705),vec2(0.));

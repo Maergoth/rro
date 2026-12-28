@@ -160,7 +160,15 @@ func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={})
 
 func go_level(level:int) -> void:
 	if pending or not draft.go_level(level):return
+	# Keep the original ID and price while carrying a piece up the stairs
+	# or using the floor buttons. Cancel still leaves it on its old floor.
+	var carrying:=drag if drag.get("slot")=="indoor" else {}
+	var by_mouse:=dragging_mouse
 	rebuild_projection()
+	if carrying:
+		begin_drag(carrying,by_mouse)
+		drag.rotation=carrying.rotation
+		refresh_drag(pointer)
 	say("Floor %d"%(level+1))
 
 func rebuild_projection() -> void:
@@ -1043,9 +1051,9 @@ func begin_drag(hit: Dictionary,by_mouse: bool) -> void:
 	if drag.slot=="outdoor":
 		ghost=iso.mounted_art(iso.room,drag.sku,Vector3.ZERO)
 		if drag.ref=="":drag.cost=item_for(drag.sku).variants[iso.supply_index[drag.sku].index].priceCents
-	elif drag.ref=="":
+	elif drag.ref=="" or not iso.placed.has(drag.ref):
 		ghost=iso.place_furniture(iso.room,drag.sku,Vector3.ZERO,drag.get("entry",{}))
-		drag.cost=drag.get("entry",{}).get("costCents",catalog[drag.sku].costCents)
+		if drag.ref=="":drag.cost=drag.get("entry",{}).get("costCents",catalog[drag.sku].costCents)
 	else:
 		ghost=iso.placed[drag.ref].duplicate()
 		iso.room.add_child(ghost)
@@ -1089,6 +1097,7 @@ func refresh_drag(pos: Vector2,stay:=false) -> void:
 				preview.offerId=entry.offerId
 				preview.rank=entry.rank
 			if entry.get("stock")==0:reason="Sold out"
+		if drag.ref=="" or int(entry.get("level",0))!=draft.level:
 			if plan.has("objectLimit") and plan.objects.size()>=plan.objectLimit:reason="Indoor limit reached"
 	if drag.cost>plan.treasuryCents:reason="Insufficient funds"
 	if iso.eye_view:
@@ -1162,7 +1171,7 @@ func draw_first_person() -> void:
 		else:hint="Aim at a piece or press Tab to choose from the catalog"
 	if not walk.looking and drag:hint="Click the view to resume placement"
 	if draft.level:
-		location="Floor %d   ·   Walk downstairs"%(draft.level+1)
+		location="Floor %d   ·   Indoors"%(draft.level+1)
 	else:location+=Bindings.hint("   ·   G to switch")
 	box(Rect2(14,14,210,37),INK,10)
 	text_at(Vector2(119,32),location,13,GOLD,205.)

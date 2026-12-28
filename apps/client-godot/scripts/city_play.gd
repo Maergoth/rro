@@ -31,6 +31,15 @@ var player:Vector2
 var aim:=0.
 var tilt:=-.08
 var car:Vehicle
+const Seat=preload("res://scripts/city_trial_seat.gd")
+var driver_seat:Seat
+const Exit=preload("res://scripts/car_exit.gd")
+const EXIT_DURATION:=1.5
+var exit_motion:Exit
+var exit_seat:Seat
+var exit_time:=0.
+var exit_trial:=false
+var exit_peer:=""
 var vehicle:Dictionary
 var peers:=Peers.new()
 var traffic
@@ -42,14 +51,13 @@ var activity:={"window_scale":Vector3.ONE}
 var position_2d:Vector2:
 	get:return player
 var view:=SubViewport.new()
-var canvas:=SubViewportContainer.new()
+var canvas:=preload("res://scripts/world_surface.gd").new()
 var hint:=Label.new()
 var notice:=Label.new()
 var guide:=Label.new()
 var marker:=Label.new()
 var destination:Dictionary
 var directions:=preload("res://scripts/city_directions.gd").new()
-var satnav:=preload("res://scripts/city_satnav.gd").new()
 var homes:Array=[]
 var homes_revision:=""
 var parcels:={}
@@ -119,16 +127,13 @@ func setup(host,key:String,where:Dictionary={}) -> void:
 	region=key
 	arrival=where
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	canvas.stretch=true
 	add_child(canvas)
 	add_child(furniture)
 	furniture.setup(self)
-	satnav.setup(self)
 	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	view.own_world_3d=true
 	view.handle_input_locally=false
-	canvas.add_child(view)
-	Video.configure_room(view,true)
+	canvas.mount(view)
 	for label:Label in [guide,hint,notice,marker]:
 		add_child(label)
 		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -303,7 +308,7 @@ func sync_homes(list:Array) -> void:
 			if moving_in or (not connected and arrival.get("home")) or destination.get("id")==owned.id+"/gate":
 				destination=directions.property_stop(district,owned,home)
 	district.sync_homes(homes,player if connected else Vector2.INF)
-	if connected:district.stream(player)
+	if connected:district.stream(player,not ride.driver_id.is_empty(),true)
 
 func add_sign(site:Dictionary) -> void:
 	var tile:=Terrain.tile_at(Neighborhood.point(site.sign))
@@ -352,8 +357,9 @@ func apply_reply(data:Dictionary) -> void:
 		if data.homes!=homes:sync_homes(data.homes)
 		homes_revision=data.get("homesRevision","")
 	if data.has("players") or data.has("parked"):
-		peers.sync(sync_parking(data))
+		# Detach the passenger cabin before a parked driver becomes a pedestrian.
 		ride.sync(self,data)
+		peers.sync(sync_parking(data))
 
 func pose(mode:String) -> Dictionary:
 	var driving:=mode=="car"
@@ -416,7 +422,7 @@ func trial() -> bool:
 	return stops and stops.dealer and stops.dealer.seated
 
 func blocked() -> bool:
-	return not focused or pending or busy or is_instance_valid(builder) or is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("video_panel")) or is_instance_valid(game.get("game_menu"))
+	return exit_motion!=null or not focused or pending or busy or is_instance_valid(builder) or is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("video_panel")) or is_instance_valid(game.get("game_menu"))
 
 func capture() -> void:
 	if connected and not blocked() and is_visible_in_tree() and not is_queued_for_deletion():captured=Pointer.capture(self)
@@ -469,16 +475,16 @@ func _unhandled_key_input(event:InputEvent) -> void:
 	if (ride.driver_id or ride.waiting) and key not in [KEY_E,KEY_M,KEY_P]:return
 	match key:
 		KEY_E:interact()
+		KEY_L:
+			var seat:=current_seat()
+			if not seat:return
+			seat.cockpit.cabin_view.cycle_lights(seat)
 		KEY_R:
 			if not stops.dealer or not stops.dealer.open_service():return
 		KEY_I:
 			if not stops.refuel.busy_hands():stops.angling.open_box(false)
 		KEY_B:build()
-		KEY_P,KEY_M:
-			release()
-			game.read_local("phone",capture,{},camera)
-			if key==KEY_M and is_instance_valid(game.directory_view) and game.directory_view.launcher:
-				game.directory_view.launcher.open_app("maps")
+		KEY_P,KEY_M:open_phone(key==KEY_M)
 		_:return
 	get_viewport().set_input_as_handled()
 
@@ -492,6 +498,8 @@ func _input(event:InputEvent) -> void:
 		ride.look(event.relative)
 	elif event is InputEventMouseMotion and captured and trial() and stops.dealer.cabin:
 		stops.dealer.cabin.look(event.relative)
+	elif event is InputEventMouseMotion and captured and driving() and driver_seat:
+		driver_seat.look(event.relative)
 	elif event is InputEventMouseMotion and captured and not driving():
 		aim=wrapf(aim-event.relative.x*.0032,-PI,PI)
 		tilt=clampf(tilt-event.relative.y*.0032,-1.34,1.3)
@@ -501,9 +509,9 @@ func _input(event:InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			if ride.driver_id:return
-			if driving():
-				satnav.step(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+			if ride.driver_id or driving():
+				var seat:=current_seat()
+				if seat:seat.cockpit.cabin_view.zoom_dashboard(seat,1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
 				get_viewport().set_input_as_handled()
 				return
 			if furniture.tune(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1):
@@ -541,6 +549,13 @@ func nearest_sign() -> Dictionary:
 
 func interact(pointer:=false) -> void:
 	if blocked() or not connected:return
+	if pointer and (driving() or ride.driver_id):
+		var seat:=current_seat()
+		if seat:
+			var cabin=seat.cockpit.cabin_view
+			if ride.driver_id and cabin.available(seat)=="door1":ride.interact(self)
+			else:cabin.interact(seat)
+		return
 	if ride.interact(self):return
 	if driving():
 		if trial():
@@ -613,8 +628,11 @@ func confirmed(ok:bool,data:Dictionary,_code:int,kind:String,exit:Vector2) -> vo
 		"park":
 			car.driver=false
 			player=exit
-			aim=car.yaw
+			aim=-Vector2.UP.angle_to(car.center-player)
+			tilt=-.19
 			district.gallery=vehicle_elevation(player)
+			alight(driver_seat)
+			driver_seat=null
 		"inspect":
 			if nearest_sign().get("id")!=selected.id:return
 			var title:String={"studio":"Apartments","house":"House","manor":"Manor","plot":"Land"}.get(selected.model,"For sale")
@@ -693,6 +711,9 @@ func _process(dt:float) -> void:
 	peers.animate(dt)
 	walkers.step(dt)
 	traffic.tick(dt)
+	if exit_motion:
+		step_out(dt)
+		return
 	if ride.driver_id:
 		ride.follow(self,dt)
 		return
@@ -710,7 +731,9 @@ func _process(dt:float) -> void:
 	for i in count:
 		if driving():
 			var empty:bool=stops.energy.empty()
-			car.drive(Vector2(axes.x,0.) if empty else axes,Bindings.held(KEY_SPACE) or empty,delta)
+			var seat:=current_seat()
+			var stopped:bool=empty or (seat and seat.cockpit.cabin_view.door_open())
+			car.drive(Vector2(axes.x,0.) if stopped else axes,Bindings.held(KEY_SPACE) or stopped,delta)
 			if car.incident:
 				report_impact()
 				break
@@ -722,13 +745,62 @@ func _process(dt:float) -> void:
 			if step.y:player=district.walk(player,Vector2(0.,step.y))
 			aim+=district.turn_delta
 			district.turn_delta=0.
-	district.stream(player)
+	district.stream(player,false,true)
 	stops.stream()
 	update_camera()
 	district.tick(player,span,camera)
 	update_hud(dt)
 
+func alight(seat:Seat,passenger:=false,temporary:=false) -> void:
+	district.stream(player,false,true)
+	stops.stream()
+	if not seat or not is_instance_valid(seat.car) or not is_instance_valid(seat.cockpit):
+		if seat:seat.leave()
+		return
+	exit_seat=seat
+	exit_trial=temporary
+	exit_motion=Exit.new(seat,passenger)
+	exit_time=0.
+	if passenger:
+		exit_peer=seat.peer.id+"/park"
+		seat.cockpit.reparent(district,true)
+		# The shared driver model belongs to the peer renderer.
+		exit_motion.borrowed=false
+	seat.lamps.hide()
+	exit_motion.prepare_exit(Neighborhood.world(player,district.gallery+Neighborhood.EYE),Vector3(tilt,aim,0.))
+	marker.hide()
+	hint.text=""
+
+func step_out(dt:float) -> void:
+	# Use the walk through the door to stage the surrounding interiors.
+	district.stream(player,false,true)
+	district.tick(player,minf(dt,.1),camera)
+	exit_time+=minf(dt,.1)
+	exit_motion.sample(minf(1.,exit_time/EXIT_DURATION))
+	if exit_peer:
+		var shell=peers.others.get(exit_peer,{}).get("model")
+		if is_instance_valid(shell):shell.visible=exit_motion.outdoors
+	if exit_time<EXIT_DURATION:return
+	exit_seat.leave()
+	if exit_trial:
+		exit_seat.car.hide()
+		exit_seat.car.queue_free()
+		stops.dealer.update_display(stops.dealer.chosen)
+	exit_motion=null
+	exit_peer=""
+	exit_seat=null
+	update_camera()
+	update_hud(dt)
+	if not captured:capture()
+
+func release_driver_seat() -> void:
+	if not driver_seat:return
+	driver_seat.leave()
+	driver_seat=null
+
 func update_camera() -> void:
+	if exit_motion:return
+	if driver_seat and (not driving() or driver_seat.car!=car):release_driver_seat()
 	if trial() and stops.dealer.cabin:
 		stops.dealer.cabin.update(minf(.1,get_process_delta_time()))
 		return
@@ -736,23 +808,26 @@ func update_camera() -> void:
 		camera.position=Neighborhood.world(player,district.gallery+Neighborhood.EYE)
 		camera.rotation=Vector3(tilt,aim,0.)
 		return
-	chase(car.position+Vector3.UP*1.1,car.basis)
+	if not driver_seat:
+		var spec:=Vehicle.Preparation.select_model(Vehicle.Preparation.catalogue().items,vehicle.get("vehicle",""))
+		driver_seat=Seat.new()
+		driver_seat.setup(self,spec.item,spec.item.variants[spec.index],false)
+	driver_seat.update(minf(.1,get_process_delta_time()))
 
-func chase(head:Vector3,basis:Basis) -> void:
-	var back:=head+basis.z*6.2+Vector3.UP*2.15
-	for i in range(1,17):
-		var p:=head.lerp(back,i/16.)
-		var at:=Neighborhood.flat(p)
-		if not district.clear_at(at,at,.15,false) or p.y<vehicle_elevation(at)+.25:
-			back=head.lerp(back,(i-1.)/16.) if i>=6 else head+Vector3.UP*.6+basis.z*.2
-			break
-	camera.position=back
-	camera.look_at(head-basis.z*3.)
+func current_seat() -> Seat:
+	if ride.driver_id:return ride.seat
+	return stops.dealer.cabin if trial() else driver_seat
+
+func open_phone(maps:bool) -> void:
+	release()
+	game.read_local("phone",capture,{},camera)
+	if maps and is_instance_valid(game.directory_view) and game.directory_view.launcher:
+		game.directory_view.launcher.open_app("maps")
 
 func update_hud(dt:float) -> void:
 	remaining-=dt
 	if remaining<=0.:notice.text=""
-	marker.visible=not driving() and not furniture.active() and not ride.driver_id
+	marker.visible=not furniture.active()
 	var ride_hint:=ride.hint(self)
 	if ride_hint:
 		hint.text=ride_hint
@@ -763,8 +838,10 @@ func update_hud(dt:float) -> void:
 	if driving():
 		var gauge:=("Battery" if stops.energy.electric else "Fuel")+" %d%%"%stops.energy.percent
 		if stops.energy.empty():gauge=stops.energy.recovery_hint()
-		hint.text=gauge+Bindings.hint("        Space    Brake        M    Maps" if trial() else "        Space    Brake        E    Get out        M    Maps")
+		hint.text=gauge+Bindings.hint("        Space    Brake        L    Lights        M    Maps" if trial() else "        Space    Brake        L    Lights        E    Get out        M    Maps")
 		if stops.hint:hint.text+="        "+Bindings.hint(stops.hint)
+		var seat:=current_seat()
+		if seat and seat.cockpit.cabin_view.hint:hint.text=seat.cockpit.cabin_view.hint
 	elif action or furniture.active():hint.text=action
 	elif stops.hint:hint.text=Bindings.hint(stops.hint)
 	elif car and car.near_door(player):hint.text=Bindings.hint("E    Get in the car")
@@ -780,4 +857,3 @@ func update_hud(dt:float) -> void:
 		hint.text+=Bindings.hint("B    Build restaurant")
 	if destination and player.distance_to(Vector2(destination.x,destination.z))<2.5:destination={}
 	guide.text=directions.guide(player,car.yaw if driving() else aim,destination) if destination else ""
-	satnav.refresh(dt)

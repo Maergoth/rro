@@ -252,7 +252,7 @@ func refresh(s:Dictionary) -> void:
 			elif job.context.get("worldPosition"):
 				var origin:Dictionary=job.context.worldPosition
 				events.append({"key":"trash","title":"Trash bag","party":"",
-					"point":Vector3(origin.x*.5,.29,origin.y*.5),"reach":2.35,"jobs":[job]})
+					"point":Vector3(origin.x*.5,origin.get("elevation",0.)+.29,origin.y*.5),"elevation":origin.get("elevation",0.),"reach":2.35,"jobs":[job]})
 			continue
 		var surface:String=job.context.get("surface","")
 		if surface.begins_with("table:") or surface.begins_with("chairs:"):
@@ -314,7 +314,8 @@ func refresh(s:Dictionary) -> void:
 		var table:bool=key in ["table","table-cleaning"]
 		if not inspect and not STATIONS.has(key) and key!="computer" and not table:continue
 		var point:Vector3=room.iso.placed[model_id].position
-		point.y=.75 if table else .91
+		var elevation:float=float(obj.get("level",0))*Walking.STOREY
+		point.y=elevation+(.75 if table else .91)
 		if obj.definitionId=="bar-pair":point+=room.iso.placed[model_id].basis.x*(.375 if obj.id!=model_id else -.375)
 		var title:String=STATIONS.get(key,"Table")
 		if obj.definitionId=="prep-table-refrigerated":title="Refrigerated prep table"
@@ -322,7 +323,7 @@ func refresh(s:Dictionary) -> void:
 		if key=="computer":title="Company computer"
 		var def:Dictionary=room.furniture_definition(obj.definitionId) if (not obj.has("width") or not obj.has("height")) and room.has_method("furniture_definition") else {}
 		var reach:=1.85+maxf(float(obj.get("width",def.get("width",1))),float(obj.get("height",def.get("height",1))))*.5
-		var event:={"key":key,"title":title,"point":point,"party":party.get("id",""),"jobs":[],"reach":reach,"objectId":obj.id}
+		var event:={"key":key,"title":title,"point":point,"elevation":elevation,"party":party.get("id",""),"jobs":[],"reach":reach,"objectId":obj.id}
 		var terminal:=key=="pos-terminal"
 		if terminal and (obj.id not in pos.get("terminalIds",[]) or not mapped):continue
 		if terminal or table and tablets:
@@ -404,8 +405,8 @@ func refresh(s:Dictionary) -> void:
 	for can in s.get("cleanup",{}).get("cans",[]):
 		var sorting:Dictionary=can_jobs.get(can.id,{})
 		if not sorting and not carried_tray:continue
-		var base:=Vector3(can.x*.5,0,can.y*.5)
-		events.append({"key":"trash","title":"Trash can","party":"","canId":can.id,"trayId":carried_tray,
+		var base:=Vector3(can.x*.5,can.get("elevation",0.),can.y*.5)
+		events.append({"key":"trash","title":"Trash can","party":"","elevation":base.y,"canId":can.id,"trayId":carried_tray,
 			"point":base+Vector3.UP*.39,"reach":2.35,"bounds":AABB(base-Vector3(.22,0,.22),Vector3(.44,.61,.44)),
 			"jobs":[sorting] if sorting else []})
 	if s.layout.get("restroom"):
@@ -422,7 +423,7 @@ func refresh(s:Dictionary) -> void:
 		var holding=equipment.held.find_key(room.local_id)
 		if holding and holding!=tool or not holding and equipment.held.has(tool):continue
 		events.append({"key":"tools","tool":tool,"title":("Return " if holding else "Take ")+equipment.TOOLS[tool],
-			"point":Vector3(bay.x*.5,.53,bay.y*.5),"objectId":bay.objectId,"jobs":[],"party":""})
+			"point":Vector3(bay.x*.5,bay.get("elevation",0.)+.53,bay.y*.5),"elevation":bay.get("elevation",0.),"objectId":bay.objectId,"jobs":[],"party":""})
 	if available_at_dock and s.layout.get("janitorDock"):
 		events.append({"key":"tools","title":"Cleaning station","point":equipment.dock+Vector3.UP*.73,"jobs":[],"party":""})
 	var light:Dictionary={}
@@ -1370,7 +1371,7 @@ func _tray_event(place:Dictionary,hit:Dictionary) -> Dictionary:
 	elif hit.owner:
 		operation="blocked"
 		title="Another server's tray"
-	return {"key":"tray-stack","title":title,"size":picked_size,"operation":operation,"point":place.point,
+	return {"key":"tray-stack","elevation":place.get("elevation",0.),"title":title,"size":picked_size,"operation":operation,"point":place.point,
 		"objectId":place.objectId,"reach":place.reach,"jobs":[],"party":""}
 
 func _tray_spaces_used() -> int:
@@ -1589,7 +1590,7 @@ func _side_picker(appliance_id:="",mode:="store") -> void:
 
 func _inside_cooler() -> bool:
 	var area=data.layout.get("walkIn")
-	if not area or not data.get("drawers"):return false
+	if not area or not data.get("drawers") or not _same_floor(area):return false
 	return Rect2(area.x,area.y,area.width,area.height).has_point(room.motion.position)
 
 func _drawer_target(place:Dictionary) -> bool:
@@ -1640,9 +1641,20 @@ func _end_dimmer(commit:bool) -> void:
 
 # Map positions are half-metre cells. Match floor-work.near on the server,
 # including walls stored on either side of an edge and opaque windows.
+func _same_floor(place:Dictionary) -> bool:
+	var height=room.motion.get("elevation")
+	return absf(float(height if height!=null else 0.)-float(place.get("elevation",0.)))<.01
+
 func _reachable(target:Vector2,reach:float) -> bool:
 	var origin:Vector2=room.motion.position
-	return origin.distance_to(target)<=reach and FaceHint.clear_line(origin,target,data.layout.get("walls",[]))
+	if origin.distance_to(target)>reach:return false
+	var floor_plan:Dictionary=data.layout
+	if not _same_floor({}):
+		var level:=roundi(room.motion.elevation/Walking.STOREY)
+		var upper:Array=floor_plan.get("site",{}).get("upper",[])
+		if level<1 or level>upper.size() or absf(level*Walking.STOREY-room.motion.elevation)>.01:return false
+		floor_plan=upper[level-1]
+	return FaceHint.clear_line(origin,target,floor_plan.get("walls",[]))
 
 func _at_object(id:String,center:Vector2,reach:float) -> bool:
 	var points=data.layout.get("interactionPoints",{}).get(id)
@@ -1650,10 +1662,11 @@ func _at_object(id:String,center:Vector2,reach:float) -> bool:
 	# all working sides are blocked and the center must never unlock it.
 	if points==null:return _reachable(center,reach)
 	for p in points:
-		if _reachable(Vector2(p.x,p.y),data.layout.interactionRadius) and _reachable(center,reach):return true
+		if _same_floor(p) and _reachable(Vector2(p.x,p.y),data.layout.interactionRadius) and _reachable(center,reach):return true
 	return false
 
 func _in_reach(place:Dictionary) -> bool:
+	if not _same_floor(place):return false
 	if place.get("key")=="walk-in":return _inside_cooler()
 	if place.get("key")=="dumpster":
 		var pos:Vector2=room.motion.position
@@ -1673,7 +1686,7 @@ func _at_stop(stop:Dictionary) -> bool:
 	if ids:
 		for place in events:
 			if place.get("objectId") in ids and _in_reach(place):return true
-	return _at_object(stop.get("objectId",""),Vector2(stop.x,stop.y),float(stop.reach))
+	return _same_floor(stop) and _at_object(stop.get("objectId",""),Vector2(stop.x,stop.y),float(stop.reach))
 
 func station_in_reach(key:String) -> bool:
 	return events.any(func(place):return place.key==key and _in_reach(place))
@@ -1844,6 +1857,7 @@ func _hover() -> Dictionary:
 	var lens:Camera3D=room.iso.lens
 	var closest:=4.5
 	for place in events:
+		if not _same_floor(place):continue
 		var point:Vector3=place.point
 		if place.has("glasses") and lens.position.distance_squared_to(point)<9. and _in_reach(place):
 			var hit:=pickups.aimed(place,lens)
@@ -1930,7 +1944,7 @@ func _clear_hint() -> void:
 func _update_hint(delta:float) -> void:
 	if not hint_object:return
 	hint_left-=delta
-	if hint_left<=0. or room.motion.elevation>0. or focus or not looking or data.get("vitals",{}).get("exhausted") or room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
+	if hint_left<=0. or focus or not looking or data.get("vitals",{}).get("exhausted") or room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
 		_clear_hint()
 		return
 	var place:Dictionary={}
@@ -1938,16 +1952,16 @@ func _update_hint(delta:float) -> void:
 		if event.get("objectId")==hint_object:
 			place=event
 			break
-	if not place or place.get("preview") or _grill_in_use(place) or _in_reach(place) or not _reachable(Vector2(place.point.x,place.point.z)*2.,INF):
+	if not place or not _same_floor(place) or place.get("preview") or _grill_in_use(place) or _in_reach(place) or not _reachable(Vector2(place.point.x,place.point.z)*2.,INF):
 		_clear_hint()
 		return
 	var used:=0
 	for p in data.layout.get("interactionPoints",{}).get(hint_object,[]):
-		if not _reachable(Vector2(p.x,p.y),INF):continue
+		if not _same_floor(p) or not _reachable(Vector2(p.x,p.y),INF):continue
 		if used==rings.size():rings.append(_new_ring())
 		elif not is_instance_valid(rings[used]):rings[used]=_new_ring()
 		var ring:=rings[used]
-		ring.position=Vector3(p.x*.5,.009,p.y*.5)
+		ring.position=Vector3(p.x*.5,p.get("elevation",0.)+.009,p.y*.5)
 		ring.scale=Vector3.ONE*(data.layout.interactionRadius*.5)
 		ring.show()
 		used+=1
@@ -2194,14 +2208,14 @@ func _stock_manager() -> String:
 		var worker:Dictionary=room.iso.coworkers.crew.get(slot.id,{})
 		if not worker or not is_instance_valid(worker.actor) or worker.actor not in face_name.nearby:continue
 		var pos:Vector3=worker.actor.position
-		if _reachable(Vector2(pos.x,pos.z)*2.,4.) and face_name.aimed_at(worker.actor,room):return slot.id
+		if absf(pos.y-room.motion.elevation)<.45 and _reachable(Vector2(pos.x,pos.z)*2.,4.) and face_name.aimed_at(worker.actor,room):return slot.id
 	return ""
 
 func _care_action() -> String:
 	var v:Dictionary=data.get("vitals",{})
 	if not v:return ""
 	var mount=v.get("firstAid")
-	if mount and v.physical<v.get("physicalMax",100.):
+	if mount and _same_floor(mount) and v.physical<v.get("physicalMax",100.):
 		var at:=Vector2(mount.x,mount.y)
 		var normal:=Vector2(mount.dx,mount.dy)
 		var gap:Vector2=room.motion.position-at

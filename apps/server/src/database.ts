@@ -14,6 +14,7 @@ import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
 import {apartmentUnit,ensureAddresses} from "./district-lots.js";
+import {retainApartmentSites} from "./city-world.js";
 import {inTravelLane,TOW_DELAY} from "./street-parking.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
 import {auctionWindow,worldDate} from "./calendar.js";
@@ -670,8 +671,9 @@ CREATE TABLE IF NOT EXISTS restaurant_plots (
   site_json TEXT NOT NULL,
   debt_cents INTEGER NOT NULL DEFAULT 0 CHECK(debt_cents>=0)
 );
--- The working floor remains in floor_cells, wall_edges and object_instances.
--- Extra storeys and exterior placements share a revision with that floor.
+-- Ground geometry remains in floor_cells and wall_edges. Upper geometry,
+-- stairs and exterior placements share a revision. Fixtures on all storeys
+-- use object_instances so a move keeps the same inventory and work records.
 CREATE TABLE IF NOT EXISTS commercial_sites (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   revision TEXT NOT NULL,
@@ -2226,6 +2228,8 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     db.exec("ALTER TABLE object_instances ADD COLUMN equipment_rank INTEGER NOT NULL DEFAULT 1 CHECK(equipment_rank BETWEEN 1 AND 10)");
   if(!db.prepare("SELECT 1 FROM pragma_table_info('object_instances') WHERE name='drawer_kind'").get())
     db.exec("ALTER TABLE object_instances ADD COLUMN drawer_kind TEXT CHECK(drawer_kind IN ('protein','produce'))");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('object_instances') WHERE name='level'").get())
+    db.exec("ALTER TABLE object_instances ADD COLUMN level INTEGER NOT NULL DEFAULT 0 CHECK(level BETWEEN 0 AND 3)");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='door_locked'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1))");
   if(!db.prepare("SELECT 1 FROM pragma_table_info('bar_glasses') WHERE name='bartender'").get())
@@ -2368,7 +2372,7 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     if(db.prepare("SELECT 1 FROM pragma_table_info('personal_ownership') WHERE name='monthly_cents'").get())
       db.exec("UPDATE personal_ownership SET monthly_cents=ROUND(monthly_cents/10.0) WHERE source='vehicle'");
   });
-  transaction(db,()=>ensureAddresses(db));
+  transaction(db,()=>{retainApartmentSites(db);ensureAddresses(db);});
   transaction(db, () => {
     // Old unlocks were single ranks. Keep earned tree points and finished
     // builds intact, and shrink only the unused starting budget.
@@ -2427,6 +2431,32 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   // Reopened saves have persistent asset triggers that require ownership_time_ms.
   db.exec("UPDATE object_instances SET drawer_kind='produce' WHERE definition_id='prep-table-refrigerated' AND drawer_kind IS NULL");
   transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);installStationTimers(db,registry);});
+  transaction(db,()=>{
+    if(!db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('commercial_fixtures_v1','1')").run().changes)return;
+    // Prior upper-storey artwork already has an open ownership period.
+    // Keep the original acquired_at when the normal purchase trigger runs.
+    const previous=db.prepare(`DELETE FROM house_assets WHERE restaurant_id=? AND source='object_instances'
+      AND unit=? AND released_at IS NULL RETURNING acquired_at`);
+    const restore=db.prepare(`UPDATE house_assets SET acquired_at=? WHERE source='object_instances'
+      AND unit=? AND released_at IS NULL`);
+    const insert=db.prepare(`INSERT INTO object_instances
+      (id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at,level) VALUES (?,?,?,?,?,?,?,?,?)`);
+    const update=db.prepare("UPDATE commercial_sites SET plan_json=?,revision=? WHERE restaurant_id=?");
+    const now=Date.now();
+    for(const row of db.prepare("SELECT restaurant_id,plan_json FROM commercial_sites").all()){
+      const plan=JSON.parse(String(row.plan_json)) as import("./commercial-site-record.js").CommercialSite;
+      if(!plan.upper.some(f=>f.objects.length))continue;
+      for(const [i,floor] of plan.upper.entries()){
+        for(const o of floor.objects){
+          const old=previous.get(row.restaurant_id!,o.id);
+          insert.run(o.id,row.restaurant_id!,o.definitionId,o.x,o.y,o.rotation,old?.acquired_at??now,now,i+1);
+          if(old)restore.run(old.acquired_at!,o.id);
+        }
+        floor.objects=[];
+      }
+      update.run(JSON.stringify(plan),newId("plan"),row.restaurant_id!);
+    }
+  });
   seedWorld(db, registry);
   migrateWorld(db,revisions);
   // Live poses belong to this server connection. No simulation tick, persistent

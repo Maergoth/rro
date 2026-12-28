@@ -15,6 +15,7 @@ var inverse:Transform3D
 var bounds:Rect2
 var door:Vector2
 var side:float
+var lateral:=false
 var base:float
 var height:float
 var turn_delta:=0.
@@ -27,6 +28,7 @@ func locate(block:Block,place:Dictionary) -> Vector2i:
 	var span:=Facade.plot_size(place)
 	site_levels=place.snapshot.levels if place.has("foundation") else []
 	side=place.facing
+	lateral=block.basis.z.x>.5
 	frame=block.transform*Facade.to_street(place,span,0,Block.door_offset(place),place.exterior)
 	inverse=frame.affine_inverse()
 	base=frame.origin.y
@@ -48,22 +50,47 @@ func contains(p:Vector2,level:float) -> bool:
 		return false
 	return bounds.grow(.05).has_point(p) and level>=base-.24 and level<=base+HEIGHT*maxi(0,rooms.size()-1)+.24
 
-func mount(city,block:Block,place:Dictionary,home:Dictionary) -> void:
-	var span:=locate(block,place)
+# A streamed approach builds one floor at a time in a private viewport.
+# Only complete rooms join the shared world and the walking solver.
+var room_span:Vector2i
+var state:Dictionary
+var partial:Room
+var cursor:=0
+var count:=0
+
+func begin(block:Block,place:Dictionary,home:Dictionary) -> void:
+	room_span=locate(block,place)
 	occupied_site=home.get("siteId","")
 	if occupied_site and home.get("ownerId"):
 		resident={"ownerId":home.ownerId,"siteId":occupied_site,"version":home.version,"street":true}
-	var state:={"home":{"layout":home.layout,"tenure":"preview","siteId":place.id},
+	state={"exterior":place.exterior,"home":{"layout":home.layout,"tenure":"preview","siteId":place.id},
 		"version":1,"inventory":[],"furniture":home.furniture}
 	# Replace the first floor's window proxy once. For manors the upper
 	# storey was also reserved at facade creation. Other flats stay opaque.
 	block.reveal(place.id,true)
-	for i in home.snapshot.levels.size():
+	count=home.snapshot.levels.size()
+
+func mount(city,block:Block,place:Dictionary,home:Dictionary) -> void:
+	begin(block,place,home)
+	while rooms.size()<count:advance(city,block,0)
+	publish(city)
+
+func publish(city) -> void:
+	for view in rooms:
+		# Keep the old scenario alive until Godot removes the viewport mask.
+		var previous:World3D=view.viewport_3d.world_3d
+		if previous!=city.get_world_3d():view.viewport_3d.world_3d=city.get_world_3d()
+
+func advance(city,block:Block,until:int) -> bool:
+	var i:=rooms.size()
+	var view:=partial
+	if not view:
 		var draft:=Room.Draft.new()
 		draft.setup(state)
 		draft.select_level(i)
-		var view:=Room.new()
+		view=Room.new(city.parcels.furnishing_art)
 		view.live_address=true
+		view.entry_paint=state.exterior
 		view.weather.own_sky=false
 		view.process_mode=Node.PROCESS_MODE_DISABLED
 		view.hide()
@@ -71,28 +98,45 @@ func mount(city,block:Block,place:Dictionary,home:Dictionary) -> void:
 		view.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		view.viewport_3d.size=Vector2i(2,2)
 		view.match_site(frame.basis.x.length())
+		if until:
+			partial=view
+			cursor=0
+			view.setup(draft,true,true)
+			return false
 		view.setup(draft)
 		view.perspective(true)
-		# Continue the normal wall and furniture solver over the edge of a
-		# deed. An unfinished yard or a side door has no invisible boundary.
-		if i==0 and open_ground:
-			view.motion.map.pad=[[-1.,-1.,span.x+1.,span.y+1.]]
-		# A complete adjacent room owns its ceiling, furniture and stairs,
-		# so the single-floor editor's temporary landing is unnecessary.
-		view._clear_landing()
-		if view.spiral:
-			view.spiral.mesh=view.stairs.spiral(i>0,HEIGHT,false,true)
-		view.room.transform=frame.translated(Vector3.UP*(HEIGHT*i))
-		view.lens.environment.sky=city.exterior.sky
-		view.lens.environment.background_mode=Environment.BG_SKY
-		view.outdoor_light(city.clock)
-		view.renderer.hide()
-		for piece in view.walls:
-			piece[0].visible=true
-			if not piece[2]:Block.Radiance.caster(piece[0])
-		var previous:World3D=view.viewport_3d.world_3d
-		if previous!=city.get_world_3d():view.viewport_3d.world_3d=city.get_world_3d()
-		rooms.append(view)
+	else:
+		if not view.start_approach(until):return false
+		if view.prepared_room:
+			if not view.furnish_slice(maxi(1,until-Time.get_ticks_usec())):return false
+			if Time.get_ticks_usec()>=until:return false
+		var items:Array=view.draft.plan.objects
+		while cursor<items.size():
+			view.furnish(items[cursor])
+			cursor+=1
+			if Time.get_ticks_usec()>=until:return false
+		if not view.finish_approach(until):return false
+		partial=null
+	# Continue the normal wall and furniture solver over the edge of a
+	# deed. An unfinished yard or a side door has no invisible boundary.
+	if i==0 and open_ground:
+		view.motion.map.pad=[[-1.,-1.,room_span.x+1.,room_span.y+1.]]
+	# A complete adjacent room owns its ceiling, furniture and stairs,
+	# so the single-floor editor's temporary landing is unnecessary.
+	view._clear_landing()
+	if view.spiral:
+		view.spiral.mesh=view.stairs.spiral(i>0,HEIGHT,false,true)
+	view.room.transform=frame.translated(Vector3.UP*(HEIGHT*i))
+	view.lens.environment.sky=city.exterior.sky
+	view.lens.environment.background_mode=Environment.BG_SKY
+	view.outdoor_light(city.clock)
+	view.renderer.hide()
+	for piece in view.walls:
+		piece[0].visible=true
+		if not piece[2]:Block.Radiance.caster(piece[0])
+	rooms.append(view)
+	if rooms.size()==count:state={}
+	return rooms.size()==count
 
 # Pick through the same walkable floor, furniture bounds and wall blockers as
 # the home editor. Public tours may inspect the room, never use a resident’s rail.
@@ -125,8 +169,11 @@ func local(p:Vector2) -> Vector2:
 	var q:=inverse*Vector3(p.x,base,p.y)
 	return Vector2(q.x,q.z)*2.
 
+func aligned(delta:Vector2) -> Vector2:
+	return Vector2(-delta.y,delta.x) if lateral else delta
+
 func tick(p:Vector2,level:float,dt:float,camera:Camera3D) -> void:
-	var offset:=(p-door)*side
+	var offset:=aligned(p-door)*side
 	var near:=absf(level-base)<.28 and absf(offset.x)<.8 and absf(offset.y)<1.55
 	var leaf:=rooms[0].front_leaf
 	if leaf and (near or leaf.angle>0.):leaf.swing(near,dt)
@@ -147,8 +194,8 @@ func walk(p:Vector2,step:Vector2,previous:float) -> Variant:
 	var i:=roundi((previous-base)/HEIGHT)
 	if i<0 or i>=rooms.size() or absf(previous-base-i*HEIGHT)>.24:return null
 	height=previous
-	var ahead:=(next-door)*side
-	var offset:=(p-door)*side
+	var ahead:=aligned(next-door)*side
+	var offset:=aligned(p-door)*side
 	if not inside or offset.y>-.2 or ahead.y>-.2:
 		# Test the widened physical doorway instead of the original
 		# half-metre tile gap at the ends of the adjacent wall segments.
@@ -180,7 +227,7 @@ func walk(p:Vector2,step:Vector2,previous:float) -> Variant:
 
 func climb(step:Vector2) -> Vector2:
 	var shaft:=rooms[0].stairs
-	var push:=-step.rotated(shaft.facing).y*side
+	var push:=-aligned(step).rotated(shaft.facing).y*side
 	shaft.progress=clampf(shaft.progress+push/shaft.LENGTH,0.,1.)
 	height=base+shaft.elevation(0,HEIGHT)
 	turn_delta=shaft.turn()-shaft.facing

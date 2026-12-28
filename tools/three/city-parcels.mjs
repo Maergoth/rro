@@ -117,7 +117,8 @@ function generate(db,output){
   assert.ok(output.trim(),"Specify a non-empty output directory");
   mkdirSync(output,{recursive:true});
   writeFileSync(output+"/houses.catalog",JSON.stringify({
-    studio:residence("studio"),manors:[0,1,2].map(v=>residence("manor",v))}));
+    studio:residence("studio"),cottage:residence("cottage"),terrace:residence("townhouse"),
+    manors:[0,1,2].map(v=>residence("manor",v))}));
   const regions=db.prepare("SELECT id,capacity FROM regions ORDER BY id").all();
   assert.equal(regions.length,13);
   for(const {id,capacity} of regions){

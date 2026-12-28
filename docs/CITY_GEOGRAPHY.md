@@ -16,27 +16,56 @@ The 13 playable regions share one address system. A row of apartments can face a
 
 [The parcel generator](../tools/three/city-sites.py) fits game buildings to those streets. On a diagonal, the near corner of the lot clears the sidewalk and the rest of the façade steps back. A spatial index rejects any rectangle that intersects water, overlaps earlier reservations or comes within 10.2 m of a street centreline. It also checks the walk to the road. The 13 regions have one property system. Local samples of roofs and land use determine the mix of homes and open ground.
 
+A second pass fits smaller lots into usable gaps and adds east- and west-facing homes on north–south streets. It reserves each walk and driveway out to the road, including the open triangles at bends. There are 346,420 homes with east- or west-facing doors. These use the detached cottage and terrace plans. A quarter turn places their doors and paths on the correct side of the parcel. Commercial streets and the most built-up streets get the first claims on free space. The remaining streets have a stable shuffled order so the last part of a survey stays represented. Tokyo reaches the limit of 84,999 ordinary addresses.
+
+Dense streets use 12 to 12.5 m fronts and 14 to 16 m depth, with a mix of cottages, two-storey houses and two- to four-storey walk-ups. Detached front doors sit about 3.5 m inside a compact yard. Walk-ups leave room for a common stair. Less dense blocks include fronts of 14 to 18 m and 22 m yards with garages. Regions also retain 8,048 large 70 m yards. A sparse stretch of fields or a park can remain open between occupied streets.
+
 Each pad stays flat at its own elevation. Away from foundations the terrain interpolates between grade-limited elevation samples. The 3% rise limit between samples and 4.5% peak on one eased axis apply to the underlying field. The local blend at a foundation can be steeper. Feet and wheels follow the mesh triangles.
 
-## Survey 8266ca10939d42c4
+## Survey 48be5cd719e91b2f
 
-Each row counts the ordinary properties by frontage and use. Relief measures the range of the underlying elevation samples in metres. See [estates and street access](CITY_WORLD_PLAN.md#parcel-and-slope-feasibility) for land beyond these ordinary lots.
+The survey has 742,424 ordinary addresses. Of these, 611,728 are detached houses, 121,323 are walk-ups and 9,373 are open plots. The counts describe the starting stock. An existing occupied walk-up keeps its former four storeys and unit numbers. The survey retains the original 178,835 street entrances and address IDs. Each resized parcel fits within its previous boundary. The 766 estate and coastal parcels keep their original boundaries and numbers. Their order uses the original restaurant reference point so that a change of starting address cannot relocate a manor.
 
-| Region | 16 m | 20 m | 35 m | 70 m | Vacant | House | Walk-up | Relief |
+Read frontage along the street-facing edge. On a north–south street that edge runs along the world Z axis. For east–west roads it runs along X. Relief measures the range of the underlying elevation samples in metres. See [estates and street access](CITY_WORLD_PLAN.md#parcel-and-slope-feasibility) for land beyond these ordinary lots.
+
+| Region | 12–12.5 m | 14–18 m | 22 m | 70 m | Vacant | House | Walk-up | Relief |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Vancouver | 919 | 10893 | 2493 | 527 | 460 | 2573 | 11799 | 102.12 |
-| Toronto | 1249 | 5346 | 2978 | 446 | 385 | 3065 | 6569 | 92.77 |
-| Paris | 13797 | 5840 | 1528 | 426 | 342 | 1618 | 19631 | 87.40 |
-| Marseille | 3828 | 2408 | 2016 | 359 | 170 | 2205 | 6236 | 152.65 |
-| London | 4424 | 6300 | 3221 | 428 | 402 | 3293 | 10678 | 69.79 |
-| Manchester | 509 | 1051 | 2437 | 1334 | 869 | 2910 | 1552 | 84.50 |
-| Osaka | 12751 | 4274 | 1155 | 269 | 707 | 1033 | 16709 | 26.09 |
-| Tokyo | 20993 | 3191 | 824 | 239 | 497 | 775 | 23975 | 40.79 |
-| Mexico City | 7552 | 3460 | 1692 | 734 | 1418 | 1190 | 10830 | 34.59 |
-| Cancún | 1039 | 3446 | 1569 | 528 | 483 | 1613 | 4486 | 13.77 |
-| New Orleans | 4159 | 7983 | 3511 | 506 | 1149 | 3160 | 11850 | 13.11 |
-| Baltimore | 3267 | 4251 | 3093 | 1060 | 1515 | 2794 | 7362 | 128.37 |
-| Portland | 643 | 7542 | 3155 | 1192 | 974 | 3440 | 8118 | 208.32 |
+| Vancouver | 37575 | 7781 | 2493 | 527 | 460 | 39268 | 8648 | 102.12 |
+| Toronto | 33531 | 12994 | 2978 | 446 | 385 | 44468 | 5096 | 92.77 |
+| Paris | 70812 | 6238 | 1528 | 426 | 342 | 62753 | 15909 | 87.40 |
+| Marseille | 23959 | 9079 | 2016 | 359 | 170 | 29898 | 5345 | 152.65 |
+| London | 52638 | 17171 | 3221 | 428 | 402 | 63071 | 9985 | 69.79 |
+| Manchester | 10015 | 17946 | 2437 | 1334 | 869 | 29093 | 1770 | 84.50 |
+| Osaka | 64602 | 4508 | 1155 | 269 | 707 | 53235 | 16592 | 26.09 |
+| Tokyo | 82311 | 1625 | 824 | 239 | 497 | 64388 | 20114 | 40.79 |
+| Mexico City | 39602 | 5978 | 1692 | 734 | 1419 | 37782 | 8805 | 34.59 |
+| Cancún | 38036 | 16495 | 1569 | 528 | 483 | 48040 | 8105 | 13.77 |
+| New Orleans | 44944 | 13241 | 3511 | 506 | 1149 | 52590 | 8463 | 13.11 |
+| Baltimore | 28752 | 10507 | 3093 | 1060 | 1516 | 36200 | 5696 | 128.37 |
+| Portland | 40914 | 13450 | 3155 | 1192 | 974 | 50942 | 6795 | 208.32 |
+
+### Street spacing and arrival
+
+The table compares survey `8266ca10939d42c4` with this one. Each occupied address contributes one building. Spacing measures the straight-line distance to the nearest entrance facing the same direction and lying more across the frontage than behind it. The median includes the entire region. Occupied frontage divides the sum of inhabited plot widths by twice the length of ordinary non-bridge roads. It includes junctions and unbuildable land in the denominator. It approximates roadside coverage on diagonal streets. The third comparison counts occupied street entrances within 100 metres of the starting apartment's street entrance, including that apartment.
+
+| Region | Median spacing (m) | Occupied frontage | Buildings within 100 m |
+| --- | ---: | ---: | ---: |
+| Vancouver | 29.9 → 14.9 | 19% → 37% | 8 → 45 |
+| Toronto | 39.5 → 15.6 | 14% → 41% | 4 → 32 |
+| Paris | 28.6 → 17.0 | 12% → 31% | 6 → 45 |
+| Marseille | 36.7 → 17.6 | 12% → 30% | 5 → 47 |
+| London | 42.1 → 17.7 | 9% → 30% | 4 → 52 |
+| Manchester | 72.7 → 19.8 | 5% → 18% | 3 → 50 |
+| Osaka | 29.4 → 15.8 | 7% → 18% | 12 → 41 |
+| Tokyo | 26.1 → 16.2 | 10% → 24% | 10 → 37 |
+| Mexico City | 29.2 → 16.2 | 5% → 14% | 1 → 50 |
+| Cancún | 51.5 → 17.0 | 4% → 21% | 3 → 46 |
+| New Orleans | 37.3 → 17.7 | 10% → 26% | 3 → 40 |
+| Baltimore | 37.6 → 17.2 | 10% → 25% | 1 → 45 |
+| Portland | 43.4 → 15.0 | 11% → 30% | 7 → 52 |
+
+The starter selection compares furnished walk-ups within 180 m of operating restaurants. It gives the most weight to the number of inhabited frontages within 100 m and also considers the surrounding 250 m. In Baltimore, this moves arrival away from a single isolated building into a neighbourhood with 45 occupied street entrances in the first 100 m.
+
 
 ## Phone Maps and driving directions
 
@@ -54,13 +83,13 @@ In the Pacific Northwest region, follow Southeast Division Street west from the 
 
 | Stop | X, Z in metres | Height | Route from previous stop |
 | --- | --- | ---: | ---: |
-| 2233 Southeast Division Street, 20 m walk-up frontage | 9611.1, 6160.5 | 42.33 m | Start |
-| 2470 Southeast Division Street, 35 m house frontage | 8305.9, 6155.2 | 49.59 m | 1,331 m |
-| 2778 Southeast Brooklyn Street, 70 m vacant frontage | 8383.6, 6568.3 | 54.48 m | 503 m |
-| Bridge deck over the river | 7185.7, 6571.0 | 64.70 m | 1,635 m |
+| 43157 Southeast Division Street, 12.5 m walk-up frontage | 9606.6, 6184.3 | 42.85 m | Start |
+| 8590 Southeast Division Street, 12.5 m house frontage | 8649.8, 6181.7 | 46.70 m | 975 m |
+| 2778 Southeast Brooklyn Street, 70 m vacant frontage | 8392.0, 6569.0 | 54.48 m | 678 m |
+| Bridge deck over the river | 7185.7, 6571.0 | 64.70 m | 1,636 m |
 | 103 Parkland Drive, approach to 500 m manor grounds | 6273.2, 8992.0 | 81.83 m | 3,232 m |
 
-[The map check](../tools/three/check-city-map.gd) selects existing frontages, samples ground heights at intervals of eight metres or less, and verifies that the bridge deck crosses mapped water. X increases east and Z increases south from the northwest corner of the central survey. Heights are relative to the region's centre. The 6.70 km line uses the phone's route. Reaching a marked crossing or finding parking can add distance.
+[The map check](../tools/three/check-city-map.gd) selects existing frontages, samples ground heights at intervals of eight metres or less, and verifies that the bridge deck crosses mapped water. X increases east and Z increases south from the northwest corner of the central survey. Heights are relative to the region's centre. The 6.52 km line uses the phone's route. Reaching a marked crossing or finding parking can add distance.
 
 ## Rebuild and check
 
@@ -86,8 +115,10 @@ The survey generators write local proposals and the server atlas. A running clie
 
 To regenerate the route figure, set `RRO_ROUTE_PROFILE` to the absolute path of `run/city-elevation/portland-trip.json` before running the headless map check. Run `python tools/three/city-profile.py` from the project root with Pillow installed. The figure plots the street and shoreline geometry from that proposal, with the stops and terrain profile measured by the client.
 
-Headless checks covered 178,835 ordinary properties, 372 sampled frontages, all estate drives, 130 restaurant walks and 801,944 directed traffic lanes. The server checks covered dry signs, occupancy, parking, login and region ownership. Rendered landscapes, visible transitions and driving performance need separate review.
+Headless checks covered 742,424 ordinary properties, 733,051 front walks (346,420 facing east or west), 29,674 private drives and all estate drives. A sample of 2,088 ordinary lots checked building collisions and stair access in all four orientations. All 130 restaurant walks passed from parking bay to host, with the longest at 49.82 m. The traffic check inspected 801,946 directional lanes. The server checks covered dry signs, occupancy, parking, login and region ownership.
+
+The [neighbourhood tour](../tools/three/try-city.gd) takes the public sidewalk and marked crossings from the starting apartment to the restaurant forecourt. Walking directly along the two coordinate axes cut through buildings on the denser streets. The tour uses the same facade builder as online play, including the setbacks and rotations of side-street houses. Rendered landscapes, visible transitions and driving performance need separate review.
 
 ## Limits
 
-Parcel sizes, buildings and address numbers are game designs. The current façades face north or south, so steeply north–south streets have fewer doors. A road without a matching label is shown as Local Road. The selected network omits disconnected components, including some streets on Vancouver’s north shore. Bridges have separate connections for routing but share the ground height at crossings. The 640 m outer strip and its offshore water are authored extensions. The same regional centres remain in use. Prices reflect the local distribution of housing.
+Parcel sizes, buildings and address numbers are game designs. Façades face a cardinal direction even on diagonal streets. East- and west-facing homes currently use only the detached plans and have no attached garages. A road without a matching label is shown as Local Road. The selected network omits disconnected components, including some streets on Vancouver’s north shore. Bridges have separate connections for routing but share the ground height at crossings. The 640 m outer strip and its offshore water are authored extensions. The same regional centres remain in use. Prices reflect the local distribution of housing.

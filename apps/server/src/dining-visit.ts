@@ -509,6 +509,12 @@ export function diningHandoff(db:Database,party:string,activity:string,c:Record<
     return true;
   }
   if(activity==="host-busser-arrival-dialogue"){
+    // A host has reserved the table. Keep an upstairs diner on foot until
+    // they have reached the actual chair, including on a reconnect.
+    if(v.tableObjectId)db.prepare(`UPDATE shift_presences SET away_from_table=1
+      WHERE service_shift_id=? AND character_id=? AND kind='guest' AND left_at IS NULL
+        AND EXISTS(SELECT 1 FROM object_instances WHERE id=? AND level>0)`)
+      .run(v.shift,v.character,v.tableObjectId);
     change(db,v,"drink");
     return true;
   }
@@ -652,7 +658,7 @@ export class TableCalls {
 
 type Counterpart={id:string;staffing:string;occupantCharacterId?:string;
   npc?:{name:string;roleId:string;activityId:string|null;tableObjectId:string|null;pickup?:string;returnTo?:string;
-    applianceId?:string;workSpot?:unknown;visitOrder?:boolean;visitApproach?:{x:number;y:number}}};
+    applianceId?:string;workSpot?:unknown;visitOrder?:boolean;visitApproach?:{x:number;y:number;elevation?:number}}};
 
 // The same assignment drives both physical movement and the crew scheduler.
 // A seated guest gets a server before the order exists.
@@ -670,7 +676,7 @@ export function approachVisitors(db:Database,shift:string,slots:Counterpart[],la
       AND coalesce(d.character_id,p.guest_character_id)=s.character_id AND d.left_at IS NULL
       AND v.stage NOT IN ('seating','closed','paid') ORDER BY p.created_at`).all(shift);
   if(!visitors.length)return;
-  const points=layout?.interactionPoints as Record<string,{x:number,y:number}[]>|undefined;
+  const points=layout?.interactionPoints as Record<string,{x:number,y:number,elevation?:number}[]>|undefined;
   const servers=slots.filter(s=>s.staffing==="npc" && s.npc?.roleId==="server");
   if(calls?.size)visitors.sort((a,b)=>(calls.get(String(b.id))?.level??0)-(calls.get(String(a.id))?.level??0));
   for(const row of visitors){
@@ -717,9 +723,9 @@ export function visitServer(state:Pick<Snapshot,"layout"|"presences"|"dutySlots"
   }
   // A human in the service area can take the order too, including at a
   // restaurant that turned off NPC coverage.
-  const points=state.layout.interactionPoints as Record<string,{x:number,y:number}[]>|undefined;
+  const points=state.layout.interactionPoints as Record<string,{x:number,y:number,elevation?:number}[]>|undefined;
   const worker=state.presences.find(p=>p.kind==="employee" && ["server","manager","bartender"].includes(String(p.roleId)) &&
-    points?.[table]?.some(point=>near({position_x:p.x,position_y:p.y},{...point,reach:INTERACTION_RADIUS,label:table},state.layout)));
+    points?.[table]?.some(point=>near({position_x:p.x,position_y:p.y,elevation:p.elevation},{...point,reach:INTERACTION_RADIUS,label:table},state.layout)));
   return worker?{serverPresent:true,serverCharacterId:worker.characterId,serverName:worker.name,takingOrder:true}:
     {serverPresent:false,takingOrder:false};
 }

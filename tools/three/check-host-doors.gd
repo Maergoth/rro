@@ -87,8 +87,17 @@ func check_lobby():
 	assert(is_zero_approx(door.leaf.rotation.y))
 	lead.sit=1.
 	party.state="dining"
-	customer.position=Vector3(1.25,0,2.)
+	customer.position=Vector3(1.25,3,2.)
 	hud.room.motion.position=Vector2(2.5,6.)
+	events.sync(data,"host-busser",now)
+	events.tick(hud,true,now)
+	assert(not events.visible)
+	hud.room.motion.elevation=3.
+	data.layout.site={"upper":[{"walls":[]}]}
+	events.tick(hud,true,now)
+	assert(events.visible and events.step==3)
+	hud.room.motion.elevation=0.
+	customer.position.y=0.
 	events.sync(data,"host-busser",now)
 	events.tick(hud,true,now)
 	assert(events.step==3)

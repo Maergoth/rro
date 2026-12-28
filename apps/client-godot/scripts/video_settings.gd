@@ -3,7 +3,7 @@ extends RefCounted
 const FILE := "user://display.cfg"
 const UILayout=preload("res://scripts/ui_layout.gd")
 const QUALITY := ["scale","aa","lighting","shadows","surfaces","reflections","characters"]
-const APPEARANCE := ["ink","cel","rim"]
+const APPEARANCE := ["ink","rim"]
 const RT_LEVELS := {"lighting":4,"reflections":3}
 # Both temporal upscalers use the same internal pixel ratios. Index 1 is native AA.
 const RATIOS := [1.0,1.0,2.0/3.0,0.58,0.5,1.0/3.0]
@@ -18,7 +18,7 @@ const VALUES := {
 	"renderer":["OpenGL","Vulkan","RTX"],
 	"scale":[75,100,125,150], "aa":[0,2,4], "surfaces":[0,1,2,3], "characters":[0,1,2],
 	"dlss":[0,1,2,3,4,5], "fsr":[0,1,2,3,4,5], "sharpness":[0,25,50,75,100], "frame_gen":[false,true],
-	"ink":[0,1,2,3], "cel":[0,1,2], "rim":[0,1,2],
+	"ink":[0,1,2,3], "rim":[0,1,2],
 	"lighting":[0,1,2,3,4], "shadows":[0,1,2,3], "reflections":[0,1,2,3],
 	"fps":[0,30,60,90,120,144,165,240], "show_fps":[false,true,"advanced"], "vsync":[true,false], "mode":["Windowed","Fullscreen","Windowed fullscreen"]
 }
@@ -148,7 +148,6 @@ static func reset_upscaling() -> void:
 
 static func reset_appearance() -> void:
 	values.ink = 1
-	values.cel = 1
 	values.rim = 0
 
 static func preset(name: String) -> void:
@@ -283,6 +282,7 @@ static func apply_quality(window: Window) -> void:
 static func save() -> Error:
 	var prefs := ConfigFile.new()
 	prefs.load(FILE)
+	if prefs.has_section_key("display","cel"):prefs.erase_section_key("display","cel")
 	for key in values:
 		if key=="renderer" and (renderers.is_empty() or (prefs.get_value("display",key,"")=="RTX" and "RTX" not in renderers and values.renderer==current_renderer)):continue
 		if key=="reflections" and not fsr_available:continue

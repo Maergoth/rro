@@ -37,23 +37,26 @@ func _init(view,passenger:=false) -> void:
 	borrowed=passenger
 
 func prepare(view) -> float:
-	target=Vector3(view.position_2d.x,view.Walking.EYE,view.position_2d.y)
-	final=Vector3(view.pitch,view.yaw,0.)
+	if view.blend:view.blend.kill()
+	view.veil.hide()
+	view.veil.modulate.a=0.
+	return prepare_exit(Vector3(view.position_2d.x,view.Walking.EYE,view.position_2d.y),Vector3(view.pitch,view.yaw,0.))
+
+func prepare_exit(eye:Vector3,look:Vector3) -> float:
+	target=eye
+	final=look
 	var right:=Vector3.RIGHT.rotated(Vector3.UP,heading)
 	var lateral:float=(target-middle).dot(right)
 	apron=absf((target-middle).dot(Vector3.FORWARD.rotated(Vector3.UP,heading)))>2.
 	if not apron and absf(lateral)>.2:door=int(lateral>0.)
 	# Leave enough room to walk past the wing before turning onto an apron.
-	stride=middle+right*(door*2.-1.)*(cab.half+.59)+Vector3.UP*(target.y-.025)
+	stride=middle+right*(door*2.-1.)*(cab.half+.59)+Vector3.UP*(target.y-middle.y-.025)
 	across=target-stride
 	across=right*right.dot(across)
 	if not apron:stride+=across*.57
 	if not cab.open[door]:cab.audio.door(true)
 	cab.open[door]=true
 	swing=cab.swing[door]
-	if view.blend:view.blend.kill()
-	view.veil.hide()
-	view.veil.modulate.a=0.
 	return 1.96 if apron else 1.15
 
 func sample(t:float) -> void:
@@ -89,4 +92,4 @@ func close() -> void:
 	if borrowed:
 		# A passenger's temporary cockpit is distinct from their own car.
 		cockpit.get_parent().queue_free()
-	else:model.show()
+	elif is_instance_valid(model):model.show()

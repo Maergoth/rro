@@ -94,7 +94,7 @@ export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,
     const def=o.width && o.height?o:reg.furnitureById.get(o.definitionId);
     const turn=o.rotation%180!==0;
     const w=(turn?def?.height:def?.width)??1,h=(turn?def?.width:def?.height)??1;
-    return near(worker,{x:o.x+w/2,y:o.y+h/2,reach:Math.max(w,h)/2+1.85,label:"Dish",objectId:o.id},layout);
+    return near(worker,{x:o.x+w/2,y:o.y+h/2,level:o.level??0,reach:Math.max(w,h)/2+1.85,label:"Dish",objectId:o.id},layout);
   });
   if(!pit && !atRestroomSink(worker,layout))
     throw new ApiError(409,"Walk to the dish station or restroom sink.");

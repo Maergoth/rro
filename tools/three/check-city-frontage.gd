@@ -36,55 +36,56 @@ func climb(stair:Block.Apartment) -> void:
 		check(is_equal_approx(height,target),"Wrong landing "+stair.site)
 		course.reverse()
 
-func visit(ground:Terrain,region:String,lot:Dictionary,studio:Dictionary) -> void:
-	var block:=Block.new()
-	root.add_child(block)
-	block._rng.seed=hash([region,lot.id])
-	block._paint=paint
-	block.position.y=lot.padCm*.01
-	Frontage.build(block,region,lot,studio,ground)
-	var plot:=Terrain.lot_rect(lot)
+const District=preload("res://scripts/city_neighborhood.gd")
+
+func visit(city:District,raw:Dictionary) -> void:
+	var lot:=raw.duplicate()
+	var lateral:bool=lot.get("lateral",false)
 	var side:float=lot.facing
-	var edge:float=lot.z if side<0. else lot.z+lot.depth
+	var edge:float=(lot.x if side<0. else lot.x+lot.width) if lateral else (lot.z if side<0. else lot.z+lot.depth)
+	var anchor:float=edge-side*lot.setback
+	lot.centerX=anchor if lateral else lot.x+lot.width*.5
+	lot.centerZ=lot.z+lot.depth*.5 if lateral else anchor
+	lot.address=lot.id
+	lot.lot=count
+	lot.region=city.region
+	city.parcels.build(city,lot,false)
+	var block:Block=city.active[lot.id]
+	var plot:=Terrain.lot_rect(lot)
 	var vacant:bool=lot.model=="plot"
-	if vacant:
-		check(block.residences.roofs.is_empty() and block.residences.openings.is_empty(),"House on vacant lot "+lot.id)
-		clearings+=1
-	else:
-		check(block.residences.roofs.size()==1 and block.residences.openings.size()>=8,"House missing "+lot.id)
-	check(not block.branches.is_empty() and not block._foliage.is_empty(),"Unplanted "+lot.id)
-	for solid:Rect2 in block.solids:
-		check(plot.grow(-2.).encloses(solid),"Solid past setback "+lot.id)
-		check(not ground.water_at(solid.get_center()),"Wet parcel "+lot.id)
-		check(absf(ground.height_at(solid.get_center())-block.position.y)<.001,"Floating "+lot.id)
-	var approach:=Vector2(plot.get_center().x,edge)
+	check(vacant==block.properties.is_empty(),"Incorrect occupancy "+lot.id)
+	if vacant:clearings+=1
+	for local:Rect2 in block.solids:
+		var a:=District.flat(block.transform*District.world(local.position))
+		var b:=District.flat(block.transform*District.world(local.end))
+		var solid:=Rect2(a,b-a).abs()
+		check(plot.grow(.005).encloses(solid),"Solid outside lot "+lot.id+" "+str([solid,plot]))
+		check(not city.ground.water_at(solid.get_center()),"Wet parcel "+lot.id)
+		check(absf(city.ground.height_at(solid.get_center())-block.position.y)<.001,"Floating "+lot.id)
 	var stair=block.apartments_by_id.get(lot.id)
 	check((stair!=null)==(lot.model=="studio"),"Unexpected stairs "+lot.id)
 	if stair:
 		stacks+=1
 		check(stair.facing==side,"Reversed apartment "+lot.id)
+		check(stair.levels==int(lot.stories),"Wrong number of landings "+lot.id)
 		climb(stair)
-		approach=stair.point(-signf(stair.origin.x-plot.get_center().x)*side*2.44,.81)
+		var approach:Vector2=Terrain.Survey.home_porch(lot)
 		for i in 11:
-			var p:=approach.lerp(stair.point(0.,.81),i*.1)
+			var p:=approach.lerp(stair.point(0.,.85),i*.1)
 			for solid:Rect2 in block.solids:check(not solid.grow(.31).has_point(p),"Blocked gallery "+lot.id)
-	var joins:=false
-	for group in [block._boxes,block._foliage,block.branches]:
-		for row in group:
-			var t:Transform3D=row[0]
-			var box:=t*AABB(-Vector3.ONE*.5,Vector3.ONE)
-			var span:=Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))
-			check(plot.grow(.004).encloses(span),"Mesh past lot "+lot.id+" "+str(span))
-			if box.end.y<.35 and absf(span.get_center().y-edge)<1.501 and is_equal_approx(span.size.y,3.):
-				var end:=t*Vector3(0.,.5,side*.5)
-				var foot:=Vector2(end.x,end.z)
-				check(absf(end.z-edge)<.002 and absf(ground.height_at(foot)-block.position.y-end.y+.028)<.002,"Disconnected sidewalk "+lot.id)
-				if absf(end.x-approach.x)<.7:joins=true
-	check(vacant or joins,"No front path "+lot.id)
-	if count<8:
-		block._bake(block)
-		check(block.has_node("Branches") and (vacant or block.has_node("Sashes") and block.has_node("RoofPans")),"Missing baked frontage "+lot.id)
+	if not vacant:
+		var walk:=Terrain.Survey.home_walk(lot)
+		var porch:=Terrain.Survey.home_porch(lot)
+		check(plot.grow(.005).has_point(walk) and plot.has_point(porch),"Walk misses property "+lot.id)
+		check(absf(city.ground.height_at(walk)-block.position.y)<.002,"Disconnected sidewalk "+lot.id)
+		for i in 10:
+			var sample:=walk.lerp(porch,i*.1)
+			var q:=District.flat(block.transform.affine_inverse()*District.world(sample))
+			for solid:Rect2 in block.solids:check(not solid.grow(.31).has_point(q),"Blocked entrance "+lot.id)
+		check(block.properties[lot.id].get_child_count()>0,"Missing baked frontage "+lot.id)
 	count+=1
+	city.active.erase(lot.id)
+	city.buildings.erase(block)
 	block.free()
 
 func run() -> void:
@@ -99,18 +100,25 @@ func run() -> void:
 		var terrain:=Terrain.new()
 		root.add_child(terrain)
 		terrain.configure(project,trip,paint)
+		var city:=District.new()
+		root.add_child(city)
+		city.add_child(city.sun)
+		city.ground=terrain
+		city.region=project.region
+		city.houses=homes
+		city.paint=paint
 		var local:={}
 		for lot in project.ordinary:
 			var key:=Vector2i(lot.width,int(lot.facing))
-			var kind:=Vector3i(key.x,key.y,int(lot.model=="plot"))
+			var kind:=Vector4i(key.x,key.y,int(lot.get("stories",0))+10*int(lot.model=="studio")+20*int(lot.get("lateral",false)),lot.depth)
 			if local.get(kind,0)>=2 or lot.id==trip.unit.id:continue
-			visit(terrain,project.region,lot,homes.studio)
+			visit(city,lot)
 			local[kind]=local.get(kind,0)+1
 			seen[key]=true
-			if local.size()==16 and not local.values().has(1):break
+		city.free()
 		terrain.free()
 		await process_frame
-	check(seen.size()==8 and clearings>0 and stacks>0 and stacks<count-clearings,"Missing plot widths, orientations or house types")
+	check(seen.size()>=12 and clearings>0 and stacks>0 and stacks<count-clearings,"Missing plot widths, orientations or house types")
 	for err in errors:printerr(err)
-	if not errors:print("Checked ",count," ordinary lots including ",clearings," vacant groves and ",stacks," walk-ups across four densities")
+	if not errors:print("Checked ",count," ordinary lots including ",clearings," vacant groves and ",stacks," walk-ups on all four frontages")
 	quit(int(not errors.is_empty()))

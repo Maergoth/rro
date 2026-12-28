@@ -129,7 +129,8 @@ import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import type { FurnitureEffectsSummary } from "./furniture-effects.js";
 import { ensureLayout, getFurnitureEffects, getLayout, upgradeVenueLayouts } from "./layout-service.js";
-import { accessibleStalls,diningTables,freeTables,hostFloorTables } from "./floor-visits.js";
+import { accessibleStalls,diningTables,floorAccess,freeTables,hostFloorTables } from "./floor-visits.js";
+import { STOREY,type CommercialGround } from "./commercial-walk.js";
 import {planRestroom,restroomTick,restroomTrips} from "./guest-restroom.js";
 import {PREBUS,joinRows,finishedPlaces,partyTables,reserveGroup,hostGroups,npcReservation,tableLabel,turnTables,prebusOffer,refreshTables,seatParty,tableChoices,takeFinished,giveMenu,sitDown,walkInPartySize,occupiedTables,type Escort,type Seating,type Turnover} from "./host-service.js";
 import { practice } from "./practice.js";
@@ -1233,6 +1234,10 @@ export class LiveService extends EventEmitter {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
         ON CONFLICT(service_shift_id, character_id) DO UPDATE SET kind = excluded.kind, role_id = excluded.role_id, duty_slot_id = excluded.duty_slot_id, position_x = excluded.position_x, position_y = excluded.position_y, elevation=0, joined_at = excluded.joined_at, last_seen_at = excluded.last_seen_at, away_from_table=0, left_at = NULL`)
         .run(shiftId, account.characterId, kind, roleId, dutySlotId, spawn.x, spawn.y, now, now);
+      if(kind==="guest" && prior?.kind==="guest" && prior.away_from_table && prior.left_at===null)
+        this.db.prepare(`UPDATE shift_presences SET away_from_table=1,position_x=?,position_y=?,elevation=?
+          WHERE service_shift_id=? AND character_id=?`)
+          .run(prior.position_x,prior.position_y,prior.elevation,shiftId,account.characterId);
       if(kind==="guest" && prior?.kind==="employee" && prior.left_at===null)
         this.handOffService(shiftId,now,true);
       if(this.timedService && !this.rehearsal && kind==="employee"){
@@ -1418,11 +1423,12 @@ export class LiveService extends EventEmitter {
     this.heartbeat(account,shiftId);
     const cached = recordedCommand(this.db).get(account.characterId, command.id) as any;
     if (cached) return json(cached.result_json, {});
-    // Only the ground floor currently houses service stations. Don't let an
-    // upstairs projection hit a guest or appliance directly below a player.
-    if(current.elevation>0 && (/^(floor|kitchen|hygiene|host|table|task|bar|lighting|guest|timer)\./.test(command.type) ||
-        command.type==="manager.visit" || command.type==="move" && !command.payload?.runs))
-      throw new ApiError(409,"Return downstairs to use the service floor.");
+    // A landing is a usable floor. The inclined section between landings
+    // is never a workstation. Absolute legacy move requests carry no height.
+    if(current.elevation>0 && (command.type==="move" && !command.payload?.runs ||
+        current.elevation%3!==0 && (/^(floor|kitchen|hygiene|host|table|task|bar|lighting|guest|timer)\./.test(command.type) ||
+          command.type==="manager.visit")))
+      throw new ApiError(409,"Step onto a landing first.");
     // Players can coordinate during prep, closed training and cleanup.
     // A private message never advances service, claims work or moves anyone.
     if(command.type==="social.dm" || command.type==="social.mute"){
@@ -1633,7 +1639,7 @@ export class LiveService extends EventEmitter {
             this.bump(shiftId);
             return {stocked};
           }
-          if(recoverySpot(layout,Number(current.position_x),Number(current.position_y))!=="walkIn")
+          if(recoverySpot(layout,Number(current.position_x),Number(current.position_y),Number(current.elevation))!=="walkIn")
             throw new ApiError(409,"Move closer to the walk-in.");
           if(payload.action==="return"){
             returnStock(this.db,shiftId,worker);
@@ -1860,11 +1866,11 @@ export class LiveService extends EventEmitter {
         if(payload.seated===!current.away_from_table)break;
         const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
         markWorkPoints(layout,this.registry);
-        const points=(layout.interactionPoints as Record<string,{x:number,y:number}[]>)[v.tableObjectId]??[];
+        const points=(layout.interactionPoints as Record<string,{x:number,y:number,elevation?:number}[]>)[v.tableObjectId]??[];
         const point=payload.seated?points.find(p=>near(current,{...p,label:v.tableLabel,reach:2.5},layout)):points[0];
         if(!point)throw new ApiError(409,payload.seated?"Walk back to "+v.tableLabel+" to sit down.":"No clear aisle at this table.");
-        this.db.prepare(`UPDATE shift_presences SET away_from_table=?,position_x=?,position_y=?,direction_x=0,direction_y=0
-          WHERE service_shift_id=? AND character_id=?`).run(Number(!payload.seated),point.x,point.y,shiftId,account.characterId);
+        this.db.prepare(`UPDATE shift_presences SET away_from_table=?,position_x=?,position_y=?,elevation=?,direction_x=0,direction_y=0
+          WHERE service_shift_id=? AND character_id=?`).run(Number(!payload.seated),point.x,point.y,point.elevation??0,shiftId,account.characterId);
         this.moveIntents.delete(shiftId+":"+account.characterId);
         this.bump(shiftId);
         this.emitSnapshot(shiftId);
@@ -2407,7 +2413,7 @@ export class LiveService extends EventEmitter {
       });
       if(this.walkToWork && this.timedService)
         state.kitchen={...state.kitchen,tickets:shared("kitchenTickets",()=>kitchenTickets(this.db,snapshot,state.hostStand!))};
-      if(this.walkToWork && canUsePos(state.layout,this.registry,{position_x:employee.x,position_y:employee.y})){
+      if(this.walkToWork && canUsePos(state.layout,this.registry,{position_x:employee.x,position_y:employee.y,elevation:employee.elevation})){
         state.posChecks=shared("posChecks",()=>openChecks(this.db,String(state.shift.id)));
       }
       labelServerTickets(this.db,snapshot,state,()=>shared("tipRecipients",()=>tipRecipients(this.db,snapshot)));
@@ -2795,7 +2801,11 @@ export class LiveService extends EventEmitter {
       tasks: (this.db.prepare("SELECT * FROM service_tasks WHERE service_shift_id = ? AND state IN ('open','claimed') ORDER BY priority DESC, due_at").all(shiftId) as any[]).filter(row=>
         row.activity_id!=="dishwasher-clean-inspection" || !inUse(this.db,shiftId,JSON.parse(row.context_json).surface)
       ).map((row) => this.publicTask(row)),
-      incidents: (this.db.prepare("SELECT * FROM incidents WHERE service_shift_id = ? AND state <> 'resolved' ORDER BY severity DESC, created_at").all(shiftId) as any[]).map((row) => ({ id: row.id, partyId: row.party_id, type: row.incident_type, state: row.state, severity: row.severity, x: row.position_x, y: row.position_y, cause: json(row.cause_json, {}), createdAt: row.created_at })),
+      incidents: (this.db.prepare("SELECT * FROM incidents WHERE service_shift_id = ? AND state <> 'resolved' ORDER BY severity DESC, created_at").all(shiftId) as any[]).map((row) => {
+        const cause=json(row.cause_json, {}) as Record<string,unknown>;
+        return {id:row.id,partyId:row.party_id,type:row.incident_type,state:row.state,severity:row.severity,
+          x:row.position_x,y:row.position_y,...(cause.elevation?{elevation:Number(cause.elevation)}:{}),cause,createdAt:row.created_at};
+      }),
       serverTime: now,
       version: shift.version,
     };
@@ -5036,13 +5046,30 @@ export class LiveService extends EventEmitter {
     if (score > 55 || (!collision && partyId && this.db.prepare("SELECT 1 FROM parties WHERE id=? AND special_guest='friend'").get(partyId))) return;
     const shift = activeShift(this.db, shiftId);
     const id = newId("incident");
-    const worker=this.db.prepare(`SELECT p.position_x AS x,p.position_y AS y FROM service_tasks t
+    const worker=this.db.prepare(`SELECT p.position_x AS x,p.position_y AS y,p.elevation FROM service_tasks t
       JOIN shift_presences p ON p.service_shift_id=t.service_shift_id AND p.character_id=t.claimed_by_character_id WHERE t.id=?`).get(taskId);
     if(!worker)return;
-    const x=Number(worker.x),y=Number(worker.y);
+    let x=Number(worker.x),y=Number(worker.y),elevation=Number(worker.elevation??0);
+    // Scrubbing is a standing action. On a flight, let the spill settle on
+    // the nearest reachable landing instead of stranding a mop mid-stair.
+    if(elevation%STOREY){
+      const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+      const access=floorAccess(layout,this.registry.furnitureById);
+      const flight=(layout as CommercialGround).site?.stairs?.find(f=>f.level===Math.floor(elevation/STOREY)
+        && x>=f.x && x<f.x+3 && y>f.y+1 && y<f.y+7);
+      const level=Math.round(elevation/STOREY);
+      elevation=level*STOREY;
+      if(access && flight){
+        const row=flight.y+(level===flight.level?7:0);
+        const lanes=[flight.x,flight.x+1,flight.x+2].sort((a,b)=>Math.abs(a+.5-x)-Math.abs(b+.5-x));
+        const lane=lanes.find(col=>access.reached[access.index(col,row,level)]);
+        if(lane!==undefined){x=lane+.5;y=row+.5;}
+      }
+    }
+    const height=elevation?{elevation}:{};
     this.db.prepare("INSERT INTO incidents (id, service_shift_id, party_id, incident_type, state, severity, position_x, position_y, cause_json, created_at) VALUES (?, ?, ?, 'spill', 'active', ?, ?, ?, ?, ?)")
-      .run(id, shiftId, partyId, score < 30 ? 3 : 2, x, y, JSON.stringify({ taskId, cause, score }), Date.now());
-    this.createTask(shiftId,"dishwasher-breakage-containment",null,id,{cleanup:"spills",event:"Spill during service",worldPosition:{x,y}},100);
+      .run(id, shiftId, partyId, score < 30 ? 3 : 2, x, y, JSON.stringify({ taskId, cause, score,...height }), Date.now());
+    this.createTask(shiftId,"dishwasher-breakage-containment",null,id,{cleanup:"spills",event:"Spill during service",worldPosition:{x,y,...height}},100);
     this.db.prepare("UPDATE shift_cleanup SET spills=spills+1 WHERE shift_id=?").run(shiftId);
     this.refillCleanup(shiftId);
     this.db.prepare("UPDATE restaurants SET sanitation = MAX(0, sanitation - 2) WHERE id = ?").run(shift.restaurant_id);
@@ -5253,7 +5280,8 @@ export class LiveService extends EventEmitter {
         for(const can of cans){
           if(!can.count || matches.some(t=>t.canId===can.id))continue;
           this.createTask(shiftId,"dishwasher-scrape-waste",null,null,{cleanup:queue,canId:can.id,
-            worldPosition:{x:can.x,y:can.y},bagPoint:{x:can.bagX??can.x,y:can.bagY??can.y},event:"Sort waste"},65);
+            worldPosition:{x:can.x,y:can.y,...(can.elevation?{elevation:can.elevation}:{})},
+            bagPoint:{x:can.bagX??can.x,y:can.bagY??can.y,...(can.elevation?{elevation:can.elevation}:{})},event:"Sort waste"},65);
         }
         if(cans.length)continue;
       }

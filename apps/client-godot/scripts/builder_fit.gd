@@ -12,6 +12,7 @@ var room:=Rect2i()
 var aisles:Array[PackedInt32Array]=[]
 var walkable:=PackedByteArray()
 var entry:=-1
+var landings:Array[int]=[]
 var sizes:Dictionary={}
 var last:Array=[]
 var warning:=false
@@ -39,6 +40,7 @@ func prepare(data:Dictionary) -> void:
 	last.clear()
 	sizes.clear()
 	reserved.clear()
+	landings.clear()
 	partitions.clear()
 	free.clear()
 	aisles.clear()
@@ -82,6 +84,8 @@ func prepare(data:Dictionary) -> void:
 	if data.has("site"):
 		for stairs in data.site.stairs:
 			if data.get("level",0) not in [int(stairs.level),int(stairs.level)+1]:continue
+			if data.get("level",0)==int(stairs.level)+1:
+				landings.append(_index(Vector2i(stairs.x+1,stairs.y)))
 			for y in 8:
 				for x in 3:
 					var tile:=Vector2i(stairs.x+x,stairs.y+y)
@@ -150,6 +154,12 @@ func _reach(rect:Rect2i) -> PackedByteArray:
 	if not reached[entry]:return reached
 	var queue:Array[int]=[entry]
 	reached[entry]=2
+	# Two separate upper wings can each have a staircase. The server checks
+	# that their lower landings are reachable through the complete layout.
+	for tile in landings:
+		if tile>=0 and reached[tile]==1:
+			queue.append(tile)
+			reached[tile]=2
 	for n in queue:
 		for i in aisles[n]:
 			if reached[i]==1:

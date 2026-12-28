@@ -2,6 +2,7 @@
 // reflections as the rest of the block. CitySurvey supplies local line lists.
 uniform bool atlas_ground = false;
 uniform float atlas_belt = 640.;
+uniform int atlas_court = 0;
 
 vec4 survey_segment(int i){
 	return texelFetch(terrain,ivec2(i%1024,i/1024),0);
@@ -34,7 +35,8 @@ float survey_bank(vec2 pos,vec2 anchor,ivec2 shore,float coast){
 	return clamp(.696+.138*bank,.28,1.);
 }
 
-vec3 atlas_surface(vec2 pos,inout int kind,inout float curb){
+vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out float path_light){
+	path_light=0.;
 	ivec2 page=clamp(ivec2(floor((pos+vec2(atlas_belt))/32.)),ivec2(0),textureSize(zoning,0)-1);
 	ivec4 header=ivec4(texelFetch(zoning,page,0));
 	int road_count=header.y%1024;
@@ -91,43 +93,102 @@ vec3 atlas_surface(vec2 pos,inout int kind,inout float curb){
 		street=mix(street,vec3(.5,.48,.44),stripe(abs(curb-9.82)-.155));
 	}
 	vec3 pigment=mix(street,soil,smoothstep(9.95,10.05,curb));
+	float field=0.;
+	float shoulder=0.;
 	// A driveway drops the public curb. A footpath ends against it.
 	// Both stay on these same triangles throughout hills and level pads.
 	if(path_count>0 && curb>5.9 && kind!=10){
 		float sdf=2.;
 		vec2 slab=vec2(0.);
 		bool drive=false;
+		float half_width=0.;
+		bool yard=false;
 		for(int j=0;j<path_count;j++){
 			int i=header.x+2*(road_count+j);
+			vec2 profile=survey_segment(i+1).xy;
+			if(profile.y>0. && int(profile.y)!=atlas_court)continue;
 			vec4 link=survey_segment(i);
-			float radius=survey_segment(i+1).x;
+			float radius=profile.x;
 			vec2 axis=link.zw-link.xy;
 			float span=length(axis);
 			axis/=max(.001,span);
 			vec2 q=vec2(cross_2d(axis,pos-link.xy),dot(axis,pos-link.xy));
 			float d=max(abs(q.x)-abs(radius),max(-q.y,q.y-span));
+			if(profile.y<0.){
+				// Leave a mown approach around the porch, gate and garage.
+				// Broad swaths follow the field, fading into the existing
+				// grass normal and roughness without a hard parcel outline.
+				// A planted verge buffers the narrower gravel footway on
+				// country lots. Retain curbs at junctions, bridges and crossings.
+				if(d<0. && kind==1 && (flags&8)==0 && feature<.38){
+					float edge=smoothstep(.0,3.,radius-abs(q.x));
+					shoulder=edge*smoothstep(7.,12.,junction)*smoothstep(2.,4.,lateral);
+				}
+				if(d<0. && kind==0){
+					float outer=max(abs(q.x)-10.,q.y-26.);
+					float rows=.92+.08*sin(q.x*1.85+sin(q.y*.16));
+					float verge=smoothstep(.0,4.,-d);
+					field=rows*verge*smoothstep(0.,6.,outer);
+				}
+				continue;
+			}
 			d=max(d,(radius<0. ? 6. : 10.)-curb);
 			if(d<sdf){
 				sdf=d;
 				slab=q;
 				drive=radius<0.;
+				yard=profile.y==0.;
+				half_width=abs(radius);
 			}
 		}
+		if(shoulder>0. && sdf>.02){
+			float fringe=.058*sin(pos.x*3.+pos.y*2.);
+			float grass=smoothstep(6.33,6.95,curb+fringe)*(1.-smoothstep(8.05,8.44,curb+fringe));
+			vec3 gravel=vec3(.63,.57,.454)+.02*sin(dot(pos,vec2(4.,-7.)));
+			pigment=mix(pigment,mix(gravel,vec3(.436,.51,.193),grass),shoulder);
+			if(shoulder>.5)kind=grass>.5 ? 0 : 3;
+		}
 		if(sdf<.14){
+			// Ordinary facades stream at 185 m in the horizontal plane.
+			// Fade only their private walks, leaving through roads and the
+			// restaurant's parking court continuous in the distance.
 			float coverage=1.-smoothstep(-.035,.035,sdf);
+			if(yard)coverage*=1.-smoothstep(165.,185.,distance(viewer,pos));
 			vec3 concrete=drive ? vec3(.68,.655,.605) : vec3(.795,.776,.695);
 			float groove=abs(mod(slab.y+1.,2.)-1.);
 			if(drive)groove=min(groove,abs(slab.x));
 			concrete*=1.-.29*stripe(groove-.012);
 			concrete*=1.-.2*stripe(abs(sdf+.08)-.021);
-			pigment=mix(pigment,concrete,coverage);
-			if(sdf<=.0)kind=1;
+			// Flush brass guides sit just inside the stone. Their low amber
+			// spill uses the same path coordinates and costs no light draws.
+			if(!drive){
+				vec2 delta=vec2(abs(slab.x)-half_width+.155,mod(slab.y+2.,6.)-3.);
+				float rr=dot(delta,delta);
+				float lens=1.-smoothstep(.0021,.0036,rr);
+				concrete=mix(concrete,vec3(.55,.388,.184),1.-smoothstep(.0064,.0081,rr));
+				concrete=mix(concrete,vec3(.98,.892,.722),lens);
+				float spill=(1.-smoothstep(.0,.76,rr))*(1.-smoothstep(-.12,.0,sdf));
+				path_light=coverage*(.75*lens+.17*spill)*(1.-smoothstep(.0,.49,day));
+			}
+			if(coverage>=1.){
+				pigment=concrete;
+				kind=1;
+			} else if(coverage>0.){
+				// Blend finished materials, so grass texture does not switch
+				// sharply to concrete underneath the fading surface.
+				if(kind<=2)neighborhood_ground(pigment,pos,vec2(curb-6.,phase),vec2(curb),kind);
+				neighborhood_ground(concrete,pos,vec2(curb-6.,phase),vec2(curb),1);
+				return mix(pigment,concrete,coverage);
+			}
 		}
 	}
 	if(kind<=2){
 		vec3 before=pigment;
 		neighborhood_ground(pigment,pos,vec2(curb-6.,phase),vec2(curb),kind);
-		if(kind==0)pigment=mix(pigment,before,smoothstep(.37,.46,feature));
+		if(kind==0){
+			pigment*=mix(vec3(1.),vec3(1.74,1.055,1.13),field);
+			pigment=mix(pigment,before,smoothstep(.37,.46,feature));
+		}
 	}
 	return pigment;
 }

@@ -3,7 +3,8 @@ extends "res://scripts/iso_room.gd"
 ## The room shell is independent of the furnishing layer so moving a piece
 ## never rebuilds the walls, lighting or the meshes for the other pieces.
 const Draft=preload("res://scripts/home_draft.gd")
-var art:=preload("res://scripts/home_furniture.gd").new()
+const HomeArt=preload("res://scripts/home_furniture.gd")
+var art:HomeArt
 signal floor_crossed(index:int)
 var stairs:=preload("res://scripts/home_stairs.gd").new()
 var spiral:MeshInstance3D
@@ -90,6 +91,7 @@ var barriers:Array[AABB]=[]
 # Ground-floor exterior openings use the same (side, tile) as the street.
 const Door=preload("res://scripts/home_door.gd")
 var front_leaf:Door
+var entry_paint:Dictionary={}
 var walking_out:=false
 
 func match_site(fit:float) -> void:
@@ -115,7 +117,8 @@ var unlit:=StandardMaterial3D.new()
 var conditions:={}
 var lowered:={}
 
-func _init() -> void:
+func _init(shared:HomeArt=null) -> void:
+	art=shared if shared else HomeArt.new()
 	residential=true
 	diffusers.albedo_color=Color("f6eddc")
 	diffusers.emission_enabled=true
@@ -612,6 +615,7 @@ func refresh_shell(sliced:=false) -> void:
 			var key:=Vector2i(2,draft.entry.x)
 			if exits.has(key):
 				front_leaf=Door.new()
+				if entry_paint:front_leaf.paint(entry_paint)
 				dressing.add_child(front_leaf)
 				front_leaf.position=Vector3(exits[key].x,0.,exits[key].y)*.5
 				front_leaf.visible=eye_view

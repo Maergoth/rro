@@ -26,11 +26,23 @@ var beach:Vector2
 var pads:={}
 var axes:={}
 var focus:=EMPTY
+var waiting:Array[Vector2i]=[]
+var jobs:Dictionary={}
+const Retirement=preload("res://scripts/worker_retirement.gd")
+
+func _exit_tree() -> void:
+	cancel_jobs()
+
+func cancel_jobs() -> void:
+	for job:Patch in jobs.values():Retirement.submit(job,job.task)
+	jobs.clear()
 var lighting:=CityLight.new()
 
 func configure(project:Dictionary,trip:Dictionary,paint:ShaderMaterial) -> void:
+	cancel_jobs()
 	for tile in tiles.values():tile.queue_free()
 	tiles.clear()
+	waiting.clear()
 	pads.clear()
 	axes.clear()
 	focus=EMPTY
@@ -84,6 +96,9 @@ func add_pad(bounds:Rect2,level_m:float,shoulder_m:=8.) -> void:
 	var last:=tile_at(shape.end)
 	var pad:={"box":bounds,"y":level_m,"reach":shoulder_m}
 	if pads.get(first,[]).has(pad):return
+	if jobs:
+		cancel_jobs()
+		focus=EMPTY
 	for z in range(first.y,last.y+1):
 		for x in range(first.x,last.x+1):
 			var key:=Vector2i(x,z)
@@ -124,43 +139,10 @@ func water_at(at:Vector2) -> bool:
 	return survey.water_at(at)
 
 func sample_at(at:Vector2) -> float:
-	var uv:=at.clamp(Vector2.ZERO,SIZE)/PITCH
-	var cell:=Vector2i(uv).min(CELLS-Vector2i.ONE)
-	var f:=uv-Vector2(cell)
-	var i:=cell.x+STRIDE*cell.y
-	var u:=smoothstep(0.,1.,f.x)
-	var v:=smoothstep(0.,1.,f.y)
-	var h:=lerpf(lerpf(elevation[i],elevation[i+1],u),lerpf(elevation[i+STRIDE],elevation[i+STRIDE+1],u),v)*.01
-	var key:=tile_at(at)
-	if pads.has(key):
-		for pad:Dictionary in pads[key]:
-			var box:Rect2=pad.box
-			var distance:=at.distance_to(at.clamp(box.position,box.end))
-			if distance<=0.:return pad.y
-			if distance<pad.reach:h=lerpf(pad.y,h,smoothstep(0.,pad.reach,distance))
-	return h
+	return Patch.sample_at(at,pads,elevation)
 
 func vertex_height(p:Vector2) -> float:
-	# Neighbours can have different interior cuts. Both trace precisely
-	# the same border polyline through the base samples and any pad edges
-	# touching the seam. Extra vertices on one side stay on that line.
-	if fmod(p.x,10.)==0. and fmod(p.y,10.)==0.:return sample_at(p)
-	var axis:=0 if fmod(p.y,PITCH)==0. else 1 if fmod(p.x,PITCH)==0. else -1
-	if axis<0:return sample_at(p)
-	var low:=floorf(p[axis]/10.)*10.
-	var high:=low+10.
-	for pad:Dictionary in pads.get(tile_at(p),[]):
-		var box:Rect2=pad.box
-		if p[1-axis]<box.position[1-axis] or p[1-axis]>box.end[1-axis]:continue
-		for x:float in [box.position[axis],box.end[axis]]:
-			if x==p[axis]:return sample_at(p)
-			if x<p[axis]:low=maxf(low,x)
-			else:high=minf(high,x)
-	var from:=p
-	var to:=p
-	from[axis]=low
-	to[axis]=high
-	return lerpf(sample_at(from),sample_at(to),inverse_lerp(low,high,p[axis]))
+	return Patch.vertex_height(p,pads,elevation)
 
 # Match the actual mesh triangle, even near a steep shoulder or when a
 # player queries the elevation before the streamed tile has been built.
@@ -178,48 +160,136 @@ func height_at(at:Vector2) -> float:
 	if u+v<=1.:return (1.-u-v)*vertex_height(Vector2(xs[i],zs[j]))+u*y1+v*y2
 	return (u+v-1.)*vertex_height(Vector2(xs[i+1],zs[j+1]))+(1.-v)*y1+(1.-u)*y2
 
-func refresh(at:Vector2) -> void:
+func refresh(at:Vector2,rolling:=false) -> void:
 	lighting.update(at)
 	var cell:=tile_at(at)
-	if cell==focus:return
-	focus=cell
-	var window:=Rect2i(cell-Vector2i.ONE*RADIUS,Vector2i.ONE*(2*RADIUS+1))
-	for key:Vector2i in tiles.keys():
-		if not window.has_point(key):
-			tiles[key].queue_free()
-			tiles.erase(key)
-	for z in range(window.position.y,window.end.y):
-		for x in range(window.position.x,window.end.x):
-			var key:=Vector2i(x,z)
-			if not tiles.has(key):tiles[key]=build_tile(key)
+	if cell!=focus:
+		# Only the outer edge moves on a normal crossing. Leave physics on
+		# the exact same height sampler and add the distant meshes over time.
+		focus=cell
+		waiting.clear()
+		var window:=Rect2i(cell-Vector2i.ONE*RADIUS,Vector2i.ONE*(2*RADIUS+1))
+		for key:Vector2i in tiles.keys():
+			if not window.has_point(key):
+				tiles[key].queue_free()
+				tiles.erase(key)
+		for z in range(window.position.y,window.end.y):
+			for x in range(window.position.x,window.end.x):
+				var key:=Vector2i(x,z)
+				if not tiles.has(key):waiting.append(key)
+		waiting.sort_custom(func(a:Vector2i,b:Vector2i):return a.distance_squared_to(cell)>b.distance_squared_to(cell))
+		for key:Vector2i in jobs.keys():
+			if window.has_point(key):
+				waiting.erase(key)
+			else:
+				Retirement.submit(jobs[key],jobs[key].task)
+				jobs.erase(key)
+	if not rolling:
+		# Cold spawns and direct survey tools need a complete first frame.
+		for key:Vector2i in jobs.keys():
+			WorkerThreadPool.wait_for_task_completion(jobs[key].task)
+			tiles[key]=install(jobs[key].arrays)
+		jobs.clear()
+		while waiting:
+			var key:Vector2i=waiting.pop_back()
+			tiles[key]=build_tile(key)
+		return
+	for key:Vector2i in jobs.keys():
+		var job:Patch=jobs[key]
+		if not WorkerThreadPool.is_task_completed(job.task):continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		jobs.erase(key)
+		tiles[key]=install(job.arrays)
+		break
+	while waiting and jobs.size()<2:
+		var key:Vector2i=waiting.pop_back()
+		var job:=Patch.new()
+		jobs[key]=job
+		# Copy the small pad index that can affect this patch and its normal
+		# samples. The worker never reads a live node or a mutable dictionary.
+		var local:={}
+		for z in range(key.y-1,key.y+2):
+			for x in range(key.x-1,key.x+2):
+				var idx:=Vector2i(x,z)
+				if pads.has(idx):local[idx]=pads[idx].duplicate()
+		job.task=WorkerThreadPool.add_task(job.generate.bind(cuts(key),local,elevation),false,"Street relief")
 
 func build_tile(key:Vector2i) -> MeshInstance3D:
-	var lines:=cuts(key)
-	var xs:PackedFloat32Array=lines[0]
-	var zs:PackedFloat32Array=lines[1]
-	var positions:=PackedVector3Array()
-	var normals:=PackedVector3Array()
-	var indices:=PackedInt32Array()
-	var stride:=xs.size()
-	for z in zs:
-		for x in xs:positions.append(Vector3(x,vertex_height(Vector2(x,z)),z))
-	for j in zs.size():
-		for i in stride:
-			var k:=i+j*stride
-			var p:=positions[k]
-			var dx:=positions[k+1 if i+1<stride else k]-positions[k-1 if i else k]
-			var dz:=positions[k+stride if j+1<zs.size() else k]-positions[k-stride if j else k]
-			if not i or i+1==stride or not j or j+1==zs.size():
-				dx=Vector3(2.,sample_at(Vector2(p.x+1.,p.z))-sample_at(Vector2(p.x-1.,p.z)),0.)
-				dz=Vector3(0.,sample_at(Vector2(p.x,p.z+1.))-sample_at(Vector2(p.x,p.z-1.)),2.)
-			normals.append(dz.cross(dx).normalized())
-			if i+1<stride and j+1<zs.size():
-				indices.append_array(PackedInt32Array([k,k+1,k+stride,k+1,k+stride+1,k+stride]))
-	var arrays:=[]
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=positions
-	arrays[Mesh.ARRAY_NORMAL]=normals
-	arrays[Mesh.ARRAY_INDEX]=indices
+	var job:=Patch.new()
+	job.generate(cuts(key),pads,elevation)
+	return install(job.arrays)
+
+class Patch:
+	var task: int
+	var arrays: Array
+
+	static func sample_at(at:Vector2,pads:Dictionary,elevation:PackedInt32Array) -> float:
+		var uv:=at.clamp(Vector2.ZERO,SIZE)/PITCH
+		var cell:=Vector2i(uv).min(CELLS-Vector2i.ONE)
+		var f:=uv-Vector2(cell)
+		var i:=cell.x+STRIDE*cell.y
+		var u:=smoothstep(0.,1.,f.x)
+		var v:=smoothstep(0.,1.,f.y)
+		var h:=lerpf(lerpf(elevation[i],elevation[i+1],u),lerpf(elevation[i+STRIDE],elevation[i+STRIDE+1],u),v)*.01
+		var key:=Vector2i((at/PITCH).floor())
+		if pads.has(key):
+			for pad:Dictionary in pads[key]:
+				var box:Rect2=pad.box
+				var distance:=at.distance_to(at.clamp(box.position,box.end))
+				if distance<=0.:return pad.y
+				if distance<pad.reach:h=lerpf(pad.y,h,smoothstep(0.,pad.reach,distance))
+		return h
+
+	static func vertex_height(p:Vector2,pads:Dictionary,elevation:PackedInt32Array) -> float:
+		# Neighbours can have different interior cuts. Both trace precisely
+		# the same border polyline through the base samples and any pad edges
+		# touching the seam. Extra vertices on one side stay on that line.
+		if fmod(p.x,10.)==0. and fmod(p.y,10.)==0.:return sample_at(p,pads,elevation)
+		var axis:=0 if fmod(p.y,PITCH)==0. else 1 if fmod(p.x,PITCH)==0. else -1
+		if axis<0:return sample_at(p,pads,elevation)
+		var low:=floorf(p[axis]/10.)*10.
+		var high:=low+10.
+		for pad:Dictionary in pads.get(Vector2i((p/PITCH).floor()),[]):
+			var box:Rect2=pad.box
+			if p[1-axis]<box.position[1-axis] or p[1-axis]>box.end[1-axis]:continue
+			for x:float in [box.position[axis],box.end[axis]]:
+				if x==p[axis]:return sample_at(p,pads,elevation)
+				if x<p[axis]:low=maxf(low,x)
+				else:high=minf(high,x)
+		var from:=p
+		var to:=p
+		from[axis]=low
+		to[axis]=high
+		return lerpf(sample_at(from,pads,elevation),sample_at(to,pads,elevation),inverse_lerp(low,high,p[axis]))
+
+	func generate(lines:Array,pads:Dictionary,elevation:PackedInt32Array) -> void:
+		var xs:PackedFloat32Array=lines[0]
+		var zs:PackedFloat32Array=lines[1]
+		var positions:=PackedVector3Array()
+		var normals:=PackedVector3Array()
+		var indices:=PackedInt32Array()
+		var stride:=xs.size()
+		for z in zs:
+			for x in xs:positions.append(Vector3(x,vertex_height(Vector2(x,z),pads,elevation),z))
+		for j in zs.size():
+			for i in stride:
+				var k:=i+j*stride
+				var p:=positions[k]
+				var dx:=positions[k+1 if i+1<stride else k]-positions[k-1 if i else k]
+				var dz:=positions[k+stride if j+1<zs.size() else k]-positions[k-stride if j else k]
+				if not i or i+1==stride or not j or j+1==zs.size():
+					dx=Vector3(2.,sample_at(Vector2(p.x+1.,p.z),pads,elevation)-sample_at(Vector2(p.x-1.,p.z),pads,elevation),0.)
+					dz=Vector3(0.,sample_at(Vector2(p.x,p.z+1.),pads,elevation)-sample_at(Vector2(p.x,p.z-1.),pads,elevation),2.)
+				normals.append(dz.cross(dx).normalized())
+				if i+1<stride and j+1<zs.size():
+					indices.append_array(PackedInt32Array([k,k+1,k+stride,k+1,k+stride+1,k+stride]))
+		arrays=[]
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=positions
+		arrays[Mesh.ARRAY_NORMAL]=normals
+		arrays[Mesh.ARRAY_INDEX]=indices
+
+func install(arrays:Array) -> MeshInstance3D:
 	var mesh:=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var tile:=MeshInstance3D.new()

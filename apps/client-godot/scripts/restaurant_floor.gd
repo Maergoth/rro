@@ -107,7 +107,7 @@ func set_snapshot(value: Dictionary) -> void:
 					if collision.has("stairs"):collision.personHeights.append(p.get("elevation",0.))
 				for p in layout.get("crewPositions",[]):
 					collision.people.append(Vector2(p.x,p.y))
-					if collision.has("stairs"):collision.personHeights.append(0.)
+					if collision.has("stairs"):collision.personHeights.append(p.get("elevation",0.))
 				for hit in layout.get("impacts",[]):
 					if hit.id==local_id:down_until=maxi(down_until,Time.get_ticks_msec()+int(hit.until-value.serverTime))
 			motion.reconcile(collision,local_actor)

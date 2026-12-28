@@ -8,6 +8,11 @@ var games:Array[Dictionary]=[]
 signal seat_requested(payload:Dictionary)
 var walking:=false
 var seat_button:Button
+var guidance:Label
+var goal:=Vector3.INF
+var guide_from:=Vector3.INF
+var guide_to:=Vector3.INF
+var guide_label:=""
 var attention:=preload("res://scripts/dining_call.gd").new()
 var next_request:=0
 const Walking=preload("res://scripts/local_walk.gd")
@@ -46,6 +51,19 @@ func setup(floor_view) -> void:
 	view.is_panning=false
 	seat_button=UI.button(self,Rect2(0,0,180,37),"",toggle_seat)
 	seat_button.name="GuestSeat"
+	guidance=Label.new()
+	add_child(guidance)
+	guidance.set_anchors_preset(PRESET_BOTTOM_LEFT)
+	guidance.offset_left=20
+	guidance.offset_top=-94
+	guidance.offset_bottom=-60
+	guidance.offset_right=460
+	guidance.add_theme_font_override("font",UI.font(720))
+	guidance.add_theme_font_size_override("font_size",17)
+	guidance.add_theme_constant_override("outline_size",5)
+	guidance.add_theme_color_override("font_outline_color",Color("102b39"))
+	guidance.mouse_filter=MOUSE_FILTER_IGNORE
+	guidance.hide()
 	add_child(attention)
 	seat_button.focus_mode=FOCUS_NONE
 	seat_button.set_anchors_preset(PRESET_BOTTOM_LEFT)
@@ -68,12 +86,13 @@ static func _chair(view,table: String, booking: Dictionary,approaches:Array=[],e
 		var seat: Dictionary=booking.entry.seats[i]
 		var anchor: Transform3D=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 		var front:=anchor.basis.z.normalized()
-		var center:=Vector3(view.map_size.x*.5,0,view.map_size.y*.5)-anchor.origin
+		var center:=Vector3(view.map_size.x*.5,anchor.origin.y,view.map_size.y*.5)-anchor.origin
 		var score:=front.dot(center.normalized())
 		var distance:=9.
 		for segment in view.walls:
 			if segment[2]:continue # cutaway divider, below seated eye level
 			var wall: Node3D=segment[0]
+			if absf(wall.position.y-anchor.origin.y)>1.7:continue
 			var normal: Vector3=segment[1]
 			var dot:=front.dot(normal)
 			if dot>.5:
@@ -82,13 +101,14 @@ static func _chair(view,table: String, booking: Dictionary,approaches:Array=[],e
 		score+=minf(5.,distance)*.42
 		for station in stations:
 			var toward:Vector3=view.placed[station].position-anchor.origin
+			if absf(toward.y)>1.7:continue
 			score+=maxf(0.,front.dot(toward.normalized()))*.45
 		# Match the server's preferred approach without tracking their
 		# movement or taking the camera away from a guest looking around.
 		var bearing:=0.
 		if approaches:
 			var point:Dictionary=approaches[0]
-			var local:=anchor.affine_inverse()*Vector3(point.x*.5,0,point.y*.5)
+			var local:=anchor.affine_inverse()*Vector3(point.x*.5,point.get("elevation",0.),point.y*.5)
 			bearing=atan2(local.x,local.z)
 			score-=absf(bearing)*6.+local.length()*.4
 		if score>best:
@@ -288,6 +308,15 @@ func refresh(data: Dictionary) -> void:
 			games.append({"id":obj.id,"sku":obj.definitionId,"bounds":bounds})
 	var was_walking:=walking
 	walking=bool(visit and visit.get("awayFromTable",false))
+	var points:Array=data.layout.get("interactionPoints",{}).get(visit.get("tableObjectId",""),[]) if walking else []
+	var target:=Vector3.INF
+	if points and data.layout.get("site",{}).get("upper",[]):
+		var at:Dictionary=points[0]
+		target=Vector3(at.x*.5,at.get("elevation",0.),at.y*.5)
+	if goal!=target:
+		goal=target
+		guide_from=Vector3.INF
+		guidance.hide()
 	if seated and not is_same(chair,next):
 		_leave()
 	if walking and not was_walking:
@@ -405,10 +434,33 @@ func toggle_seat() -> void:
 	next_request=Time.get_ticks_msec()+550
 	seat_requested.emit({"partyId":visit.partyId,"seated":walking})
 
+# Give a direction to the next turn, not a straight line through floors.
+# Reuse the shared aisle graph, recomputing only after a step or a new goal.
+func _guide(point:Vector2) -> void:
+	if not goal.is_finite():return
+	var pos:=Vector3(point.x,room.motion.elevation,point.y)
+	guidance.visible=pos.distance_squared_to(goal)>1.
+	if not guidance.visible:return
+	if pos.distance_squared_to(guide_from)>.12:
+		guide_from=pos
+		guide_to=goal
+		var route:Array[Vector3]=view.diners.aisle_path(pos,goal)
+		var previous:=pos
+		var distance:=0.
+		for waypoint in route:
+			distance+=previous.distance_to(waypoint)
+			if distance<1.1 or guide_to==goal:guide_to=waypoint
+			previous=waypoint
+		guide_label="Floor %d   ·   %d m"%[1+roundi(goal.y/3.),maxi(1,ceili(distance))]
+	var local:=(guide_to-pos).rotated(Vector3.UP,-room.look_yaw)
+	var index:=posmod(roundi(atan2(local.x,-local.z)*4./PI),8)
+	guidance.text=["↑","↗","→","↘","↓","↙","←","↖"][index]+"   "+guide_label
+
 func _process(delta:float) -> void:
 	if walking:
 		var point:Vector2=room.motion.eye_point(room.step_time,delta)*.5
 		view.lens.position=Vector3(point.x,room.motion.elevation+Walking.EYE,point.y)
+		_guide(point)
 	if not room.visits_blocked and get_viewport().gui_get_hovered_control()==room and (not is_instance_valid(room.guest_menu) or room.guest_menu.hover_page<0):
 		face_name.track(room,get_local_mouse_position())
 	else:face_name.hide()
@@ -446,7 +498,7 @@ func camera() -> void:
 	Walking.standing_lens(lens)
 	if walking:
 		var pos:Vector2=room.motion.position*.5
-		lens.position=Vector3(pos.x,Walking.EYE,pos.y)
+		lens.position=Vector3(pos.x,room.motion.elevation+Walking.EYE,pos.y)
 		lens.rotation=Vector3(pitch,room.look_yaw,0.)
 	elif seated:
 		lens.position=aim*Vector3(0,Walking.DINING_EYE,-.045)
@@ -455,7 +507,7 @@ func camera() -> void:
 		# Look into the restaurant from the guest's position while waiting.
 		var point:Vector2=room.motion.position*.5
 		var toward:Vector2=view.map_size*.5-point
-		lens.position=Vector3(point.x,Walking.EYE,point.y)
+		lens.position=Vector3(point.x,room.motion.elevation+Walking.EYE,point.y)
 		lens.rotation=Vector3(pitch,atan2(-toward.x,-toward.y)+yaw,0.)
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 
@@ -485,10 +537,14 @@ func cabinet(pixel:Vector2) -> Dictionary:
 	var ray:Vector3=view.lens.project_ray_normal(pixel)
 	var closest:=2.25
 	var choice:Dictionary={}
+	var level:=roundi(room.motion.elevation/3.)
+	var upper:Array=room.layout.get("site",{}).get("upper",[])
+	var deck:Dictionary=upper[level-1] if level>0 and level<=upper.size() else room.layout
 	for item in games:
+		if absf(item.bounds.position.y-room.motion.elevation)>=.5:continue
 		var hit=item.bounds.intersects_ray(origin,ray)
 		if hit==null or origin.distance_to(hit)>closest:continue
-		if not face_name.clear_line(room.motion.position,Vector2(hit.x,hit.z)*2.,room.layout.get("walls",[])):continue
+		if not face_name.clear_line(room.motion.position,Vector2(hit.x,hit.z)*2.,deck.get("walls",[])):continue
 		closest=origin.distance_to(hit)
 		choice=item
 	return choice

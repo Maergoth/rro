@@ -37,6 +37,27 @@ test("every surveyed address resolves on the right map, including all populated 
     assert.equal(project.lots.filter(p=>p.model==="manor").length,3);
     assert.equal(project.lots.filter(p=>p.model==="plot").length,3);
     assert.equal(project.trip.unit.model,"studio");
+    assert.equal(project.trip.unit.stories,4);
+    const houses=project.ordinary.filter(p=>p.model==="house");
+    const apartments=project.ordinary.filter(p=>p.model==="studio");
+    assert.ok(houses.length>project.ordinary.length*.25,id+" is missing detached homes");
+    assert.deepEqual(new Set(houses.map(p=>p.homePlan)),new Set(["terrace","cottage"]));
+    assert.deepEqual(new Set(apartments.map(p=>p.stories)),new Set([2,3,4]));
+    for(const home of project.ordinary){
+      const along=home.lateral?-home.centerZ:home.centerX;
+      const board=home.lateral?-home.sign[1]:home.sign[0];
+      const inward=(along%40+40)%40<20?1:-1;
+      const door=along+inward*.8+home.facing*.25;
+      const path=door+(home.model==="studio"?home.facing*2.35:0);
+      assert.ok(Math.abs(board-path)>=2.1,home.id+" sign blocks front path");
+      const {x,z,width,depth,sign}=home;
+      assert.ok(sign[0]>x&&sign[0]<x+width&&sign[1]>z&&sign[1]<z+depth,home.id+" sign outside deed");
+      if(home.lateral)assert.ok(home.model==="house"&&!home.hasGarage);
+      if(home.hasGarage){
+        assert.ok(home.width>=21.1);
+        assert.ok(Math.abs(home.sign[0]-(home.centerX+8*inward))>=3.1,home.id+" sign blocks driveway");
+      }
+    }
     for(const site of venues){
       const room=streetDiningRoom(db,registry,site.restaurantId);
       assert.equal(room.restaurant.name,site.name);
@@ -131,7 +152,8 @@ test("two authenticated city players see the sale, the live shift and a newly bu
   await a.call("city",{action:"leave",regionId,revision});
   const fresh=await a.call("city",{...start,restaurantId:bought.id,homesRevision:occupied.homesRevision});
   assert.equal(fresh.trip.room.restaurant.name,buy.name);
-  assert.deepEqual(fresh.trip.access.path.at(-1),site.sign);
+  const [endX,endZ]=fresh.trip.access.path.at(-1);
+  assert.deepEqual([endX+3,endZ],site.sign,"the old sale sign was beside the approach, clear of the new restaurant");
   assert.equal(fresh.homes[0].address,trip.unit.address);
   assert.equal(fresh.homes[0].mine,true);
   await a.call("city",{...report,...fresh.spawn});

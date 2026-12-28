@@ -32,6 +32,13 @@ var guidance:=PackedVector2Array()
 var automatic:=false
 var editing:=false
 var street
+var regional
+
+func mount_region(city) -> void:
+	regional=preload("res://scripts/city_satnav.gd").new()
+	screen.add_child(regional)
+	regional.setup(city,self)
+	canvas.hide()
 
 # Older radios have a fixed display. No render target or map update.
 func radio_only() -> void:
@@ -99,6 +106,9 @@ func update(view) -> void:
 		display.material_override=null
 		reverse_label.hide()
 		next_ms=0
+	if regional:
+		regional.refresh()
+		return
 	var now:=Time.get_ticks_msec()
 	if now<next_ms:return
 	next_ms=now+125
@@ -132,6 +142,9 @@ func control_at(local:Vector2) -> String:
 
 func magnify(direction:int) -> void:
 	if editing or display.material_override or not is_instance_valid(screen):return
+	if regional:
+		regional.step(direction)
+		return
 	zoom_index=clampi(zoom_index+direction,0,ZOOM_STEPS.size()-1)
 	zoom=ZOOM_STEPS[zoom_index]
 	canvas.queue_redraw()

@@ -34,21 +34,26 @@ func dashboard(nav,project:Dictionary,origin:Vector2) -> void:
 	city.destination={"name":"Shore","x":shore.x,"z":shore.y}
 	check(nav.guide(origin,city.car.yaw,city.destination).contains("Shore"),"Missing directions")
 	root.add_child(city)
-	var gps:=Satnav.new()
-	gps.setup(city)
-	gps.refresh(.1)
+	var panel=preload("res://scripts/car_navigation.gd").new()
+	var stage:=Node3D.new()
+	city.add_child(stage)
+	stage.add_child(panel)
+	panel.setup(1.,Color.WHITE)
+	panel.mount_region(city)
+	var gps:Satnav=panel.regional
+	gps.refresh()
 	check(gps.visible and gps.stop==shore,"Dashboard reads the same destination")
 	var point:=origin+Vector2.LEFT*40.
 	var ahead:=gps.project(point)-gps.size*.5
 	check(absf(ahead.x)<.01 and ahead.y<0.,"Map orientation follows the driver")
-	gps.step(-1)
+	panel.magnify(-1)
 	check((gps.project(point)-gps.size*.5).length()<ahead.length(),"Driver can zoom out without opening the phone")
 	city.destination={}
-	gps.refresh(.1)
+	gps.next_ms=0
+	gps.refresh()
 	check(not gps.stop.is_finite(),"Ending the route clears the dashboard")
-	city.car.driver=false
-	gps.refresh(.1)
-	check(not gps.visible,"Leaving the vehicle stows the dashboard")
+	stage.free()
+	check(not is_instance_valid(gps),"Leaving the vehicle stows the dashboard")
 	city.free()
 
 func portland(nav,project:Dictionary,image:Image) -> void:
@@ -158,7 +163,12 @@ func run() -> void:
 		var trip:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir+file))
 		# Mirror city-world's public frontage marker in the proposal data.
 		for lot:Dictionary in project.ordinary:
-			lot.sign=[lot.x+lot.width*.5+lot.facing*4.2,lot.road-lot.facing*10.6]
+			var lateral:bool=lot.get("lateral",false)
+			var across:float=-(lot.z+lot.depth*.5) if lateral else lot.x+lot.width*.5
+			var inward:=1. if fposmod(across,40.)<20. else -1.
+			var board:float=across-(lot.facing if lot.model=="studio" else inward)*4.2
+			var front:float=lot.road-lot.facing*11.3
+			lot.sign=[front,-board] if lateral else [board,front]
 		ground.configure(project,trip,paint)
 		nav.setup(ground,project)
 		check(Phone.REGIONS.has(project.region) and not nav.chart and nav.streets.graph.get_point_count()==project.network.nodes.size(),"Map reset for "+file)

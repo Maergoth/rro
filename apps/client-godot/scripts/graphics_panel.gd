@@ -26,7 +26,6 @@ const INFO := {
 	"fsr":["AMD FSR 2.2",["Off","Native AA","Quality","Balanced","Performance","Ultra Performance"],"Reconstruct the room from fewer pixels. Native AA keeps full resolution. Selecting FSR turns off DLSS and frame generation."],
 	"sharpness":["FSR sharpness",[],"Bring out fine details after upscaling. Lower this if edges shimmer."],
 	"aa":["Antialiasing",["Off","2× MSAA","4× MSAA"],"Smooth the edges of 3D models. Higher settings use more graphics memory."],
-	"cel":["Cel shading",["Soft","Classic","High contrast"],"Change the contrast between bands of light and shadow on characters."],
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
 	"rim":["Rim light",["Off","Soft","Bright"],"Add a thin highlight around silhouettes."],
 	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Low keeps window light and soft room lighting. Medium adds lamps. High and Ultra deepen shading under furniture and in corners."],
@@ -477,7 +476,7 @@ func restore() -> void:
 		"Quality":set_preset("High")
 		"Appearance":
 			Video.reset_appearance()
-			hint.text = "Restored fine outlines, classic cel shading and no rim light."
+			hint.text = "Restored fine outlines, high contrast and no rim light."
 			apply(false)
 		"Display":
 			Video.reset_upscaling()

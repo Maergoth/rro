@@ -368,8 +368,10 @@ function validateGarage(db:Database,id:string,city:City,car:Body){
     if(!owned)throw new ApiError(403,"Use your own garage or park outside.");
     // The entrance is open toward the street. A car can stop partway
     // through it as long as the rotated body clears both posts and back.
-    if(Math.abs(bay.x-car.x)+halfWidth>bay.width/2-trim||
-      (bay.z-car.z)*facing+halfDepth>bay.length/2-.09)
+    const lateral=bay.yaw===Math.PI/2;
+    const across=lateral?Math.abs(bay.z-car.z)+halfDepth:Math.abs(bay.x-car.x)+halfWidth;
+    const back=lateral?(bay.x-car.x)*facing+halfWidth:(bay.z-car.z)*facing+halfDepth;
+    if(across>bay.width/2-trim||back>bay.length/2-.09)
       throw new ApiError(409,"Keep the car clear of the garage walls.");
   }
   // Read only the indexed ground-floor dimensions and door. Empty land,
@@ -388,9 +390,9 @@ function validateGarage(db:Database,id:string,city:City,car:Body){
     if(!door)continue;
     const cx=site.x+site.width/2,cz=site.z+site.depth/2;
     const span=door.width??8,depth=door.depth??14;
-    const x=cx+(door.x+span*.5-width*.5)*.5*side;
-    const z=cz+(door.y-depth*.5-height*.5)*.5*side;
-    check({x,z,yaw:0,width:span*.5,length:depth*.5},side,row.character_id===id,span*.015);
+    const dx=(door.x+span*.5-width*.5)*.5*side,dz=(door.y-depth*.5-height*.5)*.5*side;
+    const x=cx+(site.lateral?dz:dx),z=cz+(site.lateral?-dx:dz);
+    check({x,z,yaw:site.lateral?Math.PI/2:0,width:span*.5,length:depth*.5},side,row.character_id===id,span*.015);
   }
   // city_garden.gd mirrors the garage into the inner wing of each manor.
   // The entrance is 3.42 m wide and the rear wall is 6 m behind it.

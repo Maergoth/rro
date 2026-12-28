@@ -126,9 +126,10 @@ export function homeFloors(plan:HomeLayout):FloorPlan[]{
 
 // Convert the paid house, including its fittings, into ordinary editable
 // walls on a single parcel. Never accept dimensions or item IDs from a client.
-export function openParcel(plan:HomeLayout,parcel:Pick<Footprint,"width"|"height">,front?:number){
+export function openParcel(plan:HomeLayout,parcel:Pick<Footprint,"width"|"height">,front?:number,across=0){
   const width=Math.max(plan.width,parcel.width),height=Math.max(plan.height,parcel.height);
-  const dx=Math.floor(width/2)-Math.floor(plan.width/2),dy=front===undefined?Math.floor((height-plan.height)/2):Math.max(0,Math.min(height,front)-plan.height);
+  const dx=Math.max(0,Math.min(width-plan.width,Math.floor(width/2)-Math.floor(plan.width/2)+across));
+  const dy=front===undefined?Math.floor((height-plan.height)/2):Math.max(0,Math.min(height,front)-plan.height);
   const shift=<T extends {x:number;y:number}>(item:T)=>({...item,x:item.x+dx,y:item.y+dy});
   const edge=<T extends Switch>(item:T)=>{
     const w=shift(item);

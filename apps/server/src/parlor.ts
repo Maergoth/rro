@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {furnitureById,games,homeFloors,type HomeLayout} from "./home-layout.js";
 import {prepareOnce} from "./statements.js";
+import {STOREY} from "./commercial-walk.js";
 import {holdStakes,recoverStakes,settleStakes} from "./parlor-stakes.js";
 import {PoolMatch} from "./parlor-pool.js";
 import {DartsMatch} from "./parlor-darts.js";
@@ -12,6 +13,7 @@ const venue=prepareOnce(`SELECT o.definition_id sku,o.grid_x x,o.grid_y y,o.rota
   JOIN object_instances o ON o.restaurant_id=s.restaurant_id
   JOIN sessions u ON u.character_id=p.character_id AND u.id=? AND u.expires_at>?
   WHERE p.character_id=? AND p.service_shift_id=? AND p.left_at IS NULL AND o.id=? AND o.state!='broken'
+  AND abs(p.elevation-o.level*${STOREY})<0.5
   AND o.wear<100 AND (p.kind='employee' OR p.away_from_table=1) AND s.state!='closed'`);
 const house=prepareOnce(`SELECT v.x px,v.y py,v.floor,h.version,v.owner_id space
   FROM home_visitors v JOIN player_housing h ON h.character_id=v.owner_id

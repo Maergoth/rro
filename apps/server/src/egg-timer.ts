@@ -30,7 +30,7 @@ export function stationTimers(db:Database,reg:ContentRegistry,house:string,shift
 export function adjustTimer(db:Database,reg:ContentRegistry,shift:string,id:string,
   action:string,payload:Record<string,unknown>,at:number){
   return transaction(db,()=>{
-    const employee=db.prepare(`SELECT s.restaurant_id,p.role_id,r.owner_character_id,p.position_x,p.position_y
+    const employee=db.prepare(`SELECT s.restaurant_id,p.role_id,r.owner_character_id,p.position_x,p.position_y,p.elevation
       FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
       JOIN restaurants r ON r.id=s.restaurant_id
       WHERE s.id=? AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL

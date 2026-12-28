@@ -9,8 +9,8 @@ var applicant:=""
 var waiting:=false
 var queued:Dictionary={}
 var ack:=0
-var orbit:=0.
-var pitch:=0.
+const Seat=preload("res://scripts/city_trial_seat.gd")
+var seat:Seat
 var stopped:=false
 
 func target(city) -> String:
@@ -55,6 +55,9 @@ func sync(city,data:Dictionary) -> void:
 	applicant=state.get("name","") if request else ""
 	companion=state.get("name","") if state.has("driver") else ""
 	driver_id=state.driverId if state.get("driver",true)==false else ""
+	if seat and not data.has("rideExit") and (not driver_id or seat.peer.get("id")!=driver_id):
+		seat.leave()
+		seat=null
 	if data.has("rideExit"):
 		var exit:Dictionary=data.rideExit
 		if ack==int(exit.at):return
@@ -62,9 +65,14 @@ func sync(city,data:Dictionary) -> void:
 		city.player=Vector2(exit.x,exit.z)
 		city.aim=exit.yaw
 		city.tilt=-.08
-		city.district.stream(city.player)
 		city.district.gallery=exit.y
-		city.stops.stream()
+		if exit.reason in ["flooded","disconnected"]:
+			if seat:seat.leave()
+			city.district.stream(city.player,false,true)
+			city.stops.stream()
+		else:
+			city.alight(seat,true)
+		seat=null
 		city.update_camera()
 		match exit.reason:
 			"flooded":city.tell("Car flooded  ·  You and the driver were taken to Relay.")
@@ -74,15 +82,12 @@ func sync(city,data:Dictionary) -> void:
 	if state.has("error"):
 		city.tell(state.error)
 	elif companion and not previous:
-		orbit=0.
-		pitch=0.
 		city.tell("Riding with "+companion if driver_id else companion+" joined you.")
 	elif previous and not companion:
 		city.tell(previous+" left the car.")
 
 func look(relative:Vector2) -> void:
-	orbit=wrapf(orbit-relative.x*.0032,-PI,PI)
-	pitch=clampf(pitch+relative.y*.0032,-.25,.65)
+	if seat:seat.look(relative)
 
 func follow(city,dt:float) -> void:
 	var g:Dictionary=city.peers.others.get(driver_id,{})
@@ -92,13 +97,23 @@ func follow(city,dt:float) -> void:
 		return
 	city.player=g.point
 	city.aim=g.heading
-	city.district.stream(city.player)
+	city.district.stream(city.player,true)
 	city.district.gallery=city.vehicle_elevation(city.player)
 	city.stops.stream()
 	stopped=g.get("halted",false)
-	var focus:=Vector3(city.player.x,city.district.gallery+1.1,city.player.y)
-	var basis:=Basis(Vector3.UP,city.aim+orbit)*Basis(Vector3.RIGHT,-pitch)
-	city.chase(focus,basis)
+	if seat and (not is_instance_valid(seat.car) or seat.car!=g.get("node") or not is_instance_valid(seat.exterior_model)):
+		seat.leave()
+		seat=null
+	if not seat and is_instance_valid(g.get("model")) and g.has("size") and g.has("appearance"):
+		var prep=preload("res://scripts/street_preparation.gd")
+		var spec:Dictionary=prep.select_model(prep.catalogue().items,g.vehicle)
+		seat=Seat.new()
+		seat.setup(city,spec.item,spec.item.variants[spec.index],false,g)
+	if seat:
+		seat.update(dt)
+	else:
+		city.camera.position=Vector3(city.player.x,city.district.gallery+1.22,city.player.y)
+		city.camera.rotation=Vector3(-.12,city.aim,0.)
 	city.district.tick(city.player,minf(dt,.1),city.camera)
 	city.update_hud(dt)
 
@@ -106,6 +121,10 @@ func hint(city) -> String:
 	if applicant:return applicant+" wants a ride    ·    Y   Accept     N   Decline"
 	if waiting:return Bindings.hint("Waiting for driver    ·    E    Cancel request")
 	if driver_id:
+		if seat and is_instance_valid(seat.cockpit):
+			var cab=seat.cockpit.cabin_view
+			if cab.focus=="door1":return Bindings.hint("E    Get out") if stopped else "Wait for the driver to stop."
+			if cab.hint:return cab.hint
 		return "Riding with "+companion+(Bindings.hint("    ·    E    Get out") if stopped else "    ·    Wait for a stop")
 	if target(city):return Bindings.hint("E    Ask for a ride")
 	return ""

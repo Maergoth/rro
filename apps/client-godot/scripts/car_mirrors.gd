@@ -139,8 +139,12 @@ func prime(view) -> void:
 	for pane in panes:pane.show()
 
 func update(view,_dt:float) -> void:
-	if not is_visible_in_tree() or not (view is Control) or view.get("stage")!=get_viewport() \
-			or not view.driving or view.bicycle or view.frozen or not view.is_visible_in_tree():
+	var active:=false
+	if view is Control:
+		active=view.get("stage")==get_viewport() and view.driving and not view.bicycle and not view.frozen and view.is_visible_in_tree()
+	elif is_instance_valid(view.get("city")):
+		active=view.city.view==get_viewport() and view.city.canvas.camera_active()
+	if not is_visible_in_tree() or not active:
 		_suspend()
 		return
 	if not capture:

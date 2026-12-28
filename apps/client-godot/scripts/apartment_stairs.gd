@@ -121,6 +121,11 @@ func geometry(block,private_floors:int,occupied:Array) -> void:
 		# Small enamel plaques are legible from the landing. Keep the
 		# owner's name and permission state out of public geometry.
 		part(block,.91,y+1.51,.10,.52,.30,.068,RAIL)
+		# Recessed, hooded landing sconce above the number plate. Batch
+		# the opal glass with the rail instead of adding one light per flat.
+		part(block,.91,y+2.03,.11,.27,.42,.11,RAIL)
+		part(block,.91,y+2.03,.185,.21,.30,.089,"ffdb98"+Tag.LAMP)
+		part(block,.91,y+2.219,.173,.315,.054,.246,"c59a64"+Tag.METAL)
 		if floor_index==levels-1:
 			part(block,-HALF*.5,y+.95,LAND,HALF,.09,.09,GRIP)
 			for j in 5:part(block,-.16-j*.30,y+.475,LAND,.05,.95,.05,RAIL)

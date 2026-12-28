@@ -1,6 +1,6 @@
 import type { Database, FurnitureDefinition, Snapshot } from "./types.js";
 import {passCounters,prepCounters,ranked} from "./equipment-ranks.js";
-import {avoidGroundFixtures,type CommercialGround} from "./commercial-walk.js";
+import {avoidGroundFixtures,stairLanes,stairSteps,STOREY,type CommercialGround} from "./commercial-walk.js";
 import {servicePositions} from "./movement.js";
 import { canHeat } from "./burners.js";
 import {readFileSync} from "node:fs";
@@ -9,7 +9,7 @@ import {barSections,counterId,expandStools,diningApproach} from "./dining-tables
 import {blockedTables} from "./table-blocks.js";
 import type {IceMachine} from "./recovery-spots.js";
 
-type Point = { x: number; y: number };
+type Point = { x: number; y: number; elevation?:number };
 export interface CheckSpot extends Point {
   id: string;
   label: string;
@@ -116,25 +116,25 @@ type Layout = {
   entrance?: Partial<Point>;
   cells: (Point & { walkable: number; roomTag: string })[];
   walls: (Point & { edge: string; openingType: string })[];
-  objects: (Point & { id?: string; definitionId: string; rotation: number; rank?:number; state?:string; wear?:number })[];
+  objects: (Point & { level?:number; id?: string; definitionId: string; rotation: number; rank?:number; state?:string; wear?:number })[];
 };
-type Anchor = { markerX: number; markerY: number; approaches: number[]; reach:number; tableObjectId?: string };
+type Anchor = { level:number; elevation?:number; markerX: number; markerY: number; approaches: number[]; reach:number; tableObjectId?: string };
 type Table = Anchor & { seats: number };
 
 // A live room shares its immutable walls and cells. Reuse the same traversal
 // for work positions, crew, and host tables until slides or equipment change.
 // Editors and proposed placements may change any tile and bypass this path.
 const routes=new WeakMap<Layout["walls"],{cells:Layout["cells"],furniture:ReadonlyMap<string,FurnitureDefinition>,
-  key:string,access:ReturnType<typeof traceFloor>}>();
+  key:string,site:unknown,access:ReturnType<typeof traceFloor>}>();
 export function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
   const {width,height,cells,walls,objects,entrance}=layout as Layout;
   if(!cells || !walls || !Object.isFrozen(cells) || !Object.isFrozen(walls))return traceFloor(layout,furnitureById);
   const key=JSON.stringify([width,height,entrance,(layout.site as CommercialGround["site"])?.stairs,layout.site?layout.outside:undefined,layout.site?layout.parking:undefined,layout.walkToWork,layout.tableSlides,layout.iceMachine,
-    objects.map(o=>[o.id,o.definitionId,o.rank,o.x,o.y,o.rotation,canHeat(o.state??"operational",o.wear??0)])]);
+    objects.map(o=>[o.id,o.definitionId,o.rank,o.level,o.x,o.y,o.rotation,canHeat(o.state??"operational",o.wear??0)])]);
   const prior=routes.get(walls);
-  if(prior && prior.cells===cells && prior.furniture===furnitureById && prior.key===key)return prior.access;
+  if(prior && prior.site===layout.site && prior.cells===cells && prior.furniture===furnitureById && prior.key===key)return prior.access;
   const access=traceFloor(layout,furnitureById);
-  routes.set(walls,{cells,furniture:furnitureById,key,access});
+  routes.set(walls,{cells,site:layout.site,furniture:furnitureById,key,access});
   return access;
 }
 
@@ -142,20 +142,35 @@ export function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyM
 function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
   const { width, height, cells, walls, objects, entrance:door } = layout as Layout;
   if (!width || !height) return null;
-  const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
-  const free = new Uint8Array(width * height);
-  const room: string[] = [];
-  if(layout.site){
-    free.fill(1);
-    room.length=free.length;
-    room.fill("outdoor");
+  const site=layout.site as import("./commercial-site-record.js").CommercialSite|undefined;
+  const levels=[{cells,walls},...site?.upper??[]];
+  const area=width*height;
+  const count=area*levels.length;
+  const index=(x:number,y:number,level=0)=>x>=0&&x<width&&y>=0&&y<height&&level>=0&&level<levels.length
+    ?level*area+y*width+x:-1;
+  const point=(n:number):Point=>{
+    const level=Math.floor(n/area);
+    return {...center(n%area,width),...(level?{elevation:level*STOREY}:{})};
+  };
+  const free=new Uint8Array(count);
+  const room:string[]=[];
+  if(site){
+    free.fill(1,0,area);
+    room.length=count;
+    room.fill("outdoor",0,area);
   }
-  for (const cell of cells) {
-    const n = index(cell.x, cell.y);
+  for(const [level,layer] of levels.entries())for(const cell of layer.cells){
+    const n=index(cell.x,cell.y,level);
     free[n]=cell.walkable?1:0;
-    room[n] = cell.roomTag;
+    room[n]=cell.roomTag;
   }
-  if(layout.site)avoidGroundFixtures(free,width,layout as CommercialGround);
+  const stairs=site?.stairs??[];
+  const lanes=stairLanes(stairs,width,height);
+  if(site)avoidGroundFixtures(free.subarray(0,area),width,layout as CommercialGround);
+  for(const f of stairs)for(const level of [f.level,f.level+1])for(let dy=1;dy<=6;dy++){
+    const start=index(f.x,f.y+dy,level);
+    if(start>=0)free.fill(0,start,start+3);
+  }
   const ice=layout.iceMachine as IceMachine|null;
   if(ice)for(let y=ice.y;y<ice.y+ice.height;y++)for(let x=ice.x;x<ice.x+ice.width;x++)free[index(x,y)]=0;
   const fixtures = servicePositions(objects,layout.tableSlides).flatMap(obj => {
@@ -164,26 +179,26 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     const turned = obj.rotation === 90 || obj.rotation === 270;
     const w = turned ? def.height : def.width, h = turned ? def.width : def.height;
     for (let y = obj.y; y < obj.y + h; y++) {
-      for (let x = obj.x; x < obj.x + w; x++) free[index(x, y)] = 0;
+      for (let x = obj.x; x < obj.x + w; x++) free[index(x, y,obj.level)] = 0;
     }
-    return [{ id:obj.id, x: obj.x, y: obj.y, w, h, turn:obj.rotation/90, def, working:canHeat(obj.state??"operational",obj.wear??0) }];
+    return [{ id:obj.id, level:obj.level??0, x: obj.x, y: obj.y, w, h, turn:obj.rotation/90, def, working:canHeat(obj.state??"operational",obj.wear??0) }];
   });
 
   // Treat one-sided wall records as blocking both ways, like live movement.
-  const blocked = new Uint8Array(width * height);
+  const blocked = new Uint8Array(count);
   let entrance = -1, priority = Infinity;
-  for (const wall of walls) {
-    const n = index(wall.x, wall.y);
+  for (const [level,layer] of levels.entries())for(const wall of layer.walls){
+    const n = index(wall.x,wall.y,level);
     const opening = openings.indexOf(wall.openingType);
     if (opening >= 0) {
-      if (free[n] && opening < priority) { entrance = n; priority = opening; }
+      if (!level && free[n] && opening < priority) { entrance = n; priority = opening; }
       continue;
     }
     const side = edges.indexOf(wall.edge);
     const dir = directions[side];
     if (!dir) continue;
     blocked[n] = blocked[n]! | (1 << side);
-    const neighbor = index(wall.x + dir[0], wall.y + dir[1]);
+    const neighbor = index(wall.x + dir[0], wall.y + dir[1],level);
     if (neighbor >= 0) blocked[neighbor] = blocked[neighbor]! | (1 << ((side + 2) % 4));
   }
   // Only exterior openings count for admission. Use the same public entry
@@ -192,18 +207,68 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     const entry=index(Math.floor(door.x??-1),Math.floor(door.y??-1));
     entrance=free[entry]?entry:-1;
   }
-  const reached = new Uint8Array(width * height);
-  function component(start: number) {
-    const group = [start];
-    reached[start] = 1;
-    for (const n of group) {
-      for (const [side, [dx, dy]] of directions.entries()) {
-        if (blocked[n]! & (1 << side)) continue;
-        const next = index(n % width + dx, Math.floor(n / width) + dy);
-        if (free[next] && !reached[next]) { reached[next] = 1; group.push(next); }
-      }
+  const reached=new Uint8Array(count);
+  function adjacent(n:number,offer:(next:number)=>void){
+    for(let side=0;side<4;side++){
+      if(blocked[n]!&(1<<side))continue;
+      const [dx,dy]=directions[side]!;
+      const next=index(n%width+dx,Math.floor(n/width)%height+dy,Math.floor(n/area));
+      if(free[next])offer(next);
     }
+    const other=lanes.get(n);
+    if(other!==undefined && free[other])offer(other);
+  }
+  function component(start:number){
+    const group=[start];
+    reached[start]=1;
+    const visit=(next:number)=>{if(!reached[next]){reached[next]=1;group.push(next)}};
+    for(const n of group)adjacent(n,visit);
     return group;
+  }
+  // A changed destination can arrive while the actor is between landings.
+  // Enter the route at the next landing in the direction of travel.
+  function route(from:Point,to:Point):Point[]|null{
+    const at=(p:Point)=>index(Math.floor(p.x),Math.floor(p.y),Math.round((p.elevation??0)/STOREY));
+    const path:Point[]=[];
+    let start=at(from);
+    const goal=at(to);
+    if(!reached[goal])return null;
+    if(!reached[start] && from.elevation){
+      const f=stairs.find(s=>from.x>s.x&&from.x<s.x+3&&from.y>s.y+1&&from.y<s.y+7&&
+        Math.abs(from.elevation!-(s.level+(s.y+7-from.y)/6)*STOREY)<.05);
+      if(!f)return null;
+      const down=(to.elevation??0)<=f.level*STOREY;
+      const bottom=index(Math.floor(from.x),f.y+7,f.level);
+      if(!lanes.has(bottom))return null;
+      const ramp=stairSteps(bottom,width,height);
+      for(const {x,y,elevation} of down?ramp.reverse():ramp){
+        if(down?y>from.y:y<from.y)path.push({x,y,elevation:elevation!});
+      }
+      start=down?bottom:lanes.get(bottom)!;
+    }
+    if(!reached[start])return null;
+    const prev=new Map<number,number>([[start,start]]);
+    for(const n of prev.keys()){
+      if(n===goal)break;
+      adjacent(n,next=>{if(!prev.has(next))prev.set(next,n)});
+    }
+    if(!prev.has(goal))return null;
+    const steps=[goal];
+    while(steps.at(-1)!==start)steps.push(prev.get(steps.at(-1)!)!);
+    let last=start;
+    for(const n of steps.reverse()){
+      if(lanes.get(last)===n){
+        const upward=n>last;
+        const ramp=stairSteps(upward?last:n,width,height);
+        for(const {x,y,elevation} of upward?ramp:ramp.reverse())path.push({x,y,elevation:elevation!});
+      }
+      const p=point(n);
+      if(n!==start||p.x!==from.x||p.y!==from.y)path.push(p);
+      last=n;
+    }
+    const end=path.at(-1)??from;
+    if(end.x!==to.x||end.y!==to.y)path.push({...to});
+    return path;
   }
   // A shell without a usable door may have an isolated corner. Use the
   // largest connected floor area instead of stacking all parties there.
@@ -228,16 +293,16 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   const counterWells:Record<string,string[]>={};
   if(bars.some(o=>o.def.id!=="bar-well")){
     const joints=new Map<string,typeof bars[number]>();
-    for(const o of bars)joints.set([o.turn,o.x,o.y].join(),o);
+    for(const o of bars)joints.set([o.level,o.turn,o.x,o.y].join(),o);
     const queue=bars.filter(o=>o.def.id==="bar-well");
     const links=new Map<typeof bars[number],typeof bars>();
     for(const o of bars){
       const vertical=o.turn%2!==0;
       const x=o.x+(vertical?0:o.w),y=o.y+(vertical?o.h:0);
-      const next=joints.get([o.turn,x,y].join());
+      const next=joints.get([o.level,o.turn,x,y].join());
       if(!next)continue;
       const divider=vertical?8:4;
-      if([0,1].some(d=>blocked[index(x+(vertical?d:0),y+(vertical?0:d))]! & divider))continue;
+      if([0,1].some(d=>blocked[index(x+(vertical?d:0),y+(vertical?0:d),o.level)]! & divider))continue;
       links.set(o,[...links.get(o)??[],next]);
       links.set(next,[...links.get(next)??[],o]);
     }
@@ -259,7 +324,8 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   const stations: (Anchor & { rank: number })[] = [];
   const interactionPoints:Record<string,Point[]>={};
   if(ice && layout.walkToWork)interactionPoints[ice.id]=ice.front.filter(p=>reached[index(Math.floor(p.x),Math.floor(p.y))]);
-  for (const { id, x, y, w, h, turn, def, working } of fixtures) {
+  for (const { id, level, x, y, w, h, turn, def, working } of fixtures) {
+    const storey={level,...(level?{elevation:level*STOREY}:{})};
     const dining = def.category === "Dining" && !def.id.includes("chair") && (def.stats.seats ?? 0) > 0;
     const station=!!layout.walkToWork && stationModel(def);
     if (!dining && def.category !== "Kitchen" && !station) continue;
@@ -269,7 +335,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     const stools=barSections.has(def.id);
     let stoolAccess=0;
     function add(cx: number, cy: number, toward: number) {
-      const n = index(cx, cy);
+      const n = index(cx,cy,level);
       if(!reached[n] || (blocked[n]! & (1 << toward)))return;
       // Rotate the standing side into model space. Controls face +Z. A
       // pass has two working faces for cooks and runners, never its ends.
@@ -278,17 +344,17 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
       // the bottle side even on a rotated well or beside a solid divider.
       if(stools && side===3)stoolAccess++;
       if(stools && side!==1)return;
-      if(rail && side===3){rail.push(center(n,width));return;}
+      if(rail && side===3){rail.push(point(n));return;}
       if(station && side!==1 && !(passCounters.includes(def.id) && side===3))return;
       if(dining && layout.walkToWork && !canServe(def.id,side,toward%2?cx+.5-markerX:cy+.5-markerY))return;
       approaches.push(n);
     }
     for (let i = 0; i < w; i++) { add(x + i, y + h, 3); add(x + i, y - 1, 1); }
     for (let j = 0; j < h; j++) { add(x + w, y + j, 2); add(x - 1, y + j, 0); }
-    const distance = (n: number) => (n % width + 0.5 - markerX) ** 2 + (Math.floor(n / width) + 0.5 - markerY) ** 2;
+    const distance = (n: number) => (n % width + 0.5 - markerX) ** 2 + (Math.floor(n / width)%height + 0.5 - markerY) ** 2;
     if(stools && (!id || !attached.has(id) || stoolAccess<def.width))approaches.length=0;
     approaches.sort((a, b) => distance(a) - distance(b));
-    if(id && layout.walkToWork && (dining || station))interactionPoints[id]=approaches.map(n=>center(n,width));
+    if(id && layout.walkToWork && (dining || station))interactionPoints[id]=approaches.map(n=>point(n));
     if(id && rail)interactionPoints[id+":pickup"]=rail.sort((a,b)=>
       Math.hypot(a.x-markerX,a.y-markerY)-Math.hypot(b.x-markerX,b.y-markerY));
     if(!approaches.length || (!dining && def.category!=="Kitchen"))continue;
@@ -300,18 +366,18 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
         const tableObjectId=side===1?id+"/2":id;
         const dx=[1,0,-1,0][turn]!*side*.75,dy=[0,1,0,-1][turn]!*side*.75;
         const close=approaches.slice().sort((a,b)=>{
-          const dist=(n:number)=>Math.hypot(center(n,width).x-markerX-dx,center(n,width).y-markerY-dy);
+          const dist=(n:number)=>Math.hypot(point(n).x-markerX-dx,point(n).y-markerY-dy);
           return dist(a)-dist(b);
         });
-        if(layout.walkToWork)interactionPoints[tableObjectId]=close.map(n=>center(n,width));
-        tables.push({markerX:markerX+dx,markerY:markerY+dy,approaches:close,reach,tableObjectId,seats:1});
+        if(layout.walkToWork)interactionPoints[tableObjectId]=close.map(n=>point(n));
+        tables.push({...storey,markerX:markerX+dx,markerY:markerY+dy,approaches:close,reach,tableObjectId,seats:1});
       }
-    }else if (dining) tables.push({ markerX, markerY, approaches, reach, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
-    else stations.push({ markerX, markerY, approaches, reach, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
+    }else if (dining) tables.push({...storey, markerX, markerY, approaches, reach, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
+    else stations.push({...storey, markerX, markerY, approaches, reach, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
   }
   stations.sort((a, b) => a.rank - b.rank);
-  tables.sort((a,b)=>a.markerY-b.markerY || a.markerX-b.markerX);
-  return {width,height,room,index,reached,reachable,tables:tables as readonly Table[],stations,fixtures,blocked,interactionPoints,counterWells};
+  tables.sort((a,b)=>a.level-b.level || a.markerY-b.markerY || a.markerX-b.markerX);
+  return {width,height,room,index,point,route,reached,reachable,tables:tables as readonly Table[],stations,fixtures,blocked,interactionPoints,counterWells};
 }
 
 export function accessibleStalls(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
@@ -329,7 +395,7 @@ export function restroomAccessible(layout:Snapshot["layout"], furnitureById:Read
 
 export function diningTables(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
   const result=floorAccess(layout,furnitureById);
-  return result?.tables.flatMap(({tableObjectId,seats},i)=>tableObjectId?[{tableObjectId,seats,label:"T"+(i+1)}]:[])??[];
+  return result?.tables.flatMap(({tableObjectId,seats,level},i)=>tableObjectId?[{tableObjectId,seats,...(level?{level}:{}),label:"T"+(i+1)}]:[])??[];
 }
 
 // A joined table may have slid past a neighbour. Keep every assigned number
@@ -423,7 +489,7 @@ export function checkSpots(
 ): CheckSpot[] {
   const result=floorAccess(state.layout,furnitureById);
   if(!result)return [];
-  const {width,height,room,index,reached,reachable,stations}=result;
+  const {width,height,room,index,point:location,reached,reachable,stations}=result;
   // Assigning a check spot consumes a candidate only for this snapshot.
   const tables=[...result.tables];
 
@@ -431,9 +497,9 @@ export function checkSpots(
   const occupied = new Set<number>();
   const spots: CheckSpot[] = [];
   const assign = (id: string, label: string, kind: CheckSpot["kind"], n: number, marker?: Anchor) => {
-    const { x, y } = center(n, width);
+    const point=location(n);
     occupied.add(n);
-    spots.push({ id, label, kind, x, y, markerX: marker?.markerX ?? x, markerY: marker?.markerY ?? y,
+    spots.push({ id, label, kind, ...point, markerX: marker?.markerX ?? point.x, markerY: marker?.markerY ?? point.y,
       ...(state.layout.walkToWork?{reach:marker?.reach??1.25}:{}),
       ...(marker?.tableObjectId?{tableObjectId:marker.tableObjectId}:{}) });
   };
@@ -441,7 +507,7 @@ export function checkSpots(
   function kitchenFallback() {
     let best = reachable[0]!, highest = -Infinity;
     for (const n of reachable) {
-      const { x, y } = center(n, width);
+      const { x, y } = location(n);
       const distance = ((x / width) - .8) ** 2 + (y / height - .45) ** 2;
       const score = (room[n] === "kitchen" ? 4 : 0) - distance - (tableAccess.has(n) ? 25 : 0);
       if (score > highest) { best = n; highest = score; }
@@ -464,7 +530,7 @@ export function checkSpots(
   for (const old of previous) {
     const party = waiting.get(old.id);
     if (!party) continue;
-    const n = index(Math.floor(old.x), Math.floor(old.y));
+    const n = index(Math.floor(old.x), Math.floor(old.y), Math.round((old.elevation??0)/STOREY));
     if (!reached[n] || occupied.has(n)) continue;
     const i = tables.findIndex(t => fits(party,t) && t.markerX === old.markerX && t.markerY === old.markerY && t.approaches.includes(n));
     if (i < 0) continue;

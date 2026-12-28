@@ -21,7 +21,7 @@ var wardrobe_templates: Dictionary = {}
 
 func refresh_ink() -> void:
 	var video: Dictionary = Engine.get_meta("rro_video",{})
-	var cel := Vector2(video.get("cel",1),video.get("rim",0))
+	var cel := Vector2(2.,video.get("rim",0))
 	var characters:=float(video.get("characters",2))
 	var surfaces:=float(video.get("surfaces",2))
 	if surfaces<2:trim_pages=null
@@ -629,19 +629,13 @@ void fragment(){
 	if(actor) w=max(w,skin?.47:.22);
 	float light=smoothstep(.11-w,.11+w,v);
 	float dark=1.0-smoothstep(-.48-w,-.48+w,v);
-	float t=look==0?.19:(look==1?.43:.32);
-	vec3 shadow=rgb*vec3(1.0-t,1.0-t*1.05,1.0-t*.80);
-	vec3 base=mix(shadow,rgb,light);
-	base=mix(base,base*vec3(.69,.72,.82),dark);
-	if(look==0){base=mix(base,rgb*(.92+.14*v),.56);}
-	if(rro_cel.x < .5){base=mix(base,rgb*(.94+.1*v),.66);}
-	if(rro_cel.x > 1.5){base=mix(mix(rgb*vec3(.49,.47,.60),rgb,light),rgb*.4,dark);}
+	vec3 base=mix(mix(rgb*vec3(.49,.47,.60),rgb,light),rgb*.4,dark);
 	if(actor && rro_characters<.5){
 		base=rgb;
 	} else if(actor && skin){
 		// A warm terminator and broad diffuse planes keep the painted
 		// eyes and lips crisp without putting white highlights on skin.
-		float contrast=rro_cel.x<.5?.68:(rro_cel.x>1.5?1.5:1.);
+		float contrast=1.5;
 		vec3 tint=vec3(.15,.22,.20)*(1.-light)+vec3(.12,.12,.095)*dark;
 		base=rgb*(1.-pigment_scale*contrast*tint);
 		if(face_ink){

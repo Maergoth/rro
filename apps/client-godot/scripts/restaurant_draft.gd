@@ -82,6 +82,10 @@ func go_level(target:int) -> bool:
 	_project(_changes)
 	return true
 
+func object_level(id:String) -> int:
+	var row:Dictionary=_changes.objects.get(id,_objects.get(id,{}))
+	return int(row.get("level",0)) if row else -1
+
 func save_issue() -> String:
 	return site.issue(_changes.site) if site else ""
 
@@ -107,7 +111,7 @@ func stage(action:String,data:Dictionary) -> String:
 	return ""
 
 func _edit(next:Dictionary,action:String,data:Dictionary) -> String:
-	if site and (level or action not in ["place","move","sell"]):
+	if site and action not in ["place","move","sell"]:
 		next.site=_changes.site.duplicate()
 		var problem:=site.edit(next.site,level,plan,action,data)
 		if problem:return problem
@@ -256,24 +260,24 @@ func _furnish(changes:Dictionary,action:String,data:Dictionary) -> String:
 			if _objects.has(id):changes[id]={}
 			else:changes.erase(id)
 			return ""
+	if site and action=="move" and int(obj.get("level",0))!=level and plan.objects.size()>=plan.objectLimit:
+		return "Indoor limit reached."
 	var rotation:=int(data.get("rotation",0))
 	if rotation%90:return "Turn the piece by a quarter turn."
 	obj=obj.merged({"x":data.x,"y":data.y,"rotation":posmod(rotation,360)},true)
+	if site:obj.level=level
 	var view:=plan.duplicate()
 	view.objects=plan.objects.filter(func(row):return row.id!=id)
 	var fit:=Fit.new()
 	fit.prepare(view)
 	var area:=_bounds(obj)
 	if not fit._fits(area.position,area.size):return "Leave room for furniture, walls and entrances."
-	if _objects.has(id) and _objects[id].x==obj.x and _objects[id].y==obj.y and _objects[id].rotation==obj.rotation:
+	if _objects.has(id) and int(_objects[id].get("level",0))==level and _objects[id].x==obj.x and _objects[id].y==obj.y and _objects[id].rotation==obj.rotation:
 		changes.erase(id)
 	else:changes[id]=obj
 	return ""
 
 func sale_value(id:String) -> int:
-	if level:
-		var placed:Dictionary=_changes.site.floors[level].objects.get(id,{})
-		return int(placed.costCents) if id.begins_with("draft-") and placed else 0
 	if not _objects.has(id):return int(_changes.objects.get(id,{}).get("costCents",0))
 	var obj:Dictionary=_objects[id]
 	if obj.get("rank")==10 or id.begins_with("pos_"):return 0
@@ -346,6 +350,7 @@ func payload() -> Dictionary:
 			result.objects.append({"action":"sell","objectId":id})
 			continue
 		var item:={"x":obj.x,"y":obj.y,"rotation":obj.rotation}
+		if site:item.level=int(obj.get("level",0))
 		if _objects.has(id):item.merge({"action":"move","objectId":id})
 		else:
 			item.merge({"action":"place","definitionId":obj.definitionId,"rank":obj.rank})

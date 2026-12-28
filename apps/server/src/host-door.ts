@@ -1,6 +1,7 @@
 import {ApiError,type Database} from "./types.js";
 import {newId} from "./database.js";
 import {prepareOnce} from "./statements.js";
+import {STOREY} from "./commercial-walk.js";
 
 // Acknowledging, speaking, holding the door, a tableside smile. The upper
 // three bits are the same welcome in reverse when a paid party leaves.
@@ -40,15 +41,19 @@ export function welcome(db:Database,shift:string,current:Values,layout:Values,re
   // Diners interpolate along the aisle locally. Check the fixed work site
   // (threshold or table perimeter) as well as the local actor distance.
   const door=layout.entrance;
-  let x=Number(door?.x),y=Number(door?.y);
+  let x=Number(door?.x),y=Number(door?.y),elevation=0;
   const px=Number(current.position_x),py=Number(current.position_y);
   if(smile){
     const table=layout.objects.find((o:Values)=>o.id===party.object_id);
     if(!table)throw new ApiError(409,"That table has moved.");
-    x=Math.max(table.x,Math.min(px,table.x+(table.width??1)));
-    y=Math.max(table.y,Math.min(py,table.y+(table.height??1)));
+    const seat=layout.tableSlides?.find((o:Values)=>o.id===table.id)??table;
+    const turn=table.rotation%180===90;
+    x=Math.max(seat.x,Math.min(px,seat.x+((turn?table.height:table.width)??1)));
+    y=Math.max(seat.y,Math.min(py,seat.y+((turn?table.width:table.height)??1)));
+    elevation=(table.level??0)*STOREY;
   }
-  if(!(Math.hypot(px-x,py-y)<=feet*.6096))throw new ApiError(409,smile?"Step closer to the table.":"Step closer to the entrance.");
+  if(Math.abs(Number(current.elevation??0)-elevation)>.01||!(Math.hypot(px-x,py-y)<=feet*.6096))
+    throw new ApiError(409,smile?"Step closer to the table.":"Step closer to the entrance.");
   const opening=step===2 || step===6;
   db.prepare(`INSERT INTO host_welcome(party_id,flags,last_at,door_at) VALUES(?,?,?,?)
     ON CONFLICT(party_id) DO UPDATE SET flags=flags|excluded.flags,last_at=excluded.last_at,

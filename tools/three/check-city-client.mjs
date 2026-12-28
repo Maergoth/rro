@@ -32,8 +32,10 @@ const furnish=process.argv.includes("--furnish");
 const stop=process.argv.includes("--flood")?"flood":process.argv.includes("--clinic")?"clinic":process.argv.includes("--relay")?"fuel":
   process.argv.includes("--pier")?"fishing":process.argv.includes("--dealer")?"dealer":"";
 const studio=process.argv.includes("--studio");
-const ride=process.argv.includes("--ride");
-const root=resolve(ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city");
+const cabin=process.argv.includes("--capture-cabin");
+const ride=process.argv.includes("--ride")||(cabin&&stop!=="dealer");
+const stream=process.argv.includes("--stream");
+const root=resolve(cabin?"run/client-city-cabin"+(stop?"-"+stop:""):stream?"run/client-city-stream":ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city");
 mkdirSync(root,{recursive:true});
 const host=process.argv.includes("--host")||work;
 const content=loadContent(),db=createDatabase(":memory:",content),regionId=host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
@@ -114,6 +116,14 @@ try{
     db.prepare("INSERT INTO vehicle_energy VALUES(?,?,?,?)").run(id,sku,0,1900);
   }else if(host){
     const target=cityRestaurant(db,regionId);
+    // Restore this pedestrian on the far sidewalk across from the host.
+    // The region's starter apartment need not face the restaurant.
+    const {doorNormal:[nx,nz],path,entrance,driveway,padCm}=target.access;
+    const [x,z]=path.at(-1),dx=entrance[0]-driveway[0],dz=entrance[1]-driveway[1];
+    const road=((entrance[1]-z)*dx-(entrance[0]-x)*dz)/(nz*dx-nx*dz);
+    assert.ok(Number.isFinite(road)&&road>0,"No street opposite the test restaurant");
+    ensureCityPresence(db);
+    saveReturn(db).run(id,regionId,city.revision,x+nx*(road+9.5),padCm*.01,z+nz*(road+9.5),Math.atan2(nx,nz));
     const job=cityRestaurants(db,regionId).find(w=>w.restaurantId!==target.restaurantId);
     if(apply)env.RRO_TEST_APPLY="yes";
     for(const who of (apply?[other.id]:[id,other.id]))db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
@@ -161,7 +171,10 @@ try{
     broadcast();
     timer=setInterval(broadcast,2000);
   }
-  const child=spawn(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy","--path","apps/client-godot",
+  if(stream)env.RRO_TEST_STREAM="1";
+  if(cabin)env.RRO_TEST_CABIN=root;
+  const mode=cabin?["--position","-32000,-32000","--resolution","1600x900","--rendering-method","forward_plus","--max-fps","60"]:["--headless"];
+  const child=spawn(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path","apps/client-godot",
     "--script","../../tools/three/check-city-client.gd"],{env,timeout:100000,windowsHide:true});
   let log="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{
@@ -171,7 +184,7 @@ try{
   });
   const [code]=await once(child,"close");
   assert.equal(code,0);
-  assert.match(log,ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
+  assert.match(log,stream?/Regional streaming complete/:ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
   if(ride){
     const parked=readCar(db).get(id,sku,regionId,city.revision);
@@ -216,7 +229,7 @@ try{
     assert.ok(entered);
     assert.equal(currentPresence(db,id),null);
     assert.deepEqual(visitDirectory(db,id).homes,[]);
-  }else if(!host){
+  }else if(!host&&!stream){
     const result=housing(db,id);
     assert.equal(result.home.tenure,"own");
     assert.equal(result.home.parcel.lot,city.trip.unit.lot);

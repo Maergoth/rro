@@ -28,6 +28,43 @@ var selected:=""
 var hovered:=""
 var highlight:Control
 var _hitboxes:Dictionary={}
+var level:=0
+var floors:HBoxContainer
+
+# Keep the same floor numbers on the stand, the POS and the escort chart.
+static func floor_tabs(panel:Control,count:int,change:Callable) -> HBoxContainer:
+	if count<=1:return null
+	var bar:=HBoxContainer.new()
+	panel.add_child(bar)
+	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	bar.offset_left=6.
+	bar.offset_right=-6.
+	bar.offset_top=4.
+	bar.offset_bottom=36.
+	for i in count:
+		var button:=Button.new()
+		bar.add_child(button)
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.text="Floor %d"%(i+1) if count<=4 else "F%d"%(i+1)
+		button.add_theme_font_override("font",UI.font(720))
+		button.add_theme_font_size_override("font_size",15)
+		button.focus_mode=Control.FOCUS_NONE
+		button.toggle_mode=true
+		UI.skin(button,Color("193649"),Color("335e6a"),Color("12726f"),7)
+		button.pressed.connect(change.bind(i))
+	return bar
+
+static func mark_floor(bar:HBoxContainer,index:int) -> void:
+	if bar:
+		for button in bar.get_children():button.set_pressed_no_signal(button.get_index()==index)
+
+func show_level(index:int) -> void:
+	level=index
+	_hitboxes.clear()
+	_hover("")
+	mark_floor(floors,index)
+	if selected and tables[selected].get("level",0)!=index:select("")
+	queue_redraw()
 
 static func wipes(snapshot:Dictionary) -> Dictionary:
 	var jobs:={}
@@ -73,6 +110,7 @@ func setup(room,snapshot:Dictionary,interactive:=false) -> void:
 
 func select(id:String) -> void:
 	selected=id if tables.has(id) else ""
+	if selected and tables[selected].get("level",0)!=level:show_level(tables[selected].level)
 	table_selected.emit(_selection())
 	if highlight:highlight.queue_redraw()
 
@@ -127,9 +165,14 @@ func _gui_input(event:InputEvent) -> void:
 		accept_event()
 
 func update_layout(room,next:Dictionary) -> void:
-	if layout and layout.objects==next.objects and layout.get("tableSlides")==next.get("tableSlides") and layout.walls==next.walls and layout.get("cells")==next.get("cells"):return
+	if layout and layout.objects==next.objects and layout.get("tableSlides")==next.get("tableSlides") and layout.walls==next.walls and layout.get("cells")==next.get("cells") and layout.get("site")==next.get("site"):return
 	layout=next
 	fixtures.clear()
+	var count:=1+int(layout.get("site",{}).get("upper",[]).size())
+	if floors:floors.queue_free()
+	floors=floor_tabs(self,count,show_level)
+	level=mini(level,count-1)
+	mark_floor(floors,level)
 	var slides:Dictionary={}
 	for s in layout.get("tableSlides",[]):slides[s.id]=s
 	for o in layout.objects:
@@ -145,6 +188,7 @@ func update_layout(room,next:Dictionary) -> void:
 				var stool:Dictionary=tables[o.id+("/2" if i else "")]
 				var offset:=Vector2.RIGHT.rotated(deg_to_rad(o.rotation))*(.75 if i else -.75)
 				stool.grid=Rect2(grid.get_center()+offset-size_tile*.5,size_tile)
+				stool.level=int(o.get("level",0))
 				stool.rotated=rotated
 				stool.round_top=false
 				stool.chairs=[]
@@ -153,6 +197,7 @@ func update_layout(room,next:Dictionary) -> void:
 		if tables.has(o.id):
 			var item:Dictionary=tables[o.id]
 			item.grid=grid
+			item.level=int(o.get("level",0))
 			item.rotated=rotated
 			item.round_top=o.definitionId.begins_with("table-round-")
 			item.chairs=[]
@@ -168,7 +213,7 @@ func update_layout(room,next:Dictionary) -> void:
 					var center:=hip+normal*(dims.x*.435-hip.dot(normal))
 					item.chairs.append(Transform2D(angle,center))
 		else:
-			fixtures.append({"sku":o.definitionId,"grid":grid})
+			fixtures.append({"sku":o.definitionId,"grid":grid,"level":int(o.get("level",0))})
 	queue_redraw()
 
 func _px(grid:Rect2) -> Rect2:
@@ -216,7 +261,7 @@ func _fixture(item:Dictionary) -> void:
 
 func _table(id:String) -> void:
 	var item:Dictionary=tables[id]
-	if not item.has("grid"):return
+	if not item.has("grid") or item.level!=level:return
 	var r:=_px(item.grid)
 	_hitboxes[id]=r
 	var tint:=BAR if item.get("counter")!=null else SectionColors.section_color(item.sectionIndex)
@@ -300,17 +345,28 @@ func _draw() -> void:
 	if not layout:return
 	var dims:=Vector2(layout.width,layout.height)
 	if dims.x<=0 or dims.y<=0:return
-	var area:=Rect2(Vector2.ZERO,size if sections_mode else size-Vector2(0,44))
+	var deck:Dictionary=layout if not level else layout.site.upper[level-1]
+	var tabs:=Vector2(0,40) if floors else Vector2.ZERO
+	var area:=Rect2(tabs,(size if sections_mode else size-Vector2(0,44))-tabs)
 	draw_style_box(UI.box(Color("0b202d"),Color("325767"),15),area)
 	scale_px=minf((area.size.x-32.)/dims.x,(area.size.y-32.)/dims.y)
 	origin=area.get_center()-dims*scale_px*.5
-	for cell in layout.get("cells",[]):
+	for cell in deck.get("cells",[]):
 		var r:=Rect2(origin+Vector2(cell.x,cell.y)*scale_px,Vector2.ONE*scale_px)
 		var tile:=Color("224050") if cell.roomTag=="dining" else Color("182f3f")
 		if not cell.walkable:tile=Color("2b4756")
 		draw_rect(r.grow(.3),tile)
-	for f in fixtures:_fixture(f)
-	for wall in layout.walls:
+	for f in fixtures:
+		if f.level==level:_fixture(f)
+	for s in layout.get("site",{}).get("stairs",[]):
+		if int(s.level) not in [level-1,level]:continue
+		var flight:=_px(Rect2(s.x,s.y,3,8))
+		draw_rect(flight,Color("365867"))
+		for step in range(1,8):
+			var left:Vector2=flight.position+Vector2.DOWN*scale_px*step
+			draw_line(left,left+Vector2.RIGHT*flight.size.x,LINE,1.)
+		_caption(flight,"Up" if s.level==level else "Down",PAPER,15,weight)
+	for wall in deck.walls:
 		var ends:Array=WALLS.get(wall.edge,[])
 		if not ends or wall.openingType in ["door","service-door","arch"]:continue
 		var base:=origin+Vector2(wall.x,wall.y)*scale_px
@@ -320,7 +376,7 @@ func _draw() -> void:
 		for i in range(1,ids.size()):
 			var a:Dictionary=tables[ids[i-1]]
 			var b:Dictionary=tables[ids[i]]
-			if a.has("grid") and b.has("grid"):
+			if a.has("grid") and b.has("grid") and a.level==level and b.level==level:
 				draw_dashed_line(_px(a.grid).get_center(),_px(b.grid).get_center(),PAPER,2.,5.)
 	_hitboxes.clear()
 	for id in tables:_table(id)

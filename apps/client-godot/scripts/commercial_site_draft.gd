@@ -3,7 +3,6 @@ extends RefCounted
 ## Copy only the touched floor and collection so a stroke can be undone as
 ## a unit, including new stair landings, parking fittings and ground work.
 const Brush=preload("res://scripts/construction_brush.gd")
-const Fit=preload("res://scripts/builder_fit.gd")
 const FLIGHT:=Vector2i(3,8)
 const STAIR_COST:=100000
 const SLOTS:=["space","front","side"]
@@ -44,8 +43,8 @@ func setup(data:Dictionary,items:Dictionary,finishes:Dictionary,goods:Dictionary
 		for v in item.variants:supplies[v.key]={"span":item.ground,"price":v.priceCents}
 	for opt in data.get("parkingOptions",[]):bay_prices[opt.sku]=opt
 	var site:Dictionary=data.get("site",{})
-	original={"floors":[_index(data,false)],"stairs":site.get("stairs",[]),"bays":{},"outside":{},"clear":{}}
-	for storey in site.get("upper",[]):original.floors.append(_index(storey,true))
+	original={"floors":[_index(data)],"stairs":site.get("stairs",[]),"bays":{},"outside":{},"clear":{}}
+	for storey in site.get("upper",[]):original.floors.append(_index(storey))
 	for bay:Dictionary in data.parking:
 		if not bay.space or bay.get("blocked",false):continue
 		var index:=int(bay.index)
@@ -56,19 +55,21 @@ func setup(data:Dictionary,items:Dictionary,finishes:Dictionary,goods:Dictionary
 		original.bays[index]=stored
 	for obj in data.outside:original.outside[obj.id]=obj
 
-func _index(data:Dictionary,upper:bool) -> Dictionary:
-	var storey:={"cells":{},"walls":{},"objects":{}}
+func _index(data:Dictionary) -> Dictionary:
+	var storey:={"cells":{},"walls":{}}
 	for tile:Dictionary in data.cells:storey.cells[Vector2i(tile.x,tile.y)]=tile
 	for wall:Dictionary in data.walls:storey.walls[edge(wall)]=wall
-	if upper:
-		for item:Dictionary in data.objects:
-			storey.objects[item.id]=catalog[item.definitionId].merged({"rank":1,"state":"operational","wear":0},true).merged(item,true)
 	return storey
 
 func project(plan:Dictionary,state:Dictionary,level:int) -> void:
 	plan.width=size.x
 	plan.height=size.y
 	plan.level=level
+	# One identity and one shop inventory across the whole deed. Construction,
+	# picking and the local clearance preview see just the active floor.
+	var all_items:Array=plan.objects
+	plan.objects=all_items.filter(func(o):return int(o.get("level",0))==level)
+	plan.nextFloorObjects=all_items.filter(func(o):return int(o.get("level",0))==level+1)
 	plan.editLevel=level
 	plan.lot=lot.duplicate()
 	plan.lot.obstacles=lot.obstacles.filter(func(o):return not state.clear.has(o.id))
@@ -85,13 +86,12 @@ func project(plan:Dictionary,state:Dictionary,level:int) -> void:
 	plan.walls=state.floors[level].walls.values()
 	for i in range(1,state.floors.size()):
 		var storey:Dictionary=state.floors[i]
-		plan.site.upper.append({"cells":storey.cells.values(),"walls":storey.walls.values(),"objects":storey.objects.values()})
+		plan.site.upper.append({"cells":storey.cells.values(),"walls":storey.walls.values(),"objects":[]})
 	if level:
-		plan.objects=state.floors[level].objects.values()
 		plan.belowCells=state.floors[level-1].cells.values()
 		plan.lot.obstacles=[]
 		plan.entrance={}
-		for key in ["restroom","janitorDock","walkIn","iceMachine","dumpster","tableSlides","rooms","switches","kitchen","area","openingChecklist","equipmentShop","activeDishMachineId"]:
+		for key in ["restroom","janitorDock","walkIn","iceMachine","dumpster","rooms","switches","kitchen","area"]:
 			plan.erase(key)
 		for s in state.stairs:
 			if int(s.level)+1==level:
@@ -164,7 +164,7 @@ func total(state:Dictionary) -> int:
 	var price:=0
 	for i in state.floors.size():
 		var storey:Dictionary=state.floors[i]
-		var source:Dictionary=original.floors[i] if i<original.floors.size() else {"cells":{},"walls":{},"objects":{}}
+		var source:Dictionary=original.floors[i] if i<original.floors.size() else {"cells":{},"walls":{}}
 		if not is_same(source.cells,storey.cells):
 			for key in storey.cells:
 				var finish:String=storey.cells[key].surfaceId
@@ -175,8 +175,6 @@ func total(state:Dictionary) -> int:
 				var row:Dictionary=storey.walls[key]
 				var prev:Dictionary=source.walls.get(key,{})
 				if row.openingType!=prev.get("openingType") or row.wallStyleId!=prev.get("wallStyleId"):price+=int(materials[row.wallStyleId].costCents)
-		for id in storey.objects:
-			if not source.objects.has(id):price+=int(catalog[storey.objects[id].definitionId].costCents)
 	price+=maxi(0,state.stairs.size()-original.stairs.size())*STAIR_COST
 	for index in state.bays:
 		for socket in SLOTS:
@@ -197,15 +195,16 @@ func edit(state:Dictionary,level:int,plan:Dictionary,action:String,data:Dictiona
 			state.floors=state.floors.duplicate()
 			if data.get("remove",false):
 				if not level or level!=state.floors.size()-1:return "Only the top floor can be removed."
-				if state.floors[level].objects:return "Remove upstairs furniture first."
+				if plan.objects:return "Move or sell the furniture on this floor first."
 				state.floors.pop_back()
 				state.stairs=state.stairs.filter(func(s):return int(s.level)<level-1)
 			else:
 				if state.floors.size()>=MAX_LEVELS:return "This building already has four levels."
-				state.floors.append({"cells":{},"walls":{},"objects":{}})
+				state.floors.append({"cells":{},"walls":{}})
 			return ""
 		"stairs":return _stairs(state,level,plan,data)
-	var field:="cells" if action=="floor" else "walls" if action=="wall" else "objects"
+	if action not in ["floor","wall"]:return "Unknown construction tool."
+	var field:="cells" if action=="floor" else "walls"
 	state.floors=state.floors.duplicate()
 	var storey:Dictionary=state.floors[level].duplicate()
 	state.floors[level]=storey
@@ -213,7 +212,6 @@ func edit(state:Dictionary,level:int,plan:Dictionary,action:String,data:Dictiona
 	match action:
 		"floor":return _paint(state,level,plan,data)
 		"wall":return _walls(state,level,plan,data)
-		"place","move","sell":return _decorate(storey,plan,action,data)
 	return "Unknown construction tool."
 
 func _paint(state:Dictionary,level:int,plan:Dictionary,data:Dictionary) -> String:
@@ -294,30 +292,6 @@ func _walls(state:Dictionary,level:int,plan:Dictionary,data:Dictionary) -> Strin
 			layer.walls[key]=row
 	return ""
 
-func _decorate(layer:Dictionary,plan:Dictionary,action:String,data:Dictionary) -> String:
-	var id:String=data.get("id","")
-	var obj:Dictionary
-	if action=="place":
-		var def:Dictionary=catalog.get(data.definitionId,{})
-		if def.get("category")!="Decor" or data.get("rank",1)!=1:return "Use standard decorations upstairs."
-		id="draft-decor-"+str(serial+1)
-		obj=def.merged({"id":id,"definitionId":data.definitionId,"rank":1,"wear":0,"state":"operational"},true)
-	else:
-		obj=layer.objects.get(id,{})
-		if not obj:return "Choose an upstairs furnishing."
-		if action=="sell":
-			layer.objects.erase(id)
-			return ""
-	obj=obj.merged({"x":data.x,"y":data.y,"rotation":data.rotation},true)
-	var view:=plan.duplicate()
-	view.objects=plan.objects.filter(func(o):return o.id!=id)
-	var fit:=Fit.new()
-	fit.prepare(view)
-	var rect:=footprint(obj)
-	if not fit._fits(rect.position,rect.size):return "Leave room for the stairs, walls and other pieces."
-	layer.objects[id]=obj
-	return ""
-
 func _stairs(state:Dictionary,level:int,plan:Dictionary,data:Dictionary) -> String:
 	var point:=Vector2i(data.x,data.y)
 	if data.get("remove",false):
@@ -334,11 +308,11 @@ func _stairs(state:Dictionary,level:int,plan:Dictionary,data:Dictionary) -> Stri
 		if absi(level-int(s.level))<=1 and flight(s).intersects(area):return "Leave both landings clear."
 	var floor_a:Dictionary=state.floors[level]
 	state.floors=state.floors.duplicate()
-	if state.floors.size()==level+1:state.floors.append({"cells":{},"walls":{},"objects":{}})
+	if state.floors.size()==level+1:state.floors.append({"cells":{},"walls":{}})
 	var floor_b:Dictionary=state.floors[level+1].duplicate()
 	floor_b.cells=floor_b.cells.duplicate()
 	state.floors[level+1]=floor_b
-	for obj in plan.objects+floor_b.objects.values():
+	for obj in plan.objects+plan.nextFloorObjects:
 		if footprint(obj).intersects(area):return "Move furniture away from the stairs."
 	for w in floor_a.walls.values()+floor_b.walls.values():
 		if _crosses(area,w):return "Remove walls and openings across the flight."
@@ -457,8 +431,6 @@ func payload(state:Dictionary) -> Dictionary:
 		var layer:={"cells":[],"walls":[],"objects":[]}
 		for c in storey.cells.values():layer.cells.append({"x":c.x,"y":c.y,"surfaceId":c.surfaceId})
 		for w in storey.walls.values():layer.walls.append({"x":w.x,"y":w.y,"edge":w.edge,"openingType":w.openingType,"wallStyleId":w.wallStyleId})
-		for obj in storey.objects.values():
-			layer.objects.append({"id":obj.id,"definitionId":obj.definitionId,"x":obj.x,"y":obj.y,"rotation":obj.rotation})
 		result.floors.append(layer)
 	for b in state.bays.values():
 		result.bays.append({"index":b.index,"x":b.x,"y":b.y,"rotation":b.rotation,"space":b.space,"front":b.front,"side":b.side})

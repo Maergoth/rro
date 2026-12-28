@@ -189,10 +189,9 @@ func boarded(ok:bool,data:Dictionary,_status:int,drive_now:bool) -> void:
 	city.player=city.car.center
 	street.energy=Energy.new(street,state.vehicle,stock[chosen].recipe)
 	city.destination={}
-	if not drive_now:
-		cabin=Seat.new()
-		cabin.setup(city,stock[chosen],offer(chosen))
-	else:launch()
+	cabin=Seat.new()
+	cabin.setup(city,stock[chosen],offer(chosen))
+	if drive_now:launch()
 	close()
 	city.apply_reply(data)
 	city.update_hud(0.)
@@ -200,11 +199,7 @@ func boarded(ok:bool,data:Dictionary,_status:int,drive_now:bool) -> void:
 func launch() -> void:
 	if not seated or testing:return
 	testing=true
-	if cabin:
-		cabin.cockpit.hide()
-		cabin.cockpit.queue_free()
-		cabin=null
-		city.car.exterior.show()
+	cabin.dealer.testing=true
 	city.destination={"id":shop.id,"name":branch_name(),"kind":"dealer","x":entrance.x,"z":entrance.y+7.}
 	city.tell("Test drive   ·   Return the car here when you’re done.")
 
@@ -237,12 +232,13 @@ func returned(ok:bool,data:Dictionary,_status:int,exit:Vector2) -> void:
 		return
 	seated=false
 	testing=false
-	cabin=null
 	city.player=exit
 	city.aim=-Vector2.UP.angle_to(city.car.center-exit)
 	city.tilt=-.19
 	city.district.gallery=city.vehicle_elevation(exit)
-	city.car.queue_free()
+	city.car.driver=false
+	city.alight(cabin,false,true)
+	cabin=null
 	if original.has("body"):
 		city.district.buildings.erase(original.body)
 		original.body.queue_free()
@@ -252,7 +248,6 @@ func returned(ok:bool,data:Dictionary,_status:int,exit:Vector2) -> void:
 	street.energy=original.energy
 	city.destination=original.destination
 	original.clear()
-	update_display(chosen)
 	city.apply_reply(data)
 	city.update_camera()
 	city.tell("Keys returned   ·   "+stock[chosen].name)

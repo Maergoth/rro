@@ -202,6 +202,22 @@ test("nearby staff hear a short stumble even if its movement lock ends between s
   assert.deepEqual(view().layout.impacts,[]);
 });
 
+test("a spill upstairs belongs to its cleanup task and cannot trip a worker directly downstairs",t=>{
+  const {move,id,live,db,owner,other,place,view,x,y}=traffic(t);
+  place(other,x+2,y);
+  db.prepare("UPDATE shift_presences SET elevation=3 WHERE service_shift_id=? AND character_id=?").run(id,other.characterId);
+  const ticket=live.createTask(id,"server-delivery-seat-match",null,null,{drinkOnly:true,drinkCarried:true,drinkId:"soda"});
+  db.prepare("UPDATE service_tasks SET state='claimed',claimed_by_character_id=? WHERE id=?").run(other.characterId,ticket);
+  live.maybeCreateIncident(id,null,ticket,"Spilled drink",15);
+  const puddle=view().incidents.find(i=>i.cause.taskId===ticket);
+  assert.equal(puddle.elevation,3);
+  const cleanup=db.prepare("SELECT context_json FROM service_tasks WHERE incident_id=?").get(puddle.id);
+  assert.deepEqual(JSON.parse(cleanup.context_json).worldPosition,{x:x+2,y,elevation:3});
+  place(other,x+4.4,y);
+  const result=move(60);
+  assert.ok(result.x>x+2 && !result.impact?.wet);
+});
+
 test("running across an actual puddle can cause a fall without a bystander or another spill",t=>{
   const {move,id,db,other,place,x,y}=traffic(t);
   place(other,x+4.4,y);

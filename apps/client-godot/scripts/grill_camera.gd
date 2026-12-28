@@ -48,23 +48,35 @@ func _hide(node:Node3D) -> void:
 	if not _hidden.has(node):_hidden.append(node)
 	node.hide()
 
-func _clear_ceiling() -> void:
-	_hide(_view.interiors.high)
-	var structure=_view.get("commercial")
-	if structure:_hide(structure.high)
-	# The lot can have one combined occluder. Leaving it enabled after its
-	# panels are hidden can cull the counter and diners behind the wall.
-	_hide(_view.get("wall_occluder"))
-	# A retained street has an exterior roof above the ceiling. Clip
-	# neither the near tray nor the distant guests to get past it.
-	_hide(_view.get("street_canopy"))
+# Return the wall spans on this floor only. World-space points include the
+# district transform, while the deck and actor heights are room-local.
+static func clear_overhead(view,global_point:Vector3,hide:Callable) -> Array:
+	hide.call(view.interiors.high)
+	# A retained street has an exterior roof and a combined occluder.
+	hide.call(view.get("wall_occluder"))
+	hide.call(view.get("street_canopy"))
+	var structure=view.get("commercial")
+	if structure:
+		if structure is Dictionary or not structure.upper:
+			hide.call(structure.high)
+		else:
+			var point:Vector3=view.room.to_local(global_point)
+			var index:=maxi(0,floori(point.y/structure.RISE))
+			var spans:Array=structure.expose_floor(index,hide)
+			for group:Dictionary in [view.actors,view.coworkers.crew,view.diners.guests]:
+				for key in group:
+					var body:Node3D=group[key].actor
+					if is_instance_valid(body) and body.position.y>=(index+1)*structure.RISE-.01:
+						hide.call(body)
+			if index:return spans
+	return view.walls
 
 func _clear_counter(model:Node3D) -> void:
-	_clear_ceiling()
+	var walls:=clear_overhead(_view,model.global_position,_hide)
 	# Only transverse panels on the operator's side can obscure this oblique
 	# view. Test the plane, not its pivot, since a whole row can be batched.
 	var facing:=model.global_basis.z.normalized()
-	for span in _view.walls:
+	for span in walls:
 		var wall:Node3D=span[0]
 		if absf(wall.global_basis.z.normalized().dot(facing))<.9:continue
 		var at:float=(wall.global_position-model.global_position).dot(facing)
@@ -73,8 +85,8 @@ func _clear_counter(model:Node3D) -> void:
 func _clear_sightline(center:Vector3) -> void:
 	# The ceiling, walls, and staff are regenerated as room snapshots arrive.
 	# Only restore things which were visible before this camera hid them.
-	_clear_ceiling()
-	for span in _view.walls:_hide(span[0])
+	var walls:=clear_overhead(_view,center,_hide)
+	for span in walls:_hide(span[0])
 	_clear_nearby(center)
 
 func _clear_nearby(center:Vector3) -> void:

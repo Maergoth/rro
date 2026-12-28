@@ -17,7 +17,7 @@ function check(script,success,args=[]){
   const run=spawnSync(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy",
     "--path","apps/client-godot","--script",resolve("tools/three/"+script+".gd"),"--",...args],{
     env:{...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,GODOT_SILENCE_ROOT_WARNING:"1"},
-    encoding:"utf8",timeout:180000,maxBuffer:4*1024*1024
+    encoding:"utf8",timeout:script==="check-city-terrain"?420000:180000,maxBuffer:4*1024*1024
   });
   if(run.error)throw run.error;
   const output=run.stdout+"\n"+run.stderr;
@@ -29,7 +29,7 @@ function check(script,success,args=[]){
 check("check-city-terrain","City terrain 13 regions");
 check("check-city-directions","Checked projections, bends, overpasses");
 check("check-city-map","Checked travel maps for 13 regions");
-check("check-city-frontage","walk-ups across four densities");
+check("check-city-frontage","walk-ups on all four frontages");
 check("check-city-garden","garage clearance passed");
 check("check-city-tour","reversible stair flights passed");
 check("check-city-walk","driveways and bay-to-host walks in 13 cities");

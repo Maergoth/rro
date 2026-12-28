@@ -12,12 +12,12 @@ export type CommercialSite={
   entrance:{x:number;y:number;edge:string};
 };
 
-// Automatic equipment must leave both stair landings free even though
-// walkers can use them. Tiles on the steps are already blocked to crew AI.
-export function stairFootprint(plan:{site?:unknown},width:number){
+// A flight reserves its run and both landings on the two floors it joins.
+// Return local tile indices for placement tools on the requested level.
+export function stairFootprint(plan:{site?:unknown},width:number,level=0){
   const reserved=new Set<number>();
   for(const s of (plan.site as CommercialSite|undefined)?.stairs??[]){
-    if(s.level)continue;
+    if(s.level!==level && s.level+1!==level)continue;
     for(let y=s.y;y<s.y+8;y++)for(let x=s.x;x<s.x+3;x++)reserved.add(y*width+x);
   }
   return reserved;

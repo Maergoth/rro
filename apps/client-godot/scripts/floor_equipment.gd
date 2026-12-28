@@ -11,7 +11,7 @@ var mop_worker:=""
 func sync(view,s:Dictionary,viewer:="") -> void:
 	var point=s.layout.get("janitorDock")
 	bays=s.layout.get("toolBays",{"mop":{},"broom":{},"vacuum":{}} if point else {})
-	if point:dock=Vector3(point.x,0,point.y)*.5
+	if point:dock=Vector3(point.x*.5,float(point.get("elevation",0.)),point.y*.5)
 	var last:=mop_worker
 	mop_worker=""
 	held.clear()
@@ -52,7 +52,7 @@ func update(view,viewer:="") -> void:
 			# of the hidden avatar. Anchor the cart to this exact camera frame.
 			var local:bool=viewer!="" and held[tool]==viewer and view.eye_view
 			var point:Vector3=view.lens.position if local else body.position
-			point.y=0.
+			point.y=body.position.y
 			prop.rotation.y=view.lens.rotation.y+PI if local else body.rotation.y
 			var offset:=Vector3(.35,0,.26 if tool=="mop" else .16)
 			prop.position=point+offset.rotated(Vector3.UP,prop.rotation.y)

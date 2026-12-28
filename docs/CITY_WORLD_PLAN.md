@@ -10,7 +10,7 @@ Walk to an address or find it in Homes. On the street, look at the sale sign and
 
 Use M to set a route and P to reopen the phone. Follow job directions to the restaurant. Enter through the front door and use the host stand. Live diners, parked cars and nearby players come from the server. The surrounding [traffic](CITY_TRAFFIC.md) and pedestrians follow local street routes. Their individual journeys are still independent of the shift simulation. See [the Portland trip](CITY_GEOGRAPHY.md#portland-trip) for a route from an apartment to the river and a hillside manor.
 
-The [regional survey](CITY_GEOGRAPHY.md) has 178,835 ordinary residential addresses, 78 large estates and 688 outer plots. The three furnished manors and three vacant estates per region each occupy 500 × 500 m. A single apartment address supports three separate households. The 130 initial restaurant approaches lead from public parking to the same doors that serve live shifts. Ownership and personal parking use the survey revision and region identity. Opening one region cannot claim a site in another.
+The [regional survey](CITY_GEOGRAPHY.md) has 742,424 ordinary addresses, 78 large estates and 688 outer plots. The three furnished manors and three vacant estates per region each occupy 500 × 500 m. One walk-up houses one to three households above its shared ground landing. The 130 initial restaurant approaches lead from public parking to the same doors that serve live shifts. Ownership and personal parking use the survey revision and region identity. Opening one region cannot claim a site in another.
 
 ### Rebuild the server map
 
@@ -100,19 +100,19 @@ Each region has three 500 × 500 m manors and three vacant estates. Two large si
 
 | Region | Ordinary deeds | Operating venues | Outer plots | Road segments with approaches | Interior estates |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Vancouver | 14832 | 7 | 44 | 13256 | 0 |
-| Toronto | 10019 | 8 | 30 | 11579 | 0 |
-| Paris | 21591 | 12 | 59 | 31087 | 0 |
-| Marseille | 8611 | 8 | 34 | 20392 | 0 |
-| London | 14373 | 14 | 64 | 47355 | 0 |
-| Manchester | 5331 | 7 | 62 | 38088 | 0 |
-| Osaka | 18449 | 7 | 52 | 55236 | 0 |
-| Tokyo | 25247 | 14 | 63 | 51172 | 0 |
-| Mexico City | 13438 | 12 | 69 | 34896 | 1 |
-| Cancún | 6582 | 8 | 49 | 29825 | 0 |
-| New Orleans | 16159 | 9 | 48 | 22636 | 0 |
-| Baltimore | 11671 | 14 | 52 | 18942 | 1 |
-| Portland | 12532 | 10 | 62 | 26508 | 0 |
+| Vancouver | 48376 | 7 | 44 | 13256 | 0 |
+| Toronto | 49949 | 8 | 30 | 11579 | 0 |
+| Paris | 79004 | 12 | 59 | 31087 | 0 |
+| Marseille | 35413 | 8 | 34 | 20392 | 0 |
+| London | 73458 | 14 | 64 | 47355 | 0 |
+| Manchester | 31732 | 7 | 62 | 38088 | 0 |
+| Osaka | 70534 | 7 | 52 | 55236 | 0 |
+| Tokyo | 84999 | 14 | 63 | 51172 | 0 |
+| Mexico City | 48006 | 12 | 69 | 34897 | 1 |
+| Cancún | 56628 | 8 | 49 | 29825 | 0 |
+| New Orleans | 62202 | 9 | 48 | 22636 | 0 |
+| Baltimore | 43412 | 14 | 52 | 18942 | 1 |
+| Portland | 58711 | 10 | 62 | 26508 | 0 |
 
 ### Parking access at street scale
 

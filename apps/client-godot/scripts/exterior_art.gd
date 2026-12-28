@@ -101,12 +101,16 @@ func build_yard(house:bool,exterior:Dictionary) -> void:
 	yard=true
 	configure_lot()
 	var paving:={}
+	# Surveyed streets already own the terrain. A second 14 m lawn would
+	# slice across bends, the public walk and the next property's garden.
+	var surveyed:bool=address.get("street",false) and address.get("cityLot",false)
 	if address.has("snapshot"):
 		# A deeper floor plan advances the front edge toward the street.
 		# Keep the yard anchored on the deed, not on the movable walls.
 		yard_origin=YARD_ORIGIN-Vector2(0.,Facade.front_z(address)-Facade.FRONT)
 		pivot=Transform3D(Basis.IDENTITY,Vector3(yard_origin.x,0.,yard_origin.y))
-		for section in sections:lawn(section)
+		if not surveyed:
+			for section in sections:lawn(section)
 		var shift:=int(Facade.expansion(address).x)
 		var walk:Array=[4-shift,5-shift] if not address.snapshot.get("buildSite",false) else []
 		driveway_x=INF
@@ -121,15 +125,18 @@ func build_yard(house:bool,exterior:Dictionary) -> void:
 				var gap:=float(first)+yard_origin.y
 				if gap>.001:part("box",driveway_x,0.,gap*.5-yard_origin.y,4.,.042,gap,Surfaces.tagged(tile_color("stone"),1))
 		elif address.get("hasGarage",true):walk.append_array([10,11,12,13])
-		for x in walk:
-			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
+		# CitySurvey paints a single path to the threshold, following the
+		# terrain all the way to the curb. Estates use an authored court.
+		if not surveyed or address.get("parcelShape")=="block":
+			for x in walk:
+				for y in range(-1,5):paving[Vector2i(x,y)]="stone"
 	else:
 		for x in 12:
 			for y in 5:paving[Vector2i(x,y)]="stone" if x in [5,6] or house and address.get("hasGarage",true) and x>=9 else "grass" if house else "slate"
 	for run in exterior.get("paving",[]):
 		for i in int(run[2]):paving[local_cell(Vector2i(int(run[0])+i,run[1]))]=run[3]
 	for item in exterior.get("cells",[]):paving[local_cell(Vector2i(item.x,item.y))]=item.surfaceId
-	if address.has("snapshot"):
+	if address.has("snapshot") and not surveyed:
 		for section in sections:lawn_tufts(section,paving)
 	for tile:Vector2i in paving:
 		if on_lot(tile) and (not Facade.custom(address) or can_pave(tile)):flooring(tile.x,tile.y,paving[tile])
@@ -230,6 +237,7 @@ func lawn(section:Rect2i) -> void:
 	var p:=Vector2(section.get_center())
 	part("box",p.x,-.001,p.y,14.,.026,14.,Surfaces.tagged(Color("72a454"),0))
 	for i in 7:part("box",p.x+i*2.-6.5,.013,p.y,1.,.002,13.98,Surfaces.tagged(Color("75a858"),0))
+	if address.get("street",false):return
 	for side:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 		if on_lot(section.get_center()+side*Facade.LOT):continue
 		var edge:=p+Vector2(side)*6.94

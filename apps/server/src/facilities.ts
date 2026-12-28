@@ -57,7 +57,7 @@ export function furnishFacilities(db:Database,id:string,now:number,checkExisting
 
 type Layout={width:number,height:number,site?:unknown,cells:{x:number,y:number,roomTag:string,walkable:number}[],
   walls:{x:number,y:number,edge:string,openingType:string}[],entrance?:{x:number,y:number},
-  objects:{x:number,y:number,rotation:number,definitionId:string,rank?:number}[]};
+  objects:{x:number,y:number,level?:number,rotation:number,definitionId:string,rank?:number}[]};
 
 // Empty shells and custom saves have no fixed closet. Keep their shared
 // equipment in a reachable free perimeter bay, preferring a kitchen wall.
@@ -67,6 +67,7 @@ function temporaryDock(plan:Layout,reg:ContentRegistry){
   const free=new Set(cells.filter(c=>c.walkable).map(c=>index(c.x,c.y)));
   if(plan.site)for(const n of stairFootprint(plan,w))free.delete(n);
   for(const item of plan.objects){
+    if(item.level)continue;
     const def=ranked(reg.furnitureById.get(item.definitionId),item.rank);if(!def)continue;
     for(let y=0;y<(item.rotation%180?def.width:def.height);y++)
       for(let x=0;x<(item.rotation%180?def.height:def.width);x++)free.delete(index(item.x+x,item.y+y));
@@ -104,7 +105,11 @@ export function amenities(layout:Record<string,unknown>,reg:ContentRegistry){
   const span=(tags.get("restroom")??0)/4;
   const split=[4,6,8,12].includes(span) && tags.get("janitor")===4
     ?Math.min(...plan.cells.filter(c=>c.roomTag==="restroom").map(c=>c.x)):0;
-  const total=plan.cells.length+((plan.site as {upper?:{cells:unknown[]}[]}|undefined)?.upper?.reduce((sum,f)=>sum+f.cells.length,0)??0);
+  let total=plan.cells.length;
+  for(const floor of (plan.site as {upper?:{cells:{roomTag:string}[]}[]}|undefined)?.upper??[]){
+    total+=floor.cells.length;
+    for(const cell of floor.cells)tags.set(cell.roomTag,1+(tags.get(cell.roomTag)??0));
+  }
   const kitchen=(tags.get("kitchen")??0)+(tags.get("storage")??0);
   const sq=(cells:number)=>Math.round(cells*reg.content.construction.grid.cellMeters**2*10.76391);
   return {restroom:split?room(split,span):null,janitorDock:split?{x:split+1,y:5}:temporaryDock(plan,reg),

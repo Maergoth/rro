@@ -24,6 +24,7 @@ var venues:={}
 var side:=1
 var cars:={}
 var junctions:={}
+var junction_exits:={}
 var fleet:Array[Dictionary]=[]
 var time:=0.
 var refresh:=0.
@@ -424,18 +425,39 @@ func reserve() -> void:
 	# one intersection. Reserve it once or opposing turns can deadlock.
 	for center:Vector2 in junctions.keys():
 		var car:Dictionary=cars.get(junctions[center],{})
-		if not car or car.point.distance_to(center)>18.:junctions.erase(center)
+		# Keep both halves of a divided turn until the rear bumper has
+		# cleared the final crossing, then release the intersection promptly.
+		if car:
+			var upcoming:Vector2=car.path.next_crossing(car.d)
+			if upcoming.distance_squared_to(center)<121. and car.point.distance_squared_to(upcoming)<324. and car.dir.dot(upcoming-car.point)>0.:
+				junction_exits[center]=upcoming
+				continue
+			var outward:Vector2=car.point-junction_exits.get(center,center)
+			if outward.length_squared()<=81. or (outward.length_squared()<=324. and car.dir.dot(outward)<=0.):continue
+		junctions.erase(center)
+		junction_exits.erase(center)
 	var next:={}
 	for car:Dictionary in cars.values():
 		var p:Vector2=car.point
 		var center:Vector2=car.path.next_crossing(car.d)
 		if center==Vector2.INF:continue
 		var dist:=p.distance_to(center)
-		if dist>18. or reservation(center)!=Vector2.INF:continue
-		if dist>8. and car.dir.dot(center-p)<0.:continue
-		if not next.has(center) or dist<next[center].distance:next[center]={"distance":dist,"id":car.id}
+		if dist>18. or (dist>8. and car.dir.dot(center-p)<0.):
+			car.erase("approach")
+			continue
+		if car.get("approach")!=center:
+			car.approach=center
+			car.arrival=time
+		if reservation(center)!=Vector2.INF:continue
+		# At a busy four-way stop each queue stops 11 m out. Sorting those
+		# nearly equal floats by distance repeatedly favours one lane. Give
+		# the first arrival priority, after anyone inside the intersection.
+		var priority:=dist
+		if dist>=8. and dist<=12.:
+			priority=8.+4./(1.+maxf(0.,time-float(car.arrival)))
+		if not next.has(center) or priority<next[center].priority:next[center]={"priority":priority,"id":car.id}
 	var order:=next.keys()
-	order.sort_custom(func(a,b):return next[a].distance<next[b].distance)
+	order.sort_custom(func(a,b):return next[a].priority<next[b].priority)
 	for center:Vector2 in order:
 		if reservation(center)==Vector2.INF:junctions[center]=next[center].id
 

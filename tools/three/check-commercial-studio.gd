@@ -10,6 +10,7 @@ var bar:=Bar.new()
 var requests:Array=[]
 var failures:=PackedStringArray()
 var furniture:=[{"id":"mop-bucket","name":"Mop bucket","category":"Utility","width":1,"height":1,"costCents":8400},
+	{"id":"range","name":"Range","category":"Kitchen","width":3,"height":2,"costCents":100000},
 	{"id":"table-two","name":"Table for two","category":"Dining","width":2,"height":2,"costCents":36000},
 	{"id":"host-stand","name":"Host stand","category":"Service","width":2,"height":1,"costCents":48000},
 	{"id":"booth","name":"Booth","category":"Dining","width":4,"height":2,"costCents":94000},
@@ -111,13 +112,19 @@ func run() -> void:
 	check(not site.draft.quote("floor",{"surfaceId":"oak-plank","cells":[{"x":24,"y":24}]}).issue.is_empty(),"Unsupported upstairs tiles")
 	choose("Floors","floor/oak-plank")
 	stroke(Vector2(.5,.5),Vector2(12.5,12.5))
-	check(site.tiles.size()==169 and palette.group_buttons["Kitchen"].disabled,"Supported upper floor")
-	site.apply_edit("place",{"x":3,"y":3,"definitionId":"plants","rotation":0})
-	check(site.plan.objects.size()==1 and not site.draft.quote("place",{"x":2,"y":2,"definitionId":"mop-bucket","rotation":0}).issue.is_empty(),"Decor upstairs")
+	check(site.tiles.size()==169 and not palette.group_buttons["Kitchen"].disabled and palette.group_buttons["Patio"].disabled,"Supported upper floor")
+	var start_cost:=site.draft.cost
+	site.apply_edit("place",{"x":3,"y":5,"definitionId":"plants","rotation":0})
+	site.apply_edit("place",{"x":2,"y":2,"definitionId":"range","rotation":0})
+	site.apply_edit("place",{"x":2,"y":7,"definitionId":"table-two","rotation":90})
+	var upstairs:Array=site.plan.objects.duplicate(true)
+	check(upstairs.size()==3 and site.draft.cost==start_cost+208000 and upstairs.all(func(obj):return obj.level==1),"Upstairs kitchen, dining and decor")
+	check(not site.draft.quote("place",{"x":2,"y":2,"definitionId":"mop-bucket","rotation":0}).issue.is_empty(),"Prevent overlap within a floor")
+	check(not site.draft.quote("remove-storey",{}).issue.is_empty(),"Keep furnished floors until cleared")
 	palette.add_storey.pressed.emit()
 	check(site.plan.level==2 and not site.draft.save_issue().is_empty(),"Incomplete storey held")
 	bar.undo.pressed.emit()
-	check(site.plan.level==1 and site.plan.objects.size()==1,"Undo storey")
+	check(site.plan.level==1 and site.plan.objects.size()==3,"Undo storey")
 	palette.previous.pressed.emit()
 	site.apply_edit("place",{"x":2,"y":2,"definitionId":"mop-bucket","rotation":0})
 	check(site.plan.objects.size()==1 and site.plan.objects[0].definitionId=="mop-bucket","Equipment on ground floor")
@@ -145,11 +152,14 @@ func run() -> void:
 	bar.save.pressed.emit()
 	check(requests.size()==1 and requests[0][0]=="draft","One save")
 	var body:Dictionary=requests[0][1]
-	check(body.site.floors.size()==2 and body.site.floors[0].cells.size()==298 and body.site.floors[1].objects.size()==1,"Complete storeys")
-	check(body.site.outside.size()==1 and body.site.clear==["tree"] and body.site.bays.size()==1 and body.objects.size()==1,"Complete yard")
+	check(body.site.floors.size()==2 and body.site.floors[0].cells.size()==298 and not body.site.floors[1].objects,"Complete storeys")
+	check(body.site.outside.size()==1 and body.site.clear==["tree"] and body.site.bays.size()==1 and body.objects.size()==4,"Complete yard")
+	check(body.objects.filter(func(o):return o.action=="place" and o.level==1).size()==3,"Single furniture order across floors")
 	var rebuilt:=site.plan.duplicate(true)
 	rebuilt.draftVersion="lot-2"
-	rebuilt.site.upper[0].objects[0].id="decor-1"
+	for obj:Dictionary in upstairs:
+		obj.id=obj.definitionId+"-1"
+		rebuilt.objects.append(obj)
 	rebuilt.outside[0].id="rack-1"
 	site.apply_layout(rebuilt,furniture,construction)
 	check(not site.draft.dirty() and not site.draft.can_undo() and not site.draft.cost,"Saved lot baseline")
@@ -159,8 +169,23 @@ func run() -> void:
 	check(not site.plan.parking and not site.draft.cost,"Remove a saved stripe and fitting")
 	bar.undo.pressed.emit()
 	check(site.plan.parking.size()==1 and site.plan.parking[0].front=="wheel-stop-00","Undo parking removal")
+	palette._open_need({"fix":{"id":"range-1","issue":"move"}})
+	check(site.plan.level==1 and site.target.get("ref")=="range-1","Checklist did not open the correct floor")
+	site.cancel()
+	check(site.plan.objects.size()==3 and site.iso.placed.has("plants-1") and site.iso.placed.has("range-1"),"Registered upstairs furniture")
+	var table:Dictionary=site.plan.objects.filter(func(obj):return obj.id=="table-two-1")[0]
+	site.begin_drag({"slot":"indoor","sku":"table-two","ref":table.id,"entry":table},false)
+	palette.previous.pressed.emit()
+	check(site.drag.get("ref")==table.id and site.drag.get("rotation")==90 and site.drag.get("cost")==0,"Carry an owned table between floors")
+	site.refresh_drag(site.grid_pixel(Vector2(3,8)))
+	site.finish_drag()
+	check(site.plan.objects.size()==2 and not site.draft.cost and site.draft.payload().objects==[{"action":"move","objectId":table.id,"x":2,"y":7,"rotation":90,"level":0}],"Same tile on a different level is a free move")
+	bar.undo.pressed.emit()
 	site.go_level(1)
-	check(site.plan.objects[0].id=="decor-1","Registered decoration")
+	check(site.iso.placed.has(table.id) and site.draft.payload().objects.is_empty(),"Undo keeps the original upper table")
+	site.apply_edit("sell",{"id":table.id})
+	check(site.draft.cost<0 and site.draft.payload().objects==[{"action":"sell","objectId":table.id}],"Sell the upper table once")
+	bar.undo.pressed.emit()
 	if capture_path:await capture_examples()
 	site.go_level(0)
 	site.toggle_view()

@@ -46,7 +46,7 @@ func _build(view,layout: Dictionary) -> void:
 	var door:=Vector2i(entry.get("x",.5),entry.get("y",.5))
 	# The diners' flood already checks walls, doors and fixture footprints.
 	# Prep can have no diners, so derive the reachable aisle set here too.
-	cells=view.diners._flood(layout,door)
+	cells=view.diners._flood(layout,door).duplicate()
 	cells.erase(door)
 
 func _target(view,slot: Dictionary) -> String:
@@ -103,7 +103,8 @@ func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 	var best:=INF
 	var point:=Vector3.ZERO
 	for cell in cells:
-		var candidate:=Vector3(cell.x+.5,0,cell.y+.5)*.5
+		var candidate:Vector3=view.diners._center(cell)
+		if not is_equal_approx(candidate.y,roundf(focus.y/Walk.STOREY)*Walk.STOREY):continue
 		var offset:=candidate-focus
 		var cost:=offset.length_squared()
 		if cost>=best:continue
@@ -122,20 +123,17 @@ func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 			point=candidate
 	return point
 
-func _route(view,layout: Dictionary,g: Dictionary,next: Vector3,stamp:int) -> void:
-	if next==g.goal:
+func _route(view,g: Dictionary,next: Vector3,stamp:int) -> void:
+	if next.is_equal_approx(g.goal):
 		Walk.queue_walk(g,[],stamp)
 		return
-	# Begin at the previous confirmed destination, preserving aisle turns.
-	var start: Vector3=g.goal
-	var from:=Vector2i(start.x*2,start.z*2)
-	var to:=Vector2i(next.x*2,next.z*2)
-	var back: Dictionary=view.diners._flood(layout,from,to)
-	if not back.has(to):return
-	var waypoints: Array[Vector3]=[]
-	while to!=from:
-		waypoints.push_front(Vector3(to.x+.5,0,to.y+.5)*.5)
-		to=back[to]
+	# The guest graph has the furniture exclusions and both ends of each
+	# ramp. Preserve the server's exact foot position between those bends.
+	var waypoints:Array[Vector3]=view.diners.aisle_path(g.goal,next)
+	if not waypoints:return
+	if waypoints.size()>1:waypoints.pop_front()
+	if waypoints.back().is_equal_approx(next):waypoints[-1]=next
+	else:waypoints.append(next)
 	Walk.queue_walk(g,waypoints,stamp)
 
 func _work(npc:Dictionary,g:Dictionary) -> String:
@@ -203,7 +201,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 	var positions: Dictionary={}
 	var rounds:Dictionary={}
 	for worker in layout.get("crewPositions",[]):
-		positions[worker.id]=Vector3(worker.x,0,worker.y)*.5
+		positions[worker.id]=Vector3(worker.x*.5,worker.get("elevation",0.),worker.y*.5)
 		if worker.has("round"):rounds[worker.id]=worker.round
 	if not reported and not cells:return
 	var used: Array[Vector3]=[]
@@ -234,7 +232,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 		var g: Dictionary=crew[key]
 		g.street_slot=str(slot.roleId)+"-"+str(int(slot.slotIndex))
 		g.role=role
-		_route(view,layout,g,place,int(data.get("serverTime",0)))
+		_route(view,g,place,int(data.get("serverTime",0)))
 		if reported and not g.goal.is_equal_approx(place):
 			# A moved table can invalidate the old aisle. Re-anchor at the
 			# host's new free position instead of crossing a wall to reach it.

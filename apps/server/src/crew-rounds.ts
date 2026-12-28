@@ -3,7 +3,7 @@ import {passCounters,prepCounters} from "./equipment-ranks.js";
 import {near} from "./floor-work.js";
 import {crewTables as tables} from "./dining-tables.js";
 
-type Point={x:number,y:number};
+type Point={x:number,y:number,elevation?:number};
 type Cell=Point & {edges:number[]};
 type Fixture=Point & {id:string,definitionId:string,rotation:number};
 type Site={targetId:string,kind:string};
@@ -51,14 +51,14 @@ export class CrewRounds {
   private readonly stops=new Map<number,Site>();
   private readonly visits=new Map<string,Visit>();
   constructor(private graph:Map<number,Cell>,private width:number,private walls:unknown,
-    objects:Fixture[],points:Record<string,Point[]>,entry:number){
+    objects:Fixture[],points:Record<string,Point[]>,entry:number,private height=0,private site?:{upper:{walls:unknown}[]}){
     for(const o of objects){
       const kind=stationKind(o.definitionId);
       const approaches=points[o.id]??[];
       // Don't occupy the only spot at a single-user terminal.
       if(approaches.length===1 && kind==="pos-terminal")continue;
       for(const p of approaches){
-        const i=Math.floor(p.y)*width+Math.floor(p.x);
+        const i=(Math.round((p.elevation??0)/3)*height+Math.floor(p.y))*width+Math.floor(p.x);
         if(i===entry || !graph.has(i))continue;
         this.stops.set(i,{targetId:o.id,kind});
       }
@@ -81,11 +81,11 @@ export class CrewRounds {
   // Chats are short enough that we can require a clear aisle in addition
   // to checking sight through wall edges. Never talk through an appliance.
   private canTalk(p:Point,to:Point){
-    if(distance(p,to)>3.5**2)return false;
-    if(this.walls && !near({position_x:p.x,position_y:p.y},{...to,label:"",reach:3.5},{walls:this.walls}))return false;
+    if((p.elevation??0)!==(to.elevation??0)||(p.elevation??0)%3!==0||distance(p,to)>3.5**2)return false;
+    if(this.walls && !near({position_x:p.x,position_y:p.y,elevation:p.elevation},{...to,label:"",reach:3.5},{walls:this.walls,site:this.site}))return false;
     for(let s=1;s<12;s++){
       const x=p.x+(to.x-p.x)*s/12,y=p.y+(to.y-p.y)*s/12;
-      if(!this.graph.has(Math.floor(y)*this.width+Math.floor(x)))return false;
+      if(!this.graph.has((Math.round((p.elevation??0)/3)*this.height+Math.floor(y))*this.width+Math.floor(x)))return false;
     }
     return true;
   }

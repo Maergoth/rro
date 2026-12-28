@@ -28,6 +28,9 @@ static func wall_coat(style:int,pigment:String,region:String="") -> String:
 	return pigment+Tag.BRICK if style in [0,5] else pigment
 
 var solids:Array[Rect2]=[]
+# Ordinary parcels and groves are static until replaced. They supply
+# world bounds to reject distant collision checks before rotating the body.
+var city_bounds:=Rect2()
 var lamp_points:Array[Vector2]=[]
 var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}

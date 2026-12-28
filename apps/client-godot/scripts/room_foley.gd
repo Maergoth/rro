@@ -36,8 +36,10 @@ func sync(view,data:Dictionary,worker:String) -> void:
 		next[key]=hit.until
 		if not live or hit.id==worker or prior.get(key)==hit.until:continue
 		var at:=Vector3.INF
-		if hit.has("x") and hit.has("y"):at=Vector3(hit.x,0,hit.y)*.5
-		elif view.actors.has(hit.id):at=view.actors[hit.id].goal
+		if view.actors.has(hit.id):at=view.actors[hit.id].goal
+		if hit.has("x") and hit.has("y"):
+			var rise:=float(hit.get("elevation",at.y if at.is_finite() else 0.))
+			at=Vector3(hit.x*.5,rise,hit.y*.5)
 		_play(view,Audio.impact_sound(hit),at+Vector3.UP*.45,.44)
 		var drop:=Audio.drop_sound(hit)
 		if drop:_play(view,drop,at+Vector3.UP*.1,.32)

@@ -9,7 +9,7 @@ import {wallFixtures,type wallSwitch} from "./room-lighting.js";
 import {counterId} from "./dining-tables.js";
 import {prepareOnce} from "./statements.js";
 
-type Point={x:number,y:number};
+type Point={x:number,y:number,elevation?:number,level?:number};
 type Stop=Point & {label:string,reach:number,objectId?:string,objectIds?:string[]};
 const labels:Record<string,string>={mop:"Mop bucket",broom:"Broom",vacuum:"Vacuum"};
 export function toolsOnFloor(db:Database,shift:string){
@@ -57,11 +57,18 @@ function clearLine(x:number,y:number,place:Point,layout:any){
 }
 
 export function near(worker:any,place:Stop,layout:any){
+  const points:Point[]|undefined=place.objectId?layout.interactionPoints?.[place.objectId]:undefined;
+  const elevation=place.elevation??(place.level!==undefined?place.level*3:points?.[0]?.elevation??0);
+  if(Math.abs(Number(worker.elevation??0)-elevation)>.01)return false;
+  if(elevation){
+    const floor=layout.site?.upper?.[elevation/3-1];
+    if(!floor)return false;
+    layout={...layout,walls:floor.walls};
+  }
   const x=Number(worker.position_x),y=Number(worker.position_y);
   if(Math.hypot(x-place.x,y-place.y)>place.reach || !clearLine(x,y,place,layout))return false;
   if(!place.objectId || !layout.interactionPoints)return true;
-  const points:Point[]=layout.interactionPoints[place.objectId]??[];
-  return points.some(p=>Math.hypot(x-p.x,y-p.y)<=INTERACTION_RADIUS && clearLine(x,y,p,layout));
+  return (points??[]).some(p=>(p.elevation??0)===elevation && Math.hypot(x-p.x,y-p.y)<=INTERACTION_RADIUS && clearLine(x,y,p,layout));
 }
 
 // A table's pending POS entry stays assigned until sent. It doesn't occupy
@@ -169,7 +176,7 @@ function furnitureStop(obj:any,reg:ContentRegistry,label:string){
   const def=obj.width && obj.height?obj:ranked(reg.furnitureById.get(obj.definitionId),obj.rank);
   const side=obj.rotation%180!==0;
   const width=(side?def?.height:def?.width)??1,height=(side?def?.width:def?.height)??1;
-  return {x:obj.x+width/2,y:obj.y+height/2,reach:Math.max(width,height)/2+1.85,label,objectId:obj.id};
+  return {x:obj.x+width/2,y:obj.y+height/2,...(obj.level?{elevation:obj.level*3}:{}),reach:Math.max(width,height)/2+1.85,label,objectId:obj.id};
 }
 
 // A restaurant may have several griddles with no starter range at all.

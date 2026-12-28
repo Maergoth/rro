@@ -24,8 +24,8 @@ export function elevationAt(stairs:Flight[],x:number,y:number,prior:number){
   return Math.abs(prior-floor)<.20?floor:Infinity;
 }
 
-// Ground-only agents route around the stair opening and all solid yard
-// objects. Bare land remains a walkable connection between buildings.
+// Keep the stair cutout out of ordinary aisles. Only the links below can
+// traverse a flight. Bare land connects buildings on the ground floor.
 export function groundBoxes(plan:CommercialGround,span?:(sku:string)=>readonly number[]){
   const boxes:number[][]=[];
   for(const o of plan.lot?.obstacles??[])
@@ -58,4 +58,32 @@ export function avoidGroundFixtures(free:Uint8Array,width:number,plan:Commercial
     for(let y=Math.max(0,Math.floor(b[1]!+.5));y<Math.min(free.length/width,Math.ceil(b[3]!-.5));y++)
       free.fill(0,y*width+first,y*width+last);
   }
+}
+
+
+// Flatten per-storey cell IDs for navigation only. All positions on the wire
+// stay in local tiles with a separate elevation in metres. Reserve the six
+// otherwise unused cells below each stair opening for its intermediate steps.
+export type FloorPoint={x:number;y:number;elevation?:number};
+export function stairLanes(flights:Flight[],width:number,height:number){
+  const area=width*height;
+  const lanes=new Map<number,number>();
+  for(const f of flights)for(let col=0;col<3;col++){
+    const base=area*f.level+f.y*width+f.x+col;
+    const bottom=base+7*width,top=base+area;
+    lanes.set(bottom,top);
+    lanes.set(top,bottom);
+  }
+  return lanes;
+}
+
+export function stairSteps(bottom:number,width:number,height:number){
+  const level=Math.floor(bottom/(width*height));
+  const steps: (FloorPoint & {id:number})[]=[];
+  for(let i=1;i<=6;i++){
+    const id=bottom-i*width;
+    steps.push({id,x:id%width+.5,y:Math.floor(id/width)%height+.5,
+      elevation:(level+(i-.5)/6)*STOREY});
+  }
+  return steps;
 }

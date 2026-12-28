@@ -6,11 +6,11 @@ const Weather=preload("res://scripts/room_weather.gd")
 const Preparation=preload("res://scripts/street_preparation.gd")
 const Garden=preload("res://scripts/city_garden.gd")
 const Room=preload("res://scripts/iso_room.gd")
-const Frontage=preload("res://scripts/city_frontage.gd")
 var car
 var observer
 var traffic
 var parcels=preload("res://scripts/city_properties.gd").new()
+var copses=preload("res://scripts/city_groves.gd").new()
 var origins:={}
 var active:={}
 var focus:=Vector2.INF
@@ -108,6 +108,7 @@ func configure(data:Dictionary,itinerary:Dictionary,catalogue:Dictionary,terrain
 		break
 
 func _mount_venue() -> void:
+	ground.ground.set_shader_parameter("atlas_court",int(trip.venue.cell)+1)
 	front=plan.get("front",point(trip.access.doorNormal))
 	service_door=plan.door
 	street_level=ground.height_at(service_door+front*2.)
@@ -157,7 +158,7 @@ func _build_walkup() -> void:
 	var lot:Dictionary=trip.unit
 	var home:Dictionary=houses.studio
 	var place:={"id":lot.id,"kind":"home","name":"Courtyard flats","style":3,
-		"x":lot.x+lot.width*.5,"z":lot.road-lot.facing*17.,"facing":lot.facing,
+		"x":lot.x+lot.width*.5,"z":lot.road-lot.facing*(10.+lot.get("setback",7.)),"facing":lot.facing,
 		"residential":true,"hasGarage":false,"apartmentStories":4,"apartmentFloor":1,
 		"mine":true,"lit":true,"accessible":true,"stories":4,"parcelShape":"single",
 		"snapshot":home.snapshot,"exterior":home.exterior}
@@ -313,6 +314,7 @@ func clear_at(p:Vector2,previous:Vector2,radius:=WALK_RADIUS,on_foot:=true) -> b
 	if ground.water_at(p) and (not on_foot or not ground.Pier.deck(ground.piers,p)):return false
 	if traffic and traffic.blocks_walk(p,previous,radius):return false
 	for block in buildings:
+		if block.city_bounds.has_area() and not block.city_bounds.grow(radius).has_point(p):continue
 		if block==cafe and not shop:
 			if not plan.restaurant_bounds.grow(radius).has_point(p):continue
 			if on_foot:
@@ -355,11 +357,14 @@ func walk(p:Vector2,step:Vector2) -> Vector2:
 	gallery=h
 	return next
 
-func stream(at:Vector2) -> void:
-	ground.refresh(at)
+func stream(at:Vector2,riding:=false,incremental:=false) -> void:
 	if project.has("revision"):
-		parcels.stream(self,at)
+		var rolling:bool=riding or (car and car.driver)
+		ground.refresh(at,rolling or incremental)
+		parcels.stream(self,at,rolling,incremental)
+		copses.stream(self,at,rolling or incremental)
 		return
+	ground.refresh(at)
 	if at.distance_squared_to(focus)<100.:return
 	focus=at
 	for lot:Dictionary in project.lots:
@@ -377,13 +382,24 @@ func stream(at:Vector2) -> void:
 				if distance>190.:continue
 				nearby[lot.id]=true
 				if active.has(lot.id) or distance>155.:continue
-				var block:=make_block(lot.padCm*.01,lot.id)
-				Frontage.build(block,region,lot,houses.studio,ground)
-				block._bake(block)
-				ground.register_block(block)
-				active[lot.id]=block
+				parcels.build(self,survey_home(lot),false)
 	for id in active.keys():
-		if not nearby.has(id):retire(active,id)
+		if not nearby.has(id):parcels.clear(self,id)
+
+# A raw survey has no owner or listing records. Supply the same street
+# orientation and anchor as the online deed so a tour sees its actual facade.
+func survey_home(raw:Dictionary) -> Dictionary:
+	var lot:=raw.duplicate()
+	var lateral:bool=lot.get("lateral",false)
+	var side:float=lot.facing
+	var edge:float=(lot.x if side<0. else lot.x+lot.width) if lateral else (lot.z if side<0. else lot.z+lot.depth)
+	var anchor:float=edge-side*lot.setback
+	lot.centerX=anchor if lateral else lot.x+lot.width*.5
+	lot.centerZ=lot.z+lot.depth*.5 if lateral else anchor
+	lot.region=region
+	lot.address=lot.id
+	lot.lot=int(lot.id.get_slice("/",2))
+	return lot
 
 func retire(group:Dictionary,id:String) -> void:
 	var block:Block=group[id]

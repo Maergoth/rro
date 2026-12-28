@@ -2,6 +2,7 @@ extends Node3D
 ## One hinged, two-sided entry leaf. The street and the walkable room use
 ## the same mesh. Only the nearest permitted home animates.
 static var panel:ArrayMesh
+static var painted:Dictionary={}
 var hinge:=MeshInstance3D.new()
 var angle:=0.
 const WIDTH:=1.04
@@ -48,13 +49,33 @@ func _init() -> void:
 	hinge.position=Vector3(-WIDTH*.5,.018,0.)
 	add_child(hinge)
 
+static func enamel(exterior:Dictionary) -> Color:
+	# Restrict the shared door mesh set to painted trim colors. One leaf
+	# serves both the distant facade and the hinged room entrance.
+	match exterior.get("roof",{}).get("colorId",""):
+		"chestnut":return Color("8c4031")
+		"pine":return Color("28604d")
+		"ocean":return Color("24567c")
+		"slate":
+			match exterior.get("wallColorId",""):
+				"terracotta":return Color("265056")
+				"white","sage":return Color("813044")
+				"sand":return Color("495d79")
+			return Color("39405b")
+	return Color("174949")
+
+func paint(exterior:Dictionary) -> void:
+	var color:=enamel(exterior)
+	if not painted.has(color):painted[color]=make_panel(color)
+	hinge.mesh=painted[color]
+
 func swing(open:bool,delta:float) -> void:
 	var target:=1. if open else 0.
 	if angle==target:return
 	angle=move_toward(angle,target,delta*(3.9 if open else 2.15))
 	hinge.rotation.y=smoothstep(0.,1.,angle)*1.48
 
-static func make_panel() -> ArrayMesh:
+static func make_panel(color:=Color("174949")) -> ArrayMesh:
 	var tool:=SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cube:=BoxMesh.new().get_mesh_arrays()
@@ -65,17 +86,17 @@ static func make_panel() -> ArrayMesh:
 			tool.set_normal(cube[Mesh.ARRAY_NORMAL][idx])
 			tool.set_color(tone)
 			tool.add_vertex(Vector3(x+WIDTH*.5,y,z)+cube[Mesh.ARRAY_VERTEX][idx]*extent)
-	part.call(0.,HEIGHT*.5,0.,WIDTH,HEIGHT,.047,"174949")
+	part.call(0.,HEIGHT*.5,0.,WIDTH,HEIGHT,.047,color.to_html(false))
 	for side in [-1.,1.]:
 		# Inset satin glass lights over two raised timber panels.
-		part.call(0.,1.546,.026*side,.655,.926,.014,"102f38")
+		part.call(0.,1.546,.026*side,.655,.926,.014,color.darkened(.34).to_html(false))
 		for i in 3:
 			part.call(0.,1.267+.28*i,.036*side,.57,.24,.014,"78a7ad")
 			part.call(0.,1.363+.28*i,.044*side,.57,.035,.005,"a0c2be")
 		for i in [-1.,1.]:
-			part.call(i*.209,.58,.029*side,.371,.808,.016,"102f38")
-			part.call(i*.209,.58,.039*side,.322,.764,.018,"236664")
-			part.call(i*.209,.952,.05*side,.322,.014,.007,"478882")
+			part.call(i*.209,.58,.029*side,.371,.808,.016,color.darkened(.34).to_html(false))
+			part.call(i*.209,.58,.039*side,.322,.764,.018,color.lightened(.09).to_html(false))
+			part.call(i*.209,.952,.05*side,.322,.014,.007,color.lightened(.3).to_html(false))
 		part.call(0.,.077,.03*side,.725,.091,.014,"ad7841")
 		part.call(.442,1.006,.04*side,.058,.198,.025,"d09a4b")
 		part.call(.442,1.036,.069*side,.031,.039,.05,"714323")

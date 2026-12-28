@@ -148,7 +148,9 @@ static func _custom_entrance(lot:Dictionary,unit:Dictionary) -> Vector2:
 	var best:=center
 	var distance:=INF
 	for tile in targets:
-		var door:=center+(tile-size*.5)*(.5*float(lot.facing))
+		var door_delta:Vector2=(tile-size*.5)*(.5*float(lot.facing))
+		if lot.get("lateral",false):door_delta=Vector2(door_delta.y,-door_delta.x)
+		var door:=center+door_delta
 		if roadside.distance_squared_to(door)<distance:
 			best=door
 			distance=roadside.distance_squared_to(door)
@@ -160,6 +162,8 @@ static func property_stop(city,lot:Dictionary,unit:Dictionary={}) -> Dictionary:
 	var p:=Vector2(lot.centerX,lot.centerZ)
 	if unit.get("foundation"):
 		p=_custom_entrance(lot,unit)
+	elif lot.model in ["studio","house"]:
+		p=Terrain.Survey.home_porch(lot)
 	elif lot.model=="manor":
 		var place:Dictionary=city.parcels.make_place(city,lot,unit if unit else city.houses.manors[lot.variant],0,true)
 		p.x+=Facade.entry_offset(place)
@@ -182,6 +186,10 @@ func _approach(lot:Dictionary,p:Vector2) -> PackedVector2Array:
 	# frontage, then follow the private drive to the court or build pad.
 	var point:=gate.clamp(yard.position,yard.end)
 	if lot.get("model")=="manor":point=Vector2(lot.centerX,lot.centerZ+lot.facing*14.)
+	elif lot.get("model") in ["studio","house"] and p.is_equal_approx(Terrain.Survey.home_porch(lot)):
+		point=Terrain.Survey.home_walk(lot)
+		var curb:=ground.survey.sidewalk(point,8.25)
+		if curb.is_finite():_append(result,curb)
 	_append(result,point)
 	_append(result,p)
 	return result

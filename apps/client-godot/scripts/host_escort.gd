@@ -16,6 +16,9 @@ var plan:Dictionary
 var party:String
 var choices:Array=[]
 var chart:Control
+var floors:HBoxContainer
+var level:=0
+var occluders:Array[Node3D]=[]
 var table_buttons:={}
 var last_chart_table:=""
 var highlight:=[]
@@ -95,6 +98,9 @@ func _choose_table() -> void:
 	chart.gui_input.connect(_chart_input)
 	UI.place(panel,chart,Rect2(411,20,429,height-40.))
 	chart.draw.connect(_floor_chart)
+	var count:=1+int(activity.game.latest_snapshot.layout.get("site",{}).get("upper",[]).size())
+	floors=HostFloor.floor_tabs(chart,count,_show_floor)
+	HostFloor.mark_floor(floors,level)
 	for obj in activity.game.latest_snapshot.layout.objects:
 		if obj.definitionId=="host-stand" and view.placed.has(obj.id):
 			var p:Vector3=view.placed[obj.id].position
@@ -122,6 +128,11 @@ func _choose_table() -> void:
 		for member in members:
 			labels[member.tableObjectId]=member.label
 			group.append(member.tableObjectId)
+		if floors and group and view.diners.tables.has(group[0]):
+			var number:=1+roundi(view.diners.tables[group[0]].model.position.y/3.)
+			button.set_meta("caption","F%d   ·   %s"%[number,label])
+			button.text=button.get_meta("caption")
+			button.add_theme_font_size_override("font_size",17)
 		button.focus_entered.connect(_mark.bind(group))
 		button.mouse_entered.connect(_mark.bind(group))
 		button.mouse_exited.connect(_focus_choice)
@@ -163,8 +174,16 @@ func _focus_choice() -> void:
 	var current:=get_viewport().gui_get_focus_owner()
 	if current in choices:_mark(current.get_meta("group",[]))
 
+func _show_floor(index:int) -> void:
+	level=index
+	table_buttons.clear()
+	HostFloor.mark_floor(floors,index)
+	chart.queue_redraw()
+
 func _mark(group:Array) -> void:
 	highlight=group
+	if floors and group and view.diners.tables.has(group[0]):
+		_show_floor(roundi(view.diners.tables[group[0]].model.position.y/3.))
 	chart.queue_redraw()
 
 func _chart_input(event:InputEvent) -> void:
@@ -198,16 +217,24 @@ func _floor_chart() -> void:
 	# The same room coordinates used by the diners. Keep occupied tables
 	# visible as landmarks without giving away the state of every table.
 	chart.draw_style_box(UI.box(Color("0c222c"),Color("315260"),16,1),Rect2(Vector2.ZERO,chart.size))
-	var area:=Rect2(stand,Vector2.ZERO)
+	var landmarks:={}
+	if not level:landmarks[stand]="Stand"
+	for flight in activity.game.latest_snapshot.layout.get("site",{}).get("stairs",[]):
+		if int(flight.level) in [level,level-1]:
+			landmarks[Vector2(flight.x+1.5,flight.y+4.)*.5]="Up" if int(flight.level)==level else "Down"
+	var area:=Rect2(landmarks.keys()[0] if landmarks else stand,Vector2.ZERO)
+	for point in landmarks:area=area.expand(point)
 	var points:={}
 	for key in view.diners.tables:
 		var p:Vector3=view.diners.tables[key].model.position
+		if roundi(p.y/3.)!=level:continue
 		if view.diners.tables[key].entry.get("counter",false):
 			p+=view.diners.tables[key].model.basis.x*view.diners.tables[key].entry.seats[0].x*.5
 		points[key]=Vector2(p.x,p.z)
 		area=area.expand(points[key])
-	var scale_factor:=minf((chart.size.x-92.)/maxf(.1,area.size.x),(chart.size.y-106.)/maxf(.1,area.size.y))
-	var center:=chart.size*.5-area.get_center()*scale_factor
+	var header:=40. if floors else 0.
+	var scale_factor:=minf((chart.size.x-92.)/maxf(.1,area.size.x),(chart.size.y-header-106.)/maxf(.1,area.size.y))
+	var center:=(chart.size+Vector2.DOWN*header)*.5-area.get_center()*scale_factor
 	var f:=UI.font(740)
 	var width:=clampf(scale_factor*1.2,30.,56.)
 	for key in points:
@@ -232,9 +259,10 @@ func _floor_chart() -> void:
 			chart.draw_string(f,table.position+Vector2(0,box.y*.5+5),labels[key],HORIZONTAL_ALIGNMENT_CENTER,box.x,mini(15,floori(box.x*.48)),INK)
 		if row.get("blocked"):
 			HostFloor.draw_marker(chart,Vector2(table.end.x,table.position.y),HostFloor.State.BLOCKED,6.)
-	var desk:=center+stand*scale_factor
-	chart.draw_circle(desk,6,GOLD)
-	chart.draw_string(f,desk+Vector2(-40,24),"Stand",HORIZONTAL_ALIGNMENT_CENTER,80,14,GOLD)
+	for point:Vector2 in landmarks:
+		var desk:=center+point*scale_factor
+		chart.draw_circle(desk,6,GOLD)
+		chart.draw_string(f,desk+Vector2(-40,24),landmarks[point],HORIZONTAL_ALIGNMENT_CENTER,80,14,GOLD)
 
 func _lead(code:int) -> void:
 	if submitted:return
@@ -307,6 +335,11 @@ func _locate() -> bool:
 			if int(drop_data.seat)==i:served[i]=point+Vector2(drop_data.x,drop_data.z)*.001
 	return true
 
+func _hide(node:Node3D) -> void:
+	if not is_instance_valid(node) or not node.visible:return
+	if not occluders.has(node):occluders.append(node)
+	node.hide()
+
 func _process(delta:float) -> void:
 	if is_instance_valid(request) and not closed:
 		request.update_time(activity._server_time())
@@ -327,14 +360,17 @@ func _process(delta:float) -> void:
 	var pose:=Transform3D(above,Vector3(center.x,targets[0].plate.position.y+.005+distance,center.y)+above.y*.06)
 	elapsed+=delta
 	var t:=smoothstep(0.,easing,elapsed)
-	view.interiors.high.hide()
-	camera.global_transform=home.pose.interpolate_with(pose,t)
+	if not occluders:preload("res://scripts/grill_camera.gd").clear_overhead(view,targets[0].plate.global_position,_hide)
+	camera.global_transform=home.pose.interpolate_with(view.room.global_transform*pose,t)
 	camera.near=lerpf(home.near,maxf(.05,distance-1.23),t)
 	camera.fov=lerpf(home.fov,46.,t)
 	if elapsed-delta<easing:queue_redraw()
 
 func restore() -> void:
 	if not home:return
+	for node in occluders:
+		if is_instance_valid(node):node.show()
+	occluders.clear()
 	if is_instance_valid(view):
 		view.lens.global_transform=home.pose
 		view.lens.near=home.near
@@ -373,8 +409,9 @@ func drop(point:Vector2) -> void:
 	var relative:Transform2D=view.get_global_transform_with_canvas().affine_inverse()*get_global_transform_with_canvas()
 	var pixel:Vector2=(relative*point)/view.size*Vector2(view.viewport_3d.size)
 	var lens:Camera3D=view.lens
-	var hit=Plane(Vector3.UP,targets[0].plate.position.y+.013).intersects_ray(lens.project_ray_origin(pixel),lens.project_ray_normal(pixel))
+	var hit=Plane(Vector3.UP,targets[0].plate.global_position.y+.013).intersects_ray(lens.project_ray_origin(pixel),lens.project_ray_normal(pixel))
 	if hit==null:return
+	hit=view.room.to_local(hit)
 	var spot:=Vector2(hit.x,hit.z)
 	var on_top:=false
 	for table in surfaces:

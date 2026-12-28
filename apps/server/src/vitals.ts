@@ -26,7 +26,7 @@ export const CARE_GAIN=5;
 export const DOCTOR_CENTS=2500;
 type Kit={x:number,y:number,dx:number,dy:number};
 const vitalsRead=prepareOnce("SELECT * FROM character_vitals WHERE character_id=?");
-const workerPosition=prepareOnce(`SELECT position_x,position_y FROM shift_presences WHERE service_shift_id=? AND character_id=?
+const workerPosition=prepareOnce(`SELECT position_x,position_y,elevation FROM shift_presences WHERE service_shift_id=? AND character_id=?
   AND kind='employee' AND left_at IS NULL`);
 const write=prepareOnce(`INSERT INTO character_vitals(character_id,body,focus,changed,recovery_at,care_until,physical_cost,mental_cost)
   VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(character_id) DO UPDATE SET body=excluded.body,focus=excluded.focus,
@@ -49,7 +49,7 @@ export function condition(db:Database,shift:string,id:string,now:number,_standUn
   const mental=recover(mentalMax,Number(row?.focus??mentalMax));
   const at=Number(row?.changed??0);
   const worker=layout&&shift?workerPosition(db).get(shift,id):undefined;
-  const spot=worker&&layout?recoverySpot(layout,Number(worker.position_x),Number(worker.position_y)):null;
+  const spot=worker&&layout?recoverySpot(layout,Number(worker.position_x),Number(worker.position_y),Number(worker.elevation)):null;
   const aid=worker&&layout?(layout.firstAid??layout.lightSwitch) as Kit|undefined:undefined;
   return {physical,mental,physicalMax,mentalMax,speed,...(zen?{zen}:{}),bodyAt:at,physicalCost:Number(row?.physical_cost??0),
     mentalCost:Number(row?.mental_cost??0),at,exhausted:!physical||!mental,firstAid:aid??null,recoverySpot:spot,

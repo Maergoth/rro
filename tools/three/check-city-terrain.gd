@@ -2,12 +2,64 @@ extends SceneTree
 ## Run after generating the anonymous proposals with city-parcels.mjs.
 ## No camera or desktop interaction. Check actual streamed triangles.
 const Terrain=preload("res://scripts/city_terrain.gd")
+const Routes=preload("res://scripts/city_walk_routes.gd")
+const Directions=preload("res://scripts/city_directions.gd")
 const Video=preload("res://scripts/video_settings.gd")
 const Radiance=Terrain.Radiance
 var failures:=PackedStringArray()
 var marked:=0
 var deeds:=0
 var venues:=0
+var walks:=0
+var drives:=0
+var side_homes:=0
+
+func check_access(survey:Terrain.Survey,lot:Dictionary) -> void:
+	if lot.model=="plot":return
+	var edge:=survey.home_walk(lot)
+	var side:=float(lot.facing)
+	var lateral:bool=lot.get("lateral",false)
+	var porch:=Vector2(lot.centerX+Terrain.Survey.Facade.FRONT*side,edge.y) if lateral else Vector2(edge.x,lot.centerZ+Terrain.Survey.Facade.FRONT*side)
+	if lateral:
+		side_homes+=1
+		var route:=Routes.home_path(lot)
+		var stop:=Directions.property_stop(null,lot)
+		var across:float=-lot.centerZ
+		var sign_offset:=1. if fposmod(across,40.)<20. else -1.
+		var door:=Vector2(lot.centerX,lot.centerZ-sign_offset*.8-side*.25)
+		check(route[0].distance_to(door)<.005 and route[-1].distance_to(Vector2(lot.road-side*10.,door.y))<.005,"Side-street approach "+lot.id)
+		check(route[0].distance_to(Vector2(stop.x,stop.z))<.005,"Wrong navigation stop "+lot.id)
+	var target:=survey.sidewalk(edge,8.25)
+	check(target.is_finite(),"No public walk at "+lot.id)
+	var have_walk:=false
+	var have_drive:=false
+	var direction:=1. if fposmod(lot.x+lot.width*.5,40.)<20. else -1.
+	var bay:=Vector2(lot.x+lot.width*.5+direction*8.,porch.y-side*.5)
+	for at:Vector2 in [porch,bay]:
+		for id:int in survey.aprons.get(survey.page(at),[]):
+			var s:=survey.paving[id]
+			var p:=Vector2(s.x,s.y)
+			var q:=Vector2(s.z,s.w)
+			if survey.paving[id+1].x<0.:
+				if p.distance_squared_to(bay)<.0001:have_drive=true
+			elif p.distance_squared_to(porch)<.0001 and Geometry2D.get_closest_point_to_segment(edge,p,q).distance_squared_to(edge)<.0001:
+				have_walk=true
+	check(have_walk,"Disconnected porch "+lot.id)
+	walks+=1
+	if lot.model=="house" and not lateral and lot.width>=21.1 and lot.get("hasGarage",true):
+		check(have_drive,"Disconnected driveway "+lot.id)
+		var driveway:=Vector2(bay.x,edge.y)
+		var reaches_road:=false
+		for id:int in survey.aprons.get(survey.page(driveway),[]):
+			if survey.paving[id+1].x>=0.:continue
+			var s:=survey.paving[id]
+			var end:=Vector2(s.z,s.w)
+			if Geometry2D.get_closest_point_to_segment(driveway,Vector2(s.x,s.y),end).distance_squared_to(driveway)<.0001 and survey.inside_road(end,6.):
+				reaches_road=true
+				break
+		check(reaches_road,"No vehicle access "+lot.id)
+		drives+=1
+	else:check(not have_drive,"Spurious driveway "+lot.id)
 
 func check_deed(terrain:Terrain,lot:Dictionary) -> void:
 	var yard:=Terrain.lot_rect(lot)
@@ -63,7 +115,8 @@ func check_surface(terrain:Terrain) -> void:
 		for j in floori(h.g/Terrain.Survey.COUNT_BASE):
 			var row:=table_value(data,from+j*2)
 			if Vector4(row.r,row.g,row.b,row.a)==walk:
-				check(table_value(data,from+j*2+1).r==survey.paving[id+1].x,"Incorrect pavement width")
+				var spec:=table_value(data,from+j*2+1)
+				check(spec.r==survey.paving[id+1].x and spec.g==survey.paving[id+1].y,"Incorrect pavement width or destination")
 				found=true
 		check(found,"Missing walk or driveway at "+str(p))
 	# Reconstruct the shader's page-local even/odd crossing from its exact
@@ -89,6 +142,18 @@ func check_surface(terrain:Terrain) -> void:
 					var t:=u.cross(v-u)/ray.cross(v-u)
 					if t>0. and t<=1.:wet=not wet
 			check(wet==terrain.water_at(p),"Mismatched shore at "+str(p))
+
+func check_foundation() -> void:
+	var home:={"mine":true,"foundation":{"x":80.,"z":35.},
+		"snapshot":{"width":20,"height":32,"levels":[{}],"doors":[[],[],[8],[]]}}
+	for side in [-1,1]:
+		var lot:={"id":"turn","address":"Gate","model":"house","centerX":80.,"centerZ":35.,
+			"facing":side,"sign":[80.+side*10.,35.],"lateral":true}
+		var stop:=Directions.property_stop(null,lot,home)
+		check(Vector2(stop.x,stop.z)==Vector2(80.+side*8.,35.+side*.75),"Turned foundation door")
+		lot.lateral=false
+		stop=Directions.property_stop(null,lot,home)
+		check(Vector2(stop.x,stop.z)==Vector2(80.-side*.75,35.+side*8.),"Original foundation door")
 
 func check_island() -> void:
 	var region:=Terrain.Survey.new()
@@ -156,6 +221,7 @@ func run() -> void:
 	check(material.shader.get_shader_uniform_list().any(func(item):return item.name=="atlas_ground"),"Ground shader failed to compile")
 	var dir:=ProjectSettings.globalize_path("res://../../run/city-elevation/proposals/")
 	check_island()
+	check_foundation()
 	var total:=0
 	for file in DirAccess.get_files_at(dir):
 		if not file.ends_with(".route"):continue
@@ -163,14 +229,33 @@ func run() -> void:
 		var trip:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir+file))
 		var terrain:=Terrain.new()
 		root.add_child(terrain)
+		# Proposals omit the server's room anchor. Reconstruct it for the
+		# commissioned client so this exercises the complete door-to-road run.
+		for lot:Dictionary in project.ordinary:
+			var lateral:bool=lot.get("lateral",false)
+			var edge:float=lot.road-lot.facing*10.
+			var anchor:float=edge-lot.facing*lot.get("setback",7. if lot.model=="studio" else 11.)
+			lot.centerX=anchor if lateral else lot.x+lot.width*.5
+			lot.centerZ=lot.z+lot.depth*.5 if lateral else anchor
+			lot.address=lot.id
 		terrain.configure(project,trip,material)
 		check_surface(terrain)
+		for lot:Dictionary in project.ordinary:check_access(terrain.survey,lot)
 		for venue in project.venues:
 			var access:Dictionary=venue.access
 			var entrance:Array=access.path[-1]
 			var door:=Vector2(entrance[0],entrance[1])
 			var gate:=terrain.survey.sidewalk(door,8.25)
 			check(gate!=Vector2.INF and terrain.survey.inside_road(gate,8.3),"No public path at "+str(door))
+			var commercial:=false
+			for index:int in terrain.survey.aprons.get(terrain.survey.page(door),[]):
+				var strip:=terrain.survey.paving[index]
+				var info:=terrain.survey.paving[index+1]
+				var closest:=Geometry2D.get_closest_point_to_segment(door,Vector2(strip.x,strip.y),Vector2(strip.z,strip.w))
+				if closest.distance_squared_to(door)<.0001 and info.y==int(venue.venue.cell)+1 and info.x>0.:
+					commercial=true
+					break
+			check(commercial,"Unbound court path "+str(door))
 			var driveway:=Vector2(access.driveway[0],access.driveway[1])
 			check(terrain.survey.inside_road(driveway,.02),"Missing driveway at "+str(driveway))
 			venues+=1
@@ -237,5 +322,5 @@ func run() -> void:
 		await process_frame
 	check(total==13,"Generate all 13 route proposals first")
 	check(marked>0,"No marked crossings")
-	print("City terrain ",total," regions, ",deeds," full deeds, ",venues," venues, ",marked," sampled streets with crossings ",failures)
+	print("City terrain ",total," regions, ",deeds," full deeds, ",walks," walks (",side_homes," sideways), ",drives," drives, ",venues," venues, ",marked," sampled streets with crossings ",failures)
 	quit(int(not failures.is_empty()))

@@ -55,13 +55,14 @@ def clear(x, z, w, d):
 occupied = defaultdict(list)
 
 
-def reserve(x, z, w, d):
+def reserve(x, z, w, d, fixed=False):
     bins = [(i, j) for i in range(floor((x-1)/64), floor((x+w+1)/64)+1)
             for j in range(floor((z-1)/64), floor((z+d+1)/64)+1)]
-    for key in bins:
-        for a, b, c, e in occupied[key]:
-            if x < c+1 and a < x+w+1 and z < e+1 and b < z+d+1:
-                return False
+    if not fixed:
+        for key in bins:
+            for a, b, c, e in occupied[key]:
+                if x < c+1 and a < x+w+1 and z < e+1 and b < z+d+1:
+                    return False
     for key in bins:
         occupied[key].append((x, z, x+w, z+d))
     return True
@@ -138,8 +139,8 @@ def frontage(kind, step, width=None, depth=None, north=False):
             crosses = water.query(geo.linestrings(pairs), predicate="intersects")[0]
             ix = np.delete(ix, crosses)
         for i in ix:
-            options.append((float(x[i]), float(z[i]), float(width[i] if kind == "home" else width),
-                            float(depth[i] if kind == "home" else depth), side, float(cx[i]), float(street[i]),
+            options.append((float(x[i]), float(z[i]), float(width if kind == "shop" else width[i]),
+                            float(depth if kind == "shop" else depth[i]), side, float(cx[i]), float(street[i]),
                             int(k[i]), int(row[i])))
     rng.shuffle(options)
     return options
@@ -237,23 +238,164 @@ for p in frontage("shop", 18, 54, 36, north=True):
         pads.append(pad)
         facilities.append(dict(x=p[5], z=round(p[1]+7, 2), level=pad["padCm"]/100, entrance=pad["entrance"]))
 assert len(facilities) == sum(source["counts"]), (region, "service capacity")
+
+
+# First recover the original issued numbers, including unsold plots. Resize
+# only inside that deed, so the same address stays on its original street.
+commercial = {key: boxes.copy() for key, boxes in occupied.items()}
+variation = np.random.default_rng(712)
 for p in frontage("home", 10):
-    if not reserve(*p[:4]):
-        continue
     x, z, w, d, side, cx, street, k, row = p
     models = density[row]["models"]
     model = models[min(len(models)-1, int(cx % 160/160*len(models)))]
-    road = round((z if side < 0 else z+d)+side*10, 2)
-    ordinary.append(dict(**plot(p), id=f"{region}/home/{len(ordinary)}/{int(side>0)}",
-                         model=model, road=road))
+    if not reserve(*p[:4]):
+        continue
+    if w <= 20:
+        w, d = (12, 15) if w == 16 else (12.5, 16)
+    elif w == 35:
+        w, d = 22, 24
+    face = z if side < 0 else z+p[3]
+    x, z = round(cx-w/2, 2), round(face if side < 0 else face-d, 2)
+    lot = plot((x, z, w, d, side, cx, street, k, row))
+    if model == "studio":
+        if variation.random() < (.38 if w == 12 else .64):
+            model = "house"
+        else:
+            lot["stories"] = int(variation.choice([2, 3, 4], p=[.22, .46, .32]))
+    ordinary.append(dict(**lot, id=f"{region}/home/{len(ordinary)}/{int(side>0)}",
+                         model=model, road=round(face+side*10, 2)))
+
+# The original survey numbered rural parcels from the restaurant nearest
+# a residential address. Keep that reference independent of where the
+# player starts. Match attach's two-metre snap without adding a junction.
+def estate_anchor():
+    def separation(v):
+        return min(dist(p["entrance"], v["access"]["entrance"]) for p in ordinary)
+
+    origin = min(walks, key=separation)["access"]["driveway"]
+    segment = edges[int(roads.nearest(geo.Point(origin)))]
+    return next((nodes[i] for i in segment[:2] if dist(nodes[i], origin) < 2), origin)
+
+
+reference = estate_anchor()
+
+# Reserve established yards again at their final size. Protect the whole
+# approach between each front edge and the public way. A deed that fits in
+# the setback of a diagonal would otherwise cut off the next house's walk.
+occupied = defaultdict(list, commercial)
+for p in ordinary:
+    edge = p["road"]-p["facing"]*10
+    extent = abs(edge-p["entrance"][1])-5
+    x, z, w, d = p["x"], p["z"], p["width"], p["depth"]
+    reserve(x, z-(extent if p["facing"] < 0 else 0), w, d+extent, fixed=True)
+drives = geo.STRtree(geo.linestrings([[v["access"]["path"][0], v["access"]["driveway"]] for v in venues]))
+
+
+def infill():
+    # Parameterize both orientations along the street. The transverse axis
+    # (x on a north-south street) is the sign of the outward door normal.
+    e = np.array(edges)
+    a, b = np.array(nodes)[e[:, 0]], np.array(nodes)[e[:, 1]]
+    dx, dz = (b-a).T
+    length = np.maximum(abs(dx), abs(dz))
+    valid = (length > .01) & (e[:, 2] < 5) & (e[:, 3] == 0)
+    model_counts = np.array([len(r["models"]) for r in density])
+    scores = np.array([r["score"] for r in density])
+    # Include mixed-use rows with a large clearing at just one end.
+    built = np.array([[m != "plot" for m in r["models"]]+[False]*(10-len(r["models"])) for r in density])
+    options = []
+    for lateral in [False, True]:
+        ix = np.flatnonzero(valid & ((abs(dx) < abs(dz)) == lateral))
+        count = np.ceil(length[ix]/2.5).astype(int)
+        k = np.repeat(ix, count)
+        t = (np.arange(len(k))-np.repeat(np.cumsum(count)-count, count)+.5)/np.repeat(count, count)
+        ex, ez = (a[k]+(b[k]-a[k])*t[:, None]).T.round(2)
+        u, street = (ez, ex) if lateral else (ex, ez)
+        slope = abs((dx if lateral else dz)[k])/length[k]
+        near = np.zeros(len(k), dtype=bool)
+        for business in walks:
+            x0, z0 = business["access"]["entrance"]
+            near |= (ex-x0)**2+(ez-z0)**2 < 280**2
+        for side in (-1, 1):
+            v = street-side*(11*np.hypot(1, slope)+10)
+            cx, cz = (v, u) if lateral else (u, v)
+            sample = np.clip(cz//80, 0, 111)
+            row = (np.clip(cx//160, 0, 74)*2+(sample//2)*150+sample % 2).astype(int)
+            columns = model_counts[row]
+            column = (cx % 160/160*columns).astype(int)
+            active = built[row, column] & ((columns >= 4) | (near & (scores[row] > 15)))
+            # Repeat the same size along a block, without forcing every
+            # house on a single major road to have the same dimensions.
+            variant = (k+row+side) % 3
+            dense = (columns >= 7) | near
+            w = np.where(dense, 12.+.25*variant, 14.+2*variant)
+            d = np.where(dense, 14.+variant, 17.+2*variant)
+            left = (u-w/2).round(2)
+            front = (street-side*(10.65*np.hypot(1, slope)+slope*w*.5)).round(2)
+            base = front if side == -1 else (front-d).round(2)
+            x, z, width, depth = (base, left, d, w) if lateral else (left, base, w, d)
+            ix = np.flatnonzero(active)
+            ix = ix[clear(x[ix], z[ix], width[ix], depth[ix])]
+            rects = geo.box(x[ix], z[ix], x[ix]+width[ix], z[ix]+depth[ix])
+            ix = np.delete(ix, drives.query(rects, predicate="dwithin", distance=1.2)[0])
+            if len(polys) and len(ix):
+                gx, gz = (front, u) if lateral else (u, front)
+                gates = geo.linestrings(np.stack([np.column_stack([gx[ix], gz[ix]]),
+                                                  np.column_stack([ex[ix], ez[ix]])], axis=1))
+                ix = np.delete(ix, water.query(gates, predicate="intersects")[0])
+            for i in ix:
+                options.append((not bool(near[i]), int(k[i]), side, float(u[i]), lateral,
+                                float(x[i]), float(z[i]), float(width[i]), float(depth[i]),
+                                float(ex[i]), float(ez[i]), float(front[i]), bool(dense[i])))
+    # Cover commercial streets first, then sweep each remaining road in
+    # one direction. Random midpoint packing wastes the ends of rows.
+    # Randomize edge order so the regional ID ceiling never cuts off
+    # one side of the survey. Dense and commercial rows retain priority.
+    priorities = np.random.default_rng(467).permutation(len(edges))
+    options.sort(key=lambda p: (p[0], not p[-1], priorities[p[1]], p[2], p[3]))
+    for _, k, side, u, lateral, x, z, w, d, ex, ez, front, dense in options:
+        if len(ordinary) >= 84999:
+            break
+        extent = abs(front-(ex if lateral else ez))-5
+        extra_x, extra_z = (extent, 0) if lateral else (0, extent)
+        if not reserve(x-(extra_x if side < 0 else 0), z-(extra_z if side < 0 else 0), w+extra_x, d+extra_z):
+            continue
+        level = height(front-side*6, u) if lateral else height(u, front-side*6)
+        lot = dict(x=x, z=z, width=w, depth=d, padCm=level, entrance=[ex, ez],
+                   facing=side, streetName=edges[k][4], id=f"{region}/home/{len(ordinary)}/{int(side>0)}",
+                   model="house", road=round(front+side*10, 2))
+        if lateral:
+            lot["lateral"] = True
+        elif dense and variation.random() < .32:
+            lot["model"] = "studio"
+            lot["stories"] = int(variation.choice([2, 3, 4], p=[.3, .45, .25]))
+        ordinary.append(lot)
+
+
+infill()
 assert 50 < len(ordinary) < 85000, (region, len(ordinary))
-# Pick a starter apartment near an operating restaurant, on the same side
-# of its street when possible. Use an actual street vertex for the drive.
-starter, arrival = min(((min((dist(p["entrance"], v["access"]["entrance"]), i)
-                             for i, p in enumerate(ordinary) if p["width"] >= 16), v)
-                        for v in walks), key=lambda pair: pair[0])
-unit = ordinary[starter[1]]
-unit["model"] = "studio"
+# Start on an inhabited street near an operating restaurant. Count nearby
+# homes, not the number of units in a single block of apartments.
+homes = np.array([p["entrance"] for p in ordinary if p["model"] != "plot"])
+starters = []
+for v in walks:
+    gate = v["access"]["entrance"]
+    for i, p in enumerate(ordinary):
+        if p["model"] != "studio" or dist(gate, p["entrance"]) > 180:
+            continue
+        local = ((homes-p["entrance"])**2).sum(axis=1)
+        score = 3*np.sum(local < 100**2)+np.sum(local < 250**2)-.15*dist(gate, p["entrance"])
+        starters.append((score, i, v))
+_, first, arrival = max(starters, key=lambda item: item[0])
+unit = ordinary[first]
+unit["stories"] = 4
+for lot in ordinary:
+    if lot["model"] == "house":
+        lot["hasGarage"] = not lot.get("lateral") and lot["width"] >= 21.1
+        lot["homePlan"] = "terrace" if variation.random() < .36 else "cottage"
+        lot["stories"] = 2 if lot["homePlan"] == "terrace" else 1
+    lot["setback"] = (4.5 if lot["model"] == "studio" else 11 if lot["width"] == 70 else
+                      5 if lot.get("hasGarage") else 2 if min(lot["width"], lot["depth"]) < 14 else 3.5)
 start = attach(arrival["access"]["driveway"])
 arrival["access"]["driveway"] = nodes[start]
 
@@ -326,13 +468,13 @@ for side, length, limit in [("north", W, 0), ("south", W, H), ("west", H, 0), ("
 # through a neighbourhood to make one fit. Use fringe sites for the rest.
 available = [t for t in tracts if t[1] in ("north", "south")]
 assert len(available) >= 6, (region, len(available))
-available.sort(key=lambda t: dist(nodes[start], nodes[t[2]]))
+available.sort(key=lambda t: dist(reference, nodes[t[2]]))
 chosen = []
 while len(chosen)+len(estates) < 6:
     chosen.append(max(available, key=lambda t: min(dist(nodes[t[2]], nodes[u[2]]) for u in chosen))
                   if chosen else available[0])
 sites = estates + [(t[0], t[2]) for t in chosen]
-sites.sort(key=lambda pair: dist(nodes[start], nodes[pair[1]]))
+sites.sort(key=lambda pair: dist(reference, nodes[pair[1]]))
 estate_node = sites[0][1]
 pier = min((t for t in tracts if t not in chosen), key=lambda t: dist(nodes[estate_node], nodes[t[2]]))
 estates = [dict(site, id=f"{region}/estate/{i}", variant=i%3, use="manor" if i < 3 else "vacant")

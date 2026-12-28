@@ -6,7 +6,7 @@ import {bayOptions,bounds,groundItem,lotProps,objectLimit,outdoorLimit,parking} 
 import {buildRate,property} from "./plots.js";
 import {ApiError,type Database} from "./types.js";
 import {STOREY,elevationAt} from "./commercial-walk.js";
-import {floorAccess} from "./floor-visits.js";
+import {floorAccess,serviceEdges} from "./floor-visits.js";
 
 export {commercialSite} from "./commercial-site-record.js";
 
@@ -14,7 +14,7 @@ type Input=Record<string,unknown>;
 type Point={x:number;y:number};
 type Ground=Pick<CommercialFloor,"cells"|"walls">;
 type Footprint={x:number;z:number;w:number;d:number};
-type Fixture=Point & {width:number;height:number;rotation:number};
+type Fixture=Point & {id:string;definitionId:string;level?:number;width:number;height:number;rotation:number};
 type Piece=ReturnType<typeof lotProps>[number];
 const FACES=["north","east","south","west"];
 const OPEN=new Set(["door","service-door","arch"]);
@@ -61,13 +61,11 @@ function normalizeFloors(input:unknown,reg:ContentRegistry,width:number,height:n
   let cost=0;
   const floors:CommercialFloor[]=[];
   let below=new Set<number>();
-  const seen=new Set<string>();
   for(const raw of rows(input,4,"floors")){
     const level=floors.length;
     const original=saved[level];
     const oldCells=new Map(original?.cells.map(c=>[index(c,width),c]));
     const oldWalls=new Map(original?.walls.map(w=>[edgeKey(w,width,height),w]));
-    const oldObjects=new Map((original as CommercialFloor|undefined)?.objects?.map(o=>[o.id,o]));
     const floor:CommercialFloor={cells:[],walls:[],objects:[]};
     const occupied=new Set<number>();
     const point=(r:Input)=>({x:integer(r.x,width,"column"),y:integer(r.y,height,"row")});
@@ -106,18 +104,10 @@ function normalizeFloors(input:unknown,reg:ContentRegistry,width:number,height:n
       if(!wall||wall.wallStyleId!==style.id||wall.openingType!==openingType)cost+=style.costCents;
       floor.walls.push({...p,id:wall?.id??newId("wall"),edge,wallStyleId:style.id,openingType,rotation:FACES.indexOf(edge)*90});
     }
-    if(level)for(const piece of rows(raw.objects??[],objectLimit(width,height),"decorations")){
-      const def=reg.furnitureById.get(String(piece.definitionId));
-      if(def?.category!=="Decor")throw new ApiError(409,"Choose a decorative piece for this floor.");
-      const old=oldObjects.get(String(piece.id));
-      if(old&&old.definitionId!==def.id)throw new ApiError(409,"Remove the previous decoration before replacing it.");
-      const id=old?.id??newId("decor");
-      if(seen.has(id))throw new ApiError(400,"Send each decoration once.");
-      seen.add(id);
-      if(!old)cost+=def.costCents;
-      floor.objects.push({...point(piece),id,definitionId:def.id,rotation:turn(piece.rotation),width:def.width,height:def.height,
-        rank:1,state:"operational",wear:0,costCents:def.costCents});
-    }
+    // Furniture on all levels is purchased and moved in the same draft.
+    // Don't silently discard a decoration from a previous studio version.
+    if(level&&raw.objects!==undefined&&(!Array.isArray(raw.objects)||raw.objects.length))
+      throw new ApiError(400,"Send furniture changes with the complete plan. Reopen the studio.");
     below=occupied;
     floors.push(floor);
   }
@@ -219,6 +209,7 @@ function floorGraph(floor:Ground,width:number,height:number,level:number,stairs:
       if(dy>0&&dy<7)occupied.add(n);
     }
   }
+  const owners=new Map<number,string>();
   function furniture(obj:Fixture){
     const span=dimensions(obj,obj.rotation);
     const {x,y}=obj;
@@ -228,8 +219,9 @@ function floorGraph(floor:Ground,width:number,height:number,level:number,stairs:
       if(!cells.get(n)?.walkable)throw new ApiError(409,"Lay a floor under each piece of furniture first.");
       if(doors.has(n)||crossesWall(cuts,width,n,dx>0,dy>0)||reserved.has(n))
         throw new ApiError(409,"Keep furnishings clear of walls, doors and stairs.");
-      if(occupied.has(n))throw new ApiError(409,"Furniture footprints overlap.");
+      if(occupied.has(n)&&owners.get(n)!==obj.id)throw new ApiError(409,"Furniture footprints overlap.");
       occupied.add(n);
+      owners.set(n,obj.id);
     }
   }
   function outdoor(box:Footprint){
@@ -354,14 +346,6 @@ export function writeCommercialPlan(db:Database,reg:ContentRegistry,id:string,ba
   for(const box of ext.boxes)graph.blockOutdoor(box);
   const entrance=mainDoor(ground,graph,width,height);
   const site:CommercialSite={entrance,upper:floors.slice(1),stairs,bays:ext.bays};
-  // Decorations have normal ownership and upkeep, without joining the
-  // ground-floor station inventory or granting any equipment capacity.
-  const retained=new Set(site.upper.flatMap(f=>f.objects.map(o=>o.id)));
-  const old=new Set(saved?.upper.flatMap(f=>f.objects.map(o=>o.id)));
-  for(const key of old)if(!retained.has(key))
-    db.prepare("UPDATE house_assets SET released_at=? WHERE source='object_instances' AND unit=? AND released_at IS NULL").run(now,key);
-  for(const f of site.upper)for(const obj of f.objects)if(!old.has(obj.id))
-    db.prepare("INSERT INTO house_assets VALUES(?,'object_instances',?,?,?,NULL)").run(id,obj.id,obj.definitionId,now);
   persistGround(db,id,ground,now);
   persistExterior(db,id,ext);
   db.prepare("UPDATE restaurants SET build_width=?,build_height=? WHERE id=?").run(width,height,id);
@@ -377,6 +361,12 @@ export function checkCommercialPlan(db:Database,id:string,layout:Input,reg:Conte
   const site=layout.site as CommercialSite;
   const width=Number(layout.width),height=Number(layout.height);
   const levels=[layout as Ground,...site.upper];
+  const fixtures=layout.objects as Fixture[];
+  const slides=new Map((layout.tableSlides as (Point&{id:string})[]??[]).map(p=>[p.id,p]));
+  for(const piece of fixtures){
+    if(!Number.isInteger(piece.level??0)||!levels[piece.level??0])
+      throw new ApiError(409,"Move or sell the furniture before removing its floor.");
+  }
   const people=db.prepare(`SELECT p.position_x x,p.position_y y,p.elevation h FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE s.restaurant_id=? AND p.left_at IS NULL
     AND s.state IN ('crew-call','open','closing')`).all(id) as (Point&{h:number})[];
@@ -388,8 +378,13 @@ export function checkCommercialPlan(db:Database,id:string,layout:Input,reg:Conte
   for(let level=0;level<levels.length;level++){
     const floor=levels[level]!;
     const graph=floorGraph(floor,width,height,level,site.stairs);
-    const objects=level?site.upper[level-1]!.objects:layout.objects as Fixture[];
-    for(const piece of objects)graph.furniture(piece);
+    const objects=fixtures.filter(o=>(o.level??0)===level);
+    if(objects.length>objectLimit(width,height))throw new ApiError(409,"Too many furnishings on this floor.");
+    for(const piece of objects){
+      graph.furniture(piece);
+      const slide=slides.get(piece.id);
+      if(slide)graph.furniture({...piece,x:slide.x,y:slide.y});
+    }
     if(!level){
       for(const b of site.bays)graph.outdoor(bayBox(b));
       for(const p of layout.outside as Piece[])graph.outdoor(bounds(reg,p));
@@ -428,9 +423,17 @@ export function checkCommercialPlan(db:Database,id:string,layout:Input,reg:Conte
     SELECT party_id,object_id FROM party_group_tables WHERE ordinal>0) t JOIN parties p ON p.id=t.party_id
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE s.restaurant_id=? AND s.state IN ('open','closing')
     AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(id);
-  if(occupied.length){
+  if(occupied.length||site.upper.length){
     const access=floorAccess({...layout,walkToWork:true},reg.furnitureById);
     if(occupied.some(row=>!access?.interactionPoints[String(row.object_id)]?.length))
       throw new ApiError(409,"Leave a service route to every occupied table.");
+    for(const piece of fixtures){
+      if(!piece.level)continue;
+      const def=reg.furnitureById.get(piece.definitionId);
+      if(!def||!serviceEdges(def))continue;
+      if(!access?.interactionPoints[piece.id]?.length ||
+         (def.id==="bar-well"&&!access.interactionPoints[piece.id+":pickup"]?.length))
+        throw new ApiError(409,"Leave a clear service route from the stairs to "+def.name+" on floor "+(piece.level+1)+".");
+    }
   }
 }

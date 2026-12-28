@@ -155,6 +155,33 @@ test("a single regional market prices nearby housing density and accepts family 
   assert.equal(housing(db,buyer.id).home.parcel.id,wide.id);
 });
 
+test("a lease on an older four-storey walk-up keeps its landing, address and sale terms after the survey refresh",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-walkup-")),file=join(dir,"world.sqlite");
+  let restored;
+  t.after(()=>{if(restored?.isOpen)restored.close();rmSync(dir,{recursive:true,force:true});});
+  const {db,player}=fixture(t,file),tenant=player("Ash"),now=Date.now();
+  const old=getCity(region).trip.unit;
+  const lease=quote(db,tenant,old,3,"rent");
+  walk(db,tenant,old,now);
+  const start=act(db,tenant,lease,now);
+  // The original survey only put walk-ups on a 16 m urban frontage.
+  const site=getCity(region).ordinary.find(o=>o.width===16&&o.model==="house");
+  db.prepare("UPDATE residential_sites SET lot=?,address=? WHERE character_id=?").run(site.lot,site.address,tenant.id);
+  db.prepare("DELETE FROM application_meta WHERE key='surveyed_walkups_v1'").run();
+  db.close();
+  restored=createDatabase(file,reg);
+  const after=getCity(region).ordinary.find(o=>o.id===site.id);
+  assert.deepEqual([after.model,after.stories,after.lot,after.address],["studio",4,site.lot,site.address]);
+  assert.deepEqual(cityHome(after).snapshot,cityHome(old).snapshot);
+  const homes=cityResidences(restored,region,tenant.id);
+  assert.equal(homes[0].apartmentFloor,3);
+  assert.equal(homes[0].apartmentStories,4);
+  assert.deepEqual(homes[0].layout,start.home.layout);
+  const market=housing(restored,tenant.id,region,undefined,undefined,"single",site.lot);
+  assert.equal(market.home.rentCents,start.home.rentCents);
+  assert.deepEqual(market.streetParcel.availableUnits,[1,2]);
+});
+
 test("one landing per household, private furnishings, visit keys, conversion and release",t=>{
   const {db,player}=fixture(t);
   const owner=player("Sienna"),other=player("Rowan"),site=getCity(region).trip.unit,now=Date.now();
@@ -464,7 +491,7 @@ test("a full city apartment leaves a waiting guest's one-time invitation intact"
   assert.equal(visitDirectory(db,waiting.id,now+6000).homes.length,0);
 });
 
-test("a detached house, all three manor plans and a custom garage use the real survey across restart",t=>{
+test("cottages and terraces, all three manor plans and a custom garage use the real survey across restart",t=>{
   const folder=mkdtempSync(join(tmpdir(),"rro-deeds-")),file=join(folder,"city.sqlite");
   const {db,player}=fixture(t,file);
   let resumed;
@@ -472,7 +499,9 @@ test("a detached house, all three manor plans and a custom garage use the real s
   const buyer=player("Meadow"),city=getCity(region),now=Date.now();
   const manors=city.lots.filter(s=>s.model==="manor");
   assert.equal(manors.length,3);
-  for(const site of [city.ordinary.find(s=>s.model==="house"),...manors]){
+  const narrow=city.ordinary.find(s=>s.homePlan==="cottage"&&s.width===16);
+  const wide=city.ordinary.find(s=>s.homePlan==="terrace"&&s.width>=24);
+  for(const site of [narrow,wide,...manors]){
     const order=quote(db,buyer,site);
     const tour=housing(db,buyer.id,region,site.model,site.area,site.shape,site.lot);
     assert.deepEqual(tour.tourSite.snapshot,{...cityHome(site).snapshot,cityLot:true});
@@ -484,14 +513,14 @@ test("a detached house, all three manor plans and a custom garage use the real s
     assert.equal(bought.outside.x,site.centerX);
     assert.equal(bought.outside.z,site.centerZ);
     assert.equal(bought.outside.yard.parcel.widthM,site.width);
-    assert.equal(bought.outside.hasGarage,true);
+    assert.equal(bought.outside.hasGarage,site!==narrow);
     assert.throws(()=>quote(db,buyer,site),{status:409});
     if(site.model==="house"){
       const opened=act(db,buyer,{action:"save",expandLot:true,regionId:region,version:bought.version},now);
       const {layout}=opened.home;
       assert.ok(layout.buildSite);
-      assert.equal(layout.width*.5,site.width);
-      assert.equal(layout.height*.5,site.depth);
+      assert.equal(layout.width,Math.floor(2*(site.lateral?site.depth:site.width)));
+      assert.equal(layout.height,Math.floor(2*(site.lateral?site.width:site.depth)));
       assert.deepEqual(layout.objects.map(o=>o.id),bought.home.layout.objects.map(o=>o.id));
     }
   }

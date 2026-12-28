@@ -13,7 +13,7 @@ type Reading = NonNullable<Snapshot["checkResult"]>;
 type Traverse = (house:string,ax:number,ay:number,bx:number,by:number)=>boolean;
 
 export class FloorRounds {
-  private readonly spots = new Map<string,{list:CheckSpot[], signature:string}>();
+  private readonly spots = new Map<string,{list:CheckSpot[], signature:string, site:unknown}>();
   private readonly walks = new Map<string,Route>();
   private readonly results = new Map<string,Reading>();
   private readonly losses = new Map<string,PanNotice[]>();
@@ -27,9 +27,10 @@ export class FloorRounds {
     const signature = JSON.stringify([state.parties.map(p=>[p.id,p.tableLabel,p.tableObjectId,p.size]),state.layout.width,
       state.layout.height,state.layout.objects,state.layout.tableSlides,state.layout.walls,
       (state.layout.cells as any[]).filter(cell=>!cell.walkable).map(cell=>[cell.x,cell.y])]);
-    if (prior?.signature===signature) return prior.list;
+    // Live upper floors share the immutable commercial site for one saved revision.
+    if (prior?.signature===signature && prior.site===state.layout.site) return prior.list;
     const list = checkSpots(state,this.registry.furnitureById,prior?.list);
-    this.spots.set(id,{list,signature});
+    this.spots.set(id,{list,signature,site:state.layout.site});
     return list;
   }
 
@@ -90,7 +91,7 @@ export class FloorRounds {
   atStove(state:Snapshot,p:any,continuing=false) {
     // The command already checked reach against the pan's actual range.
     // A free cook may resume it directly, without first checking the rail.
-    if(state.layout.walkToWork)return burnersInReach(this.registry,p,state.layout).size>0;
+    if(state.layout.walkToWork || state.layout.site)return burnersInReach(this.registry,p,state.layout).size>0;
     const kitchen=this.locations(state).find(s=>s.kind==="kitchen");
     return kitchen && (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
   }
@@ -104,14 +105,14 @@ export class FloorRounds {
         return stop && near(p,stop,state.layout);
       });
     }
-    return near(p,{x:spot.markerX,y:spot.markerY,label:spot.label,reach:spot.reach??1.25},state.layout);
+    return near(p,{x:spot.markerX,y:spot.markerY,elevation:spot.elevation??0,label:spot.label,reach:spot.reach??1.25},state.layout);
   }
 
   go(state:Snapshot,p:any,spotId:string,applianceId?:unknown) {
     const shift=String(state.shift.id), worker=String(p.character_id), house=String(state.shift.restaurantId);
     const spot=this.locations(state).find(s=>s.id===spotId);
     if (!spot) throw new ApiError(409,"This location is no longer available.");
-    if(state.layout.walkToWork){
+    if(state.layout.walkToWork || state.layout.site){
       let ranges:Set<string>|undefined;
       if(spot.kind==="kitchen" && (state.kitchen.capacity || applianceId!==undefined)){
         ranges=burnersInReach(this.registry,p,state.layout);

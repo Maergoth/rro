@@ -25,10 +25,14 @@ const VISITORS:={
 const FaceHint=preload("res://scripts/face_hint.gd")
 var star_mesh:ImmediateMesh
 var sight_walls:Array=[]
+var sight_floors:Array=[]
 var tables:={}
 var positions_key:=-1
+var stair_key:=-1
 var previous:={}
-var aisles:=AStar2D.new()
+var aisles:=AStar3D.new()
+var grid_height:=0
+var ramp_points:={}
 var grid_width:=0
 var crumbs:MultiMesh
 var door:=Vector2i.ZERO
@@ -43,7 +47,9 @@ var signature:=-1
 var social_clock:=0.
 
 func _center(cell: Vector2i) -> Vector3:
-	return Vector3(cell.x+.5,0,cell.y+.5)*.5
+	if ramp_points.has(cell):return ramp_points[cell]
+	var level:=floori(float(cell.y)/grid_height) if grid_height else 0
+	return Vector3(cell.x+.5,level*6,cell.y-level*grid_height+.5)*.5
 
 # One flood from the entrance per layout. Use the same furniture exclusion
 # rectangles, cell walkability and wall openings as local staff movement.
@@ -51,6 +57,8 @@ func _routes(view,layout: Dictionary) -> void:
 	if is_instance_valid(mat):mat.queue_free()
 	mat=null
 	previous.clear()
+	grid_height=int(layout.get("height",0))
+	ramp_points.clear()
 	tables.clear()
 	positions_key=-1
 	for obj in layout.objects:
@@ -88,34 +96,85 @@ func _routes(view,layout: Dictionary) -> void:
 const STEPS:=[Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP]
 const OUTWARD:=[4,8,2,1]
 const INWARD:=[1,2,8,4]
+# Store floor cells in stacked rows, then give each ramp its own sequence
+# of IDs. Only the landings connect it to the rest of the graph.
+func _id(tile:Vector2i) -> int:
+	return tile.y*grid_width+tile.x
+
+func _tile(id:int) -> Vector2i:
+	return Vector2i(id%grid_width,floori(float(id)/grid_width))
+
+func _add_flights(cells:PackedByteArray,flights:Array,levels:int) -> Dictionary:
+	var links:={}
+	for flight in flights:
+		var bottom:=int(flight.level)
+		if bottom+1>=levels:continue
+		var base:=Vector2i(flight.x,int(flight.y)+bottom*grid_height)
+		var top:=base+Vector2i.DOWN*grid_height
+		for origin:Vector2i in [base,top]:
+			for row in range(1,7):
+				var start:=_id(origin+Vector2i.DOWN*row)
+				for x in 3:cells[start+x]|=16
+		for lane in 3:
+			var low:=base+Vector2i(lane,7)
+			var high:=top+Vector2i(lane,0)
+			if cells[_id(low)]&(16|1) or cells[_id(high)]&(16|4):continue
+			var at:=low
+			for step in 8:
+				var next:=high
+				if step<7:
+					# Include both exact edges so an actor never cuts a landing.
+					next=_tile(cells.size()+ramp_points.size())
+					ramp_points[next]=Vector3(low.x+.5,bottom*6+step,int(flight.y)+7-step)*.5
+				if not links.has(at):links[at]=[]
+				if not links.has(next):links[next]=[]
+				links[at].append(next)
+				links[next].append(at)
+				at=next
+	return links
+
 func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	aisles.clear()
+	ramp_points.clear()
 	var collision:Dictionary=layout.get("collision",{})
 	if collision.is_empty():return {}
 	grid_width=int(collision.width)
-	var height:=int(collision.height)
-	var bounds:=Rect2i(0,0,grid_width,height)
-	if not bounds.has_point(origin):return {}
+	grid_height=int(collision.height)
+	if not Rect2i(0,0,grid_width,grid_height).has_point(origin):return {}
 	var cells:=LotPaths.ground(layout)
+	var upper:Array=collision.get("upper",[])
+	for floor_map:Dictionary in upper:
+		cells.append_array(LotPaths.ground({"collision":floor_map.merged({"width":grid_width,"height":grid_height})}))
+	var flights:Array=collision.get("stairs",layout.get("site",{}).get("stairs",[]))
+	var links:=_add_flights(cells,flights,upper.size()+1)
 	var queue:Array[Vector2i]=[origin]
-	var back:={}
-	back[origin]=origin
-	aisles.add_point(origin.y*grid_width+origin.x,Vector2(origin))
+	var back:={origin:origin}
+	aisles.add_point(_id(origin),_center(origin))
 	var cursor:=0
 	while cursor<queue.size():
 		var cell:=queue[cursor]
 		cursor+=1
-		var here:=cell.y*grid_width+cell.x
+		var here:=_id(cell)
+		if links.has(cell):
+			for adjacent:Vector2i in links[cell]:
+				var next:=_id(adjacent)
+				if not back.has(adjacent):
+					back[adjacent]=cell
+					queue.append(adjacent)
+					aisles.add_point(next,_center(adjacent))
+				if next>here:aisles.connect_points(here,next)
+		if here>=cells.size():continue
 		for side in 4:
 			if cells[here]&OUTWARD[side]:continue
 			var adjacent:Vector2i=cell+STEPS[side]
-			if not bounds.has_point(adjacent):continue
-			var next:=adjacent.y*grid_width+adjacent.x
+			var local_y:int=cell.y%grid_height+STEPS[side].y
+			if adjacent.x<0 or adjacent.x>=grid_width or local_y<0 or local_y>=grid_height:continue
+			var next:=_id(adjacent)
 			if cells[next]&(16|INWARD[side]):continue
 			if not back.has(adjacent):
 				back[adjacent]=cell
 				queue.append(adjacent)
-				aisles.add_point(next,Vector2(adjacent))
+				aisles.add_point(next,_center(adjacent))
 			# Only connect each undirected edge once, including shortcuts
 			# between aisles reached via different branches of the flood.
 			if next>here:aisles.connect_points(here,next)
@@ -126,10 +185,10 @@ func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictio
 	var back:={}
 	if goal==Vector2i(-1,-1):
 		back=_build_aisles(layout,origin)
-	elif previous.has(origin) and previous.has(goal):
+	elif aisles.has_point(_id(origin)) and aisles.has_point(_id(goal)):
 		var last:=origin
-		for p in aisles.get_point_path(origin.y*grid_width+origin.x,goal.y*grid_width+goal.x):
-			var cell:=Vector2i(p)
+		for id in aisles.get_id_path(_id(origin),_id(goal)):
+			var cell:=_tile(id)
 			back[cell]=last
 			last=cell
 	Hitches.record(&"guest_routes",started)
@@ -137,12 +196,34 @@ func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictio
 
 func _nearest(endpoint: Vector3) -> Vector2i:
 	var started:=Time.get_ticks_usec()
-	var target:=Vector2(endpoint.x,endpoint.z)*2.
-	var point:=Vector2i(target.floor())
-	if not previous.has(point):
-		point=door if previous.is_empty() else Vector2i(aisles.get_point_position(aisles.get_closest_point(target-Vector2(.5,.5))))
+	var level:=maxi(0,roundi(endpoint.y/3.))
+	var point:=Vector2i(floori(endpoint.x*2.),floori(endpoint.z*2.))
+	var inside_floor:=point.x>=0 and point.x<grid_width and point.y>=0 and point.y<grid_height
+	point.y+=level*grid_height
+	if not inside_floor or not aisles.has_point(_id(point)):
+		var closest:=aisles.get_closest_point(endpoint)
+		point=door if closest<0 else _tile(closest)
+		# A seat above a clear aisle must never pull a guest through the
+		# slab. Prefer a reachable tile on the seat's own floor.
+		if absf(endpoint.y-level*3.)<.18 and absf(_center(point).y-level*3.)>.18:
+			var best:=INF
+			for id in aisles.get_point_ids():
+				var pos:=aisles.get_point_position(id)
+				if absf(pos.y-level*3.)>.18:continue
+				var gap:=pos.distance_squared_to(endpoint)
+				if gap<best:
+					best=gap
+					point=_tile(id)
 	Hitches.record(&"nearest_aisle",started)
 	return point
+
+func aisle_path(start:Vector3,end:Vector3) -> Array[Vector3]:
+	var path:Array[Vector3]=[]
+	if not aisles.get_point_count():return path
+	var from:=_id(_nearest(start))
+	var to:=_id(_nearest(end))
+	for pos in aisles.get_point_path(from,to):path.append(pos)
+	return path
 
 func _path(endpoint: Vector3) -> Array[Vector3]:
 	var point:=_nearest(endpoint)
@@ -224,6 +305,7 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 	var origin:=_nearest(g.actor.position)
 	var outside:bool=g.actor.position.distance_squared_to(_center(origin))>1.
 	if approach and g.actor.position.z>=street.z-.9:outside=true
+	if g.actor.position.y>.05:outside=false
 	if outside:origin=door
 	var path:Array[Vector3]=[]
 	if behind>=0:
@@ -346,10 +428,12 @@ func _place_star(view,g:Dictionary) -> void:
 	star.global_position=_head(g)+Vector3.UP*.24
 	# Depth handles objects and closed doors. Check the wall spans as well
 	# so transparent windows and cutaway walls cannot reveal the guest.
-	var eye:Vector3=view.lens.global_position
-	var point:=star.global_position
-	star.visible=g.actor.visible and (not view.eye_view or FaceHint.clear_line(
-		Vector2(eye.x,eye.z)*2.,Vector2(point.x,point.z)*2.,sight_walls))
+	var eye:Vector3=view.room.to_local(view.lens.global_position)
+	var point:Vector3=view.room.to_local(star.global_position)
+	var level:=roundi(g.actor.position.y/3.)
+	var walls:Array=sight_floors[level-1].walls if level>0 and level<=sight_floors.size() else sight_walls
+	star.visible=g.actor.visible and (not view.eye_view or (floori(eye.y/3.)==level and FaceHint.clear_line(
+		Vector2(eye.x,eye.z)*2.,Vector2(point.x,point.z)*2.,walls)))
 
 func _visitor_tag(view,g: Dictionary) -> void:
 	if g.special=="friend":
@@ -516,7 +600,7 @@ func _inspection_sites(view,data: Dictionary,visit: Dictionary) -> Array:
 	sites["Dining floor"]=host+Vector3(0,0,1.3)
 	var spill: Vector3=sites.get("Kitchen pass",sites["Dining floor"])
 	for incident in data.get("incidents",[]):
-		if "spill" in str(incident.type):spill=Vector3(incident.x,0,incident.y)*.5
+		if "spill" in str(incident.type):spill=Vector3(incident.x*.5,incident.get("elevation",0.),incident.y*.5)
 	var extra:={"Unresolved spill":spill,"Unresolved repair":sites.get("Dish station",host),"Overflowing waste":sites.get("Dish station",host)}
 	var results: Array=[]
 	for finding in findings:
@@ -534,6 +618,7 @@ func _tour(view,data: Dictionary,visit: Dictionary) -> void:
 	var route:=Curve3D.new()
 	route.add_point(inspector.actor.position)
 	route.add_point(street)
+	for point in approach:route.add_point(point)
 	route.add_point(_center(door))
 	var last:=door
 	var stops: Array[Dictionary]=[]
@@ -556,6 +641,7 @@ func _tour(view,data: Dictionary,visit: Dictionary) -> void:
 	while last!=door:
 		last=previous[last]
 		route.add_point(_center(last))
+	for i in range(approach.size()-1,-1,-1):route.add_point(approach[i])
 	route.add_point(street)
 	route.add_point(inspector.actor.position)
 	var distance:=route.get_baked_length()
@@ -680,7 +766,7 @@ func _arrange(layout:Dictionary) -> void:
 
 # Rigs and place settings belong to the room, not the furniture subtree.
 # Rebind chairs after a rebuild. Only a changed seat needs a new booking.
-func _refresh_bookings(view) -> void:
+func _refresh_bookings(view,changed_stairs:=false) -> void:
 	for id in guests.keys():
 		var g:Dictionary=guests[id]
 		g.erase("follow_goal")
@@ -690,6 +776,11 @@ func _refresh_bookings(view) -> void:
 			var seat:Dictionary=booking.entry.seats[g.seat]
 			var target:Transform3D=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 			if target.is_equal_approx(g.aim):
+				# Rebuild the departure route if a new plan moved a flight
+				# while this booking stayed at the very same table.
+				if changed_stairs and g.sit==1. and not g.leaving and not g.has("trip"):
+					g.history=[g.history[0],street]
+					g.history.append_array(_path(g.aim.origin+g.pull))
 				g.erase("chair")
 				g.parked=false
 				continue
@@ -698,6 +789,7 @@ func _refresh_bookings(view) -> void:
 
 func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 	sight_walls=data.layout.get("walls",[])
+	sight_floors=data.layout.get("site",{}).get("upper",[])
 	var drills: Array=data.get("trainingTables",[])
 	var shift: Dictionary=data.get("shift",{})
 	var line: Array=[] if shift.get("closedTraining") else shift.get("openingQueue",[])
@@ -720,7 +812,10 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 			inspector={}
 		_routes(view,data.layout)
 	_arrange(data.layout)
-	if rebuilt:_refresh_bookings(view)
+	if rebuilt:
+		var new_stairs:=hash(data.layout.get("site",{}).get("stairs",[]))
+		_refresh_bookings(view,stair_key!=new_stairs)
+		stair_key=new_stairs
 	if visiting and not only:_visit(view,data,visit,elapsed)
 	# A present employee sits in their own rig. Never put a training extra on their lap.
 	if not only:_sync_training(view,drills.filter(func(row):return not view.actors.has(row.get("characterId",""))))
@@ -822,7 +917,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 					_visitor_tag(view,g)
 			if g.table.is_empty():
 				if trip_data and host and not trip_data.has("sittingAt"):
-					_walk_to(g,data.layout,Vector3(host.x,0,host.y)*.5,i,party.id)
+					_walk_to(g,data.layout,Vector3(host.x*.5,host.get("elevation",0.),host.y*.5),i,party.id)
 				elif party.get("state")=="waiting" and not trip_data.has("sittingAt"):
 					# The host may choose a different table. Wait at the
 					# entrance until the seat assignment is final.
@@ -916,7 +1011,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 		var point:Vector3=guest.actor.position
 		var closest:=INF
 		for employee in data.get("presences",[]):
-			if employee.get("roleId")!="host-busser":continue
+			if employee.get("roleId")!="host-busser" or absf(employee.get("elevation",0.)-point.y)>.8:continue
 			var gap:=Vector2(employee.x,employee.y)*.5-Vector2(point.x,point.z)
 			if gap.length_squared()>=closest:continue
 			closest=gap.length_squared()

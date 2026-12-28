@@ -37,9 +37,9 @@ export function servicePositions<T extends {id?:string,x:number,y:number}>(objec
   return objects.map(o=>at.has(o.id)?{...o,...at.get(o.id)}:o);
 }
 
-// A table slide changes only the ground floor. Reuse immutable lofts
-// across street, shift and admission views until the plan is replaced.
-const upperMaps=new WeakMap<CommercialSite,{content:ContentRegistry;levels:Collision[]}>();
+// The shell is immutable, but a table can slide or a station can change rank
+// on any floor without altering a single tile.
+const upperMaps=new WeakMap<CommercialSite,{content:ContentRegistry;key:string;levels:Collision[]}>();
 
 // The service shell freezes tiles and walls for one saved revision. Share
 // only that mask. Chairs, slides and bins still have per-snapshot collision.
@@ -62,14 +62,16 @@ function floorMask(layout:Record<string,unknown>,width:number,height:number,open
   return cells;
 }
 
-export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry,bins:readonly {x:number,y:number}[]=[]):Collision {
+export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry,bins:readonly {x:number,y:number,elevation?:number}[]=[],level=0):Collision {
   const width=Number(layout.width), height=Number(layout.height);
   const site=layout.site as CommercialSite|undefined;
   const cells=floorMask(layout,width,height,!!site);
   const boxes:number[][]=[];
   const ice=layout.iceMachine as {x:number;y:number;width:number;height:number}|null;
   if(ice)boxes.push([ice.x-.2,ice.y-.2,ice.x+ice.width+.2,ice.y+ice.height+.2]);
-  for (const o of servicePositions(layout.objects as any[],layout.tableSlides)) {
+  const objects=servicePositions(layout.objects as any[],layout.tableSlides);
+  for (const o of objects) {
+    if((o.level??0)!==level)continue;
     const item=ranked(content.furnitureById.get(o.definitionId),o.rank);
     if (!item) continue;
     const side=o.rotation===90 || o.rotation===270;
@@ -78,7 +80,7 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
     boxes.push(box);
   }
   // Bin radius plus body clearance in half-metre cells, independent of fill.
-  for(const {x,y} of bins)boxes.push([x-.64,y-.64,x+.64,y+.64]);
+  for(const {x,y,elevation=0} of bins)if(elevation===level*STOREY)boxes.push([x-.64,y-.64,x+.64,y+.64]);
   const dump=layout.dumpster as Parameters<typeof padBounds>[0]|undefined;
   const map:Collision={width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
   if(site){
@@ -89,13 +91,15 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
     if(reserved.length)map.noService=reserved;
     if(site.stairs.length){
       map.stairs=site.stairs;
+      const key=JSON.stringify([objects.filter(o=>o.level).map(o=>[o.definitionId,o.rank,o.level,o.x,o.y,o.rotation]),bins.filter(b=>b.elevation)]);
       const cached=upperMaps.get(site);
       const first=cached?.levels[0];
-      if(cached && cached.content===content && first?.width===width && first.height===height && first.speed===map.speed){
+      if(cached && cached.key===key && cached.content===content && first?.width===width && first.height===height && first.speed===map.speed){
         map.upper=cached.levels;
         return map;
       }
-      map.upper=site.upper.map(upper=>collisionMap({...upper,width,height},content));
+      map.upper=site.upper.map((upper,i)=>collisionMap({...upper,width,height,
+        objects:[...objects,...upper.objects.map(o=>({...o,level:i+1}))]},content,bins,i+1));
       for(const flight of site.stairs){
         const ceiling=map.upper[flight.level]!;
         if(Object.isFrozen(ceiling.cells))ceiling.cells=ceiling.cells.slice();
@@ -108,7 +112,7 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
       }
       if(Object.isFrozen(site)){
         for(const upper of map.upper)Object.freeze(upper.cells);
-        upperMaps.set(site,{content,levels:map.upper});
+        upperMaps.set(site,{content,key,levels:map.upper});
       }
     }
   }
@@ -140,7 +144,7 @@ function readMap(db:Database,content:ContentRegistry,id:string,solidBins:boolean
       ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
       .get(id,Number(extent?.height)-1,Number(extent?.width)-1)??{},
     cells:shell.cells,walls:shell.walls,tableSlides,
-    objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId,equipment_rank AS rank,state,wear FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
+    objects:db.prepare("SELECT id,level,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId,equipment_rank AS rank,state,wear FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
   };
   const plan={...layout,...physicalPlan(shell,content,layout)};
   const map=collisionMap(plan,content,solidBins?canPositions({...plan,...amenities(layout,content)},content):[]);
@@ -266,7 +270,7 @@ export function walk(map:Collision,x:number,y:number,dx:number,dy:number,frames:
   return {x,y,...(map.stairs?{elevation:h}:{})};
 }
 
-const activeSpills=prepareOnce("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'");
+const activeSpills=prepareOnce("SELECT position_x AS x,position_y AS y,json_extract(cause_json,'$.elevation') AS elevation FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'");
 const saveStep=prepareOnce("UPDATE shift_presences SET position_x=?,position_y=?,elevation=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL");
 
 type Waypoint=[sequence:number,x:number,y:number,elevation?:number];
@@ -359,7 +363,7 @@ export class Movement {
           const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
           const floor=floorMap(map,map.elevation??0)??map;
           const body=contact(floor,x,y,x+dx*scale,y+dy*scale);
-          const wet=!map.elevation && puddles.some(q=>Math.hypot(Number(q.x)-x,Number(q.y)-y)<.68);
+          const wet=puddles.some(q=>Math.abs(Number(q.elevation??0)-(map.elevation??0))<.32 && Math.hypot(Number(q.x)-x,Number(q.y)-y)<.68);
           const nearWall=(cell(floor,Math.floor(x),Math.floor(y))&15)!==0;
           const approach=body?((body.x-x)*dx+(body.y-y)*dy)/(.8*Math.max(1,Math.hypot(dx,dy))):0;
           const force=Math.min(1,momentum/2)*Math.max(0,approach)+(wet?.76:0)+(nearWall?.16:0);

@@ -2,7 +2,15 @@ extends SceneTree
 ## Launched by check-city-client.mjs. No system input, user data or saves.
 class Client:
 	extends "res://scripts/main.gd"
+	# A scripted offscreen client remains locally controllable across desktop
+	# focus changes. Leave the actual window unfocusable and the mouse alone.
+	func simulate_focus() -> void:
+		if is_instance_valid(city):city.focused=true
+
 	func _ready() -> void:
+		if OS.get_environment("RRO_TEST_CABIN"):
+			get_tree().process_frame.connect(simulate_focus)
+		set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		api=RroApiClient.new()
 		api.server_url=OS.get_environment("RRO_TEST_URL")
 		api.session_token=OS.get_environment("RRO_TEST_TOKEN")
@@ -32,6 +40,13 @@ func crossing_offset(city,door:Vector2) -> Vector2:
 		var offset:=front.orthogonal()*(ceili(d*.5)*.6*(1. if d%2 else -1.))
 		var origin:=door+offset
 		var free:=true
+		# Our own curbside car is managed separately from guest parking.
+		if city.district.car:
+			for i in range(6,ceili(door.distance_to(city.player)*4.)):
+				if city.district.car.blocks(origin+front*(i*.25)):
+					free=false
+					break
+		if not free:continue
 		for parked in city.parked.values():
 			var local:Transform3D=parked.transform.affine_inverse()
 			for i in range(3,ceili(door.distance_to(city.player)*2.)):
@@ -45,8 +60,17 @@ func crossing_offset(city,door:Vector2) -> Vector2:
 
 var game:=Client.new()
 
+var capture_path:=OS.get_environment("RRO_TEST_CABIN")
+
 func _initialize() -> void:
-	if DisplayServer.get_name()!="headless" or not OS.get_environment("RRO_TEST_URL").begins_with("http://127.0.0.1:"):
+	root.unfocusable=true
+	if DisplayServer.get_name()!="headless":
+		root.position=Vector2i(-25000,-25000)
+		print("Cabin capture ",capture_path," ",root.unfocusable," ",root.position)
+		if capture_path.is_empty() or not root.unfocusable or root.position.x>-10000 or not DirAccess.dir_exists_absolute(capture_path):
+			quit(1)
+			return
+	if not OS.get_environment("RRO_TEST_URL").begins_with("http://127.0.0.1:"):
 		quit(1)
 		return
 	create_timer(75.).timeout.connect(quit.bind(1))
@@ -264,6 +288,62 @@ func cross_street(city,goal:Vector2) -> bool:
 		await create_timer(.012).timeout
 	return true
 
+func cabin_frame(city,label:String,settle:=6) -> void:
+	if capture_path.is_empty():return
+	for i in settle:await process_frame
+	await RenderingServer.frame_post_draw
+	var frame:Image=city.view.get_texture().get_image()
+	assert(not frame.is_empty() and frame.save_png(capture_path.path_join(label+".png"))==OK)
+	print("Cabin ",label," ",frame.get_size())
+
+func aim_cabin(seat,at:Vector3,focus:String) -> void:
+	var v:Vector3=seat.car.to_local(at)-seat.car.to_local(seat.lens.global_position)
+	seat.orbit=atan2(-v.x,-v.z)
+	seat.pitch=atan2(v.y,Vector2(v.x,v.z).length())
+	seat.update(.05)
+	assert(seat.cockpit.cabin_view.focus==focus,focus+" got "+seat.cockpit.cabin_view.focus)
+
+func dashboard(city) -> void:
+	var seat=city.current_seat()
+	var cab=seat.cockpit.cabin_view
+	var lights:=InputEventKey.new()
+	lights.keycode=KEY_L
+	lights.pressed=true
+	for i in 3:
+		var old:int=int(cab.lights)+int(cab.high_beams)
+		city._unhandled_key_input(lights)
+		seat.update(.016)
+		assert((old+1)%3==int(cab.lights)+int(cab.high_beams))
+		assert(seat.lamps.visible==cab.lights and (not cab.lights or seat.lamps.last_high==cab.high_beams))
+	aim_cabin(seat,cab.navigation.to_global(cab.button_at(0)),"beams")
+	var before:int=int(cab.lights)+int(cab.high_beams)
+	city.interact(true)
+	assert((before+1)%3==int(cab.lights)+int(cab.high_beams))
+	if not cab.touch_display():
+		aim_cabin(seat,cab.mount.global_position,"mount")
+		city.interact(true)
+	var nav=cab.navigation if cab.touch_display() else cab.phone
+	aim_cabin(seat,nav.global_position,"map")
+	var zoom:int=nav.regional.zoom
+	var wheel:=InputEventMouseButton.new()
+	wheel.pressed=true
+	wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+	city._input(wheel)
+	assert(nav.regional.zoom==zoom-1)
+	await cabin_frame(city,"navigation")
+	var hit:Vector2=(nav.PLUS/Vector2(nav.SIZE)-Vector2(.5,.5))*nav.PANEL*Vector2(1,-1)
+	aim_cabin(seat,nav.to_global(Vector3(hit.x,hit.y,0.)),"map_in")
+	city.interact(true)
+	assert(nav.regional.zoom==zoom)
+	aim_cabin(seat,cab.doors[0].to_global(Vector3(.08,.711,.449)),"door0")
+	city.interact(true)
+	assert(cab.open[0])
+	city.interact(true)
+	assert(not cab.open[0])
+	seat.pitch=seat.ROAD_PITCH
+	seat.orbit=0.
+	seat.update(.016)
+
 func check_ride(driver) -> void:
 	var guest:=Client.new()
 	root.add_child(guest)
@@ -274,9 +354,14 @@ func check_ride(driver) -> void:
 	assert(rider.connected,rider.notice.text)
 	var own:Vector2=rider.car.center
 	assert(driver.car.near_door(driver.player))
+	if capture_path:
+		assert(driver.view.size==Vector2i(1600,900) and rider.view.size==driver.view.size)
+	assert(not driver.blocked())
 	driver.interact()
 	while driver.pending:await process_frame
 	assert(driver.driving(),driver.notice.text)
+	await cabin_frame(driver,"driver")
+	await dashboard(driver)
 	rider.tilt=-.36
 	while not rider.ride.target(rider):await process_frame
 	rider.interact()
@@ -293,11 +378,23 @@ func check_ride(driver) -> void:
 	for i in 24:driver.car.drive(Vector2.ZERO,true,.016)
 	assert(initial.distance_to(driver.car.center)>.2)
 	while rider.player.distance_to(driver.car.center)>.1:await process_frame
-	assert(rider.camera.position.distance_to(driver.camera.position)<.3)
+	while not rider.ride.seat:await process_frame
+	var offset:Vector3=driver.car.to_local(rider.camera.position)-driver.car.to_local(driver.camera.position)
+	assert(offset.x>.42 and offset.x<1.4 and absf(offset.y)<.25 and absf(offset.z)<.3,str(offset))
+	assert(not rider.ride.seat.exterior_model.visible and rider.ride.seat.cockpit.from_right)
+	await cabin_frame(rider,"passenger")
 	driver.interact()
 	while driver.pending:await process_frame
 	assert(not driver.driving(),driver.notice.text)
+	assert(driver.exit_motion and driver.blocked() and not driver.exit_seat.lamps.visible)
+	while driver.exit_time<.48:await process_frame
+	assert(driver.exit_motion.cab.swing[driver.exit_motion.door]>.85)
+	await cabin_frame(driver,"door",0)
 	while rider.ride.driver_id:await process_frame
+	assert(rider.exit_motion)
+	while driver.exit_motion or rider.exit_motion:await process_frame
+	assert(driver.car.exterior.visible and driver.camera.position.y>driver.district.gallery+1.4)
+	await cabin_frame(driver,"parked")
 	assert(rider.ride.ack and rider.car.center==own)
 	assert(rider.player.distance_to(driver.player)>.65)
 	print("Regional crew ride complete")
@@ -562,14 +659,18 @@ func check_dealer(city) -> void:
 	assert(city.trial() and city.driving() and dealer.cabin and not dealer.testing,dealer.error)
 	assert(not city.car.exterior.visible and city.camera.position.y>site.level)
 	assert(not dealer.yard_view.bodies[0].visible and city.stops.energy!=owned_energy)
+	await cabin_frame(city,"showroom")
 	key(KEY_E)
 	while dealer.pending:await process_frame
+	assert(city.exit_motion and city.exit_trial)
+	while city.exit_motion:await process_frame
 	assert(not city.trial() and not city.driving() and city.car==owned_car and city.stops.energy==owned_energy)
 	assert(dealer.yard_view.bodies[0].visible and dealer.near()==0)
 	key(KEY_E)
 	dealer.sheet.buttons.test.pressed.emit()
 	while dealer.pending:await process_frame
-	assert(city.trial() and dealer.testing and city.car.exterior.visible,dealer.error)
+	assert(city.trial() and dealer.testing and dealer.cabin and not city.car.exterior.visible,dealer.error)
+	await cabin_frame(city,"trial")
 	assert(not city.stops.energy.empty() and not city.stops.energy.owned)
 	var start:Vector2=city.car.center
 	for i in 30:city.car.drive(Vector2.UP,false,.016)
@@ -580,6 +681,7 @@ func check_dealer(city) -> void:
 	city.car.speed=0.
 	key(KEY_E)
 	while dealer.pending:await process_frame
+	while city.exit_motion:await process_frame
 	assert(not city.trial() and city.car==owned_car and city.car.center==parked)
 	assert(city.stops.energy==owned_energy and game.bootstrap.character.cashCents==cash)
 	key(KEY_E)
@@ -647,7 +749,7 @@ func check_stop(city,kind:String) -> void:
 		assert(city.car.near_door(city.player))
 		key(KEY_E)
 		while city.pending:await process_frame
-		assert(city.driving(),city.notice.text)
+		assert(city.driving() and city.driver_seat,city.notice.text)
 		city.car.speed=12.
 		for i in 120:
 			city.car.drive(Vector2.UP,false,1./120.)
@@ -740,7 +842,76 @@ func check_stop(city,kind:String) -> void:
 	print("Street service complete ",kind," at level ",stop.level)
 	await finish()
 
+# Measure synchronous geometry work separately from network timing and FPS.
+# Move a vehicle along the frontage, cross multiple streaming boundaries,
+# reverse and walk up to the original front door.
+func check_stream(city) -> void:
+	city.set_process(false)
+	var district=city.district
+	var start:Vector2=city.car.center
+	var samples:=PackedInt64Array()
+	var spikes:=[]
+	var count:=0
+	var peak:=0
+	city.car.driver=true
+	for step in 1441:
+		var at:=start+Vector2.RIGHT*(360.-absf(720.-step)*.5)
+		var before:int=district.active.size()
+		var began:=Time.get_ticks_usec()
+		district.stream(at)
+		var cost:=Time.get_ticks_usec()-began
+		samples.append(cost)
+		peak=maxi(peak,district.active.size())
+		count+=maxi(0,district.active.size()-before)
+		if cost>16000:spikes.append([step,cost,district.tours.size()])
+		if step%16==0:await process_frame
+	samples.sort()
+	print("Frontage stream us  p95 ",samples[1368]," p99 ",samples[1426]," max ",samples[-1]," >16ms ",spikes.size()," new ",count," peak ",peak," worst ",spikes.slice(0,3))
+	city.car.driver=false
+	var props=district.parcels
+	# Get back in during a partially furnished floor. An abandoned room
+	# cannot replace its working street shell on a later tick.
+	for step in 96:
+		district.stream(start,false,true)
+		if props.staging and props.staging.rooms:break
+		if step%8==0:await process_frame
+	assert(not props.staging.is_empty() and not props.staging.rooms.is_empty())
+	var interrupted:String=props.staging.id
+	var shell=district.active[interrupted]
+	city.car.driver=true
+	district.stream(start,false,true)
+	assert(props.staging.get("id")!=interrupted and district.active[interrupted]==shell and not props.built.get(interrupted,false))
+	city.car.driver=false
+	samples.clear()
+	var ready:=false
+	for step in 1600:
+		var began:=Time.get_ticks_usec()
+		district.stream(start,false,true)
+		samples.append(Time.get_ticks_usec()-began)
+		if not props.staging and not props.queued and not props.retired and not props.pending_boards:
+			ready=true
+			break
+		if step%8==0:await process_frame
+	samples.sort()
+	print("Walk-up loading us  slices ",samples.size()," p95 ",samples[floori(samples.size()*.95)]," max ",samples[-1]," rooms ",district.tours.size())
+	assert(ready and district.tours.size()>0 and props.built.get(interrupted,false))
+	var retained:Dictionary=district.tours.duplicate()
+	for rolling in [true,false]:
+		city.car.driver=rolling
+		for offset in [5.,10.,5.,0.]:
+			district.stream(start+Vector2.RIGHT*offset,false,true)
+			for id in retained:assert(district.tours.get(id)==retained[id])
+	assert(peak>0 and count>0)
+	print("Regional streaming complete")
+	await finish()
+
 func run() -> void:
+	if capture_path:
+		var graphics=preload("res://scripts/video_settings.gd")
+		graphics.read_preferences(ConfigFile.new(),root)
+		graphics.reset_appearance()
+		graphics.preset("High")
+		graphics.apply_quality(root)
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	root.add_child(game)
@@ -769,6 +940,9 @@ func run() -> void:
 	while game.city.pending:await process_frame
 	var city=game.city
 	assert(city.connected,city.notice.text)
+	if OS.get_environment("RRO_TEST_STREAM"):
+		await check_stream(city)
+		return
 	if OS.get_environment("RRO_TEST_RIDE"):
 		await check_ride(city)
 		return
@@ -899,11 +1073,14 @@ func run() -> void:
 	key(KEY_E)
 	while city.pending:await process_frame
 	assert(city.driving(),city.notice.text)
+	assert(city.driver_seat and not city.car.exterior.visible)
+	assert(city.camera.global_position.distance_to(city.driver_seat.cockpit.global_transform*city.driver_seat.cockpit.eye)<.01)
 	for i in 60:city.car.drive(Vector2.UP,false,1./120.)
 	for i in 28:city.car.drive(Vector2.ZERO,true,1./120.)
 	key(KEY_E)
 	while city.pending:await process_frame
 	assert(not city.driving(),city.notice.text)
+	while city.exit_motion:await process_frame
 	print("City client round trip complete")
 	await finish()
 

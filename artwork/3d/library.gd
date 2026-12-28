@@ -6,6 +6,9 @@ const ROOT := "res://models/"
 const Motion = preload("motion.gd")
 const Relief = preload("surface_relief.gd")
 const Steel = preload("brushed_steel.gd")
+# One parsed catalogue per model root. Each room still owns its shader,
+# mutable index entries, templates and surface settings.
+static var catalogues:Dictionary={}
 var relief := Relief.new()
 var data: Dictionary
 var index: Dictionary = {}
@@ -42,9 +45,11 @@ void fragment(){
 	EMISSION = base * glow + steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }
 """
-	data = JSON.parse_string(FileAccess.get_file_as_string(base_path + "catalog.json"))
+	if not catalogues.has(base_path):
+		catalogues[base_path]=JSON.parse_string(FileAccess.get_file_as_string(base_path+"catalog.json"))
+	data=catalogues[base_path]
 	for entry in data.models:
-		index[entry.key] = entry
+		index[entry.key]=entry.duplicate(true) if entry.id=="pos-terminal" else entry
 
 func refresh_surfaces() -> void:
 	var video:Dictionary=Engine.get_meta("rro_video",{})

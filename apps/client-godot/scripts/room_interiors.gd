@@ -19,6 +19,9 @@ var diffusers:Array[Vector3]=[]
 var hood_lights:Array[Vector3]=[]
 var sconces:Array[Vector3]=[]
 var spaces:Dictionary={}
+var upper_spaces:Array[Dictionary]=[]
+const Spaces=preload("res://scripts/floor_spaces.gd")
+const STOREY=preload("res://scripts/movement.gd").STOREY
 var house_glass:StandardMaterial3D
 var dining_lens:=Shade.glass(1.)
 var kitchen_lens:=Shade.glass(1.)
@@ -41,10 +44,20 @@ func _fixture(key:String) -> void:
 	if not fixture_paint:fixture_paint=Finish.bind_pages(null)
 	_finish(key).surface_set_material(0,fixture_paint)
 
+func index_spaces(layout:Dictionary) -> void:
+	spaces=Spaces.index(layout)
+	upper_spaces.clear()
+	if layout.has("editLevel"):return
+	for floor_plan:Dictionary in layout.get("site",{}).get("upper",[]):
+		upper_spaces.append(Spaces.index({"cells":floor_plan.cells,"floorTypes":layout.get("floorTypes",{})}))
+
 # Use the bulb's actual position in metres, including offsets on turned hoods
 # and wall lights. Kitchen fixtures keep their original, full-power material.
 func in_kitchen(at:Vector3) -> bool:
-	return spaces.get(Vector2i(floori(at.x*2.),floori(at.z*2.)))=="kitchen"
+	var level:=maxi(0,floori(at.y/STOREY))
+	if level>upper_spaces.size():return false
+	var areas:Dictionary=upper_spaces[level-1] if level else spaces
+	return areas.get(Vector2i(floori(at.x*2.),floori(at.z*2.)))=="kitchen"
 
 func _bulb(node:MeshInstance3D,at:Vector3) -> void:
 	if in_kitchen(at):return
@@ -898,6 +911,7 @@ func _prepare(view,layout:Dictionary) -> Array[Vector3]:
 			_hanging_light(view.placed[obj.id])
 			lights.append(view.placed[obj.id].position)
 			continue
+		if obj.get("level",0):continue # Only ground-floor prints use this wall mask.
 		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]
 		if data.max[2]<1.2:continue
 		var span:=Vector2i(obj.get("width",data.footprint[0]),obj.get("height",data.footprint[1]))
@@ -912,9 +926,11 @@ func _prepare(view,layout:Dictionary) -> Array[Vector3]:
 func _decorate(view,obj:Dictionary,lights:Array[Vector3]) -> void:
 	var model:=view.placed.get(obj.id) as Node3D
 	if not model:return
+	var deck:float=float(obj.get("level",0))*STOREY
+	var anchor:=Vector3(model.position.x,deck,model.position.z)
 	if obj.definitionId in TABLES or view.library.index[model.get_meta("model_key")].has("top_radius"):
 		_table(model,obj,view.library)
-		if lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):return
+		if lights.any(func(p:Vector3):return p.y>=deck and p.y<deck+STOREY and Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):return
 		var finish:=ENAMEL if obj.definitionId.begins_with("table-") or obj.definitionId.begins_with("bar-") else "9d402f"
 		_pendant(high,model.position+Vector3.UP*2.165,finish)
 	elif obj.definitionId in view.parlor_art.SIZES:
@@ -922,23 +938,23 @@ func _decorate(view,obj:Dictionary,lights:Array[Vector3]) -> void:
 		var front:=.36 if obj.definitionId=="dart-board" else 0.
 		for side in [-.58,.58] if obj.definitionId=="pool-table" else [0.]:
 			var point:=model.position+model.basis*Vector3(side,2.165,front)
-			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
+			if not lights.any(func(p:Vector3):return p.y>=deck and p.y<deck+STOREY and Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
 				_pendant(high,point,ENAMEL)
 				lights.append(point)
 	elif obj.definitionId in ["host-stand","host-stand-pro"]:
 		if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
 		# Hang a shade over the ledger, a little forward of the sign.
 		# Keep the light with the stand even when it faces a side wall.
-		var point:=model.position*Vector3(1,0,1)+model.basis*Vector3(0,2.165,.13)
-		if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
+		var point:=anchor+model.basis*Vector3(0,2.165,.13)
+		if not lights.any(func(p:Vector3):return p.y>=deck and p.y<deck+STOREY and Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
 			_pendant(high,point,ENAMEL)
 	elif obj.definitionId=="bar-well":
 		_counter_light(model)
 		for side in [-1.,1.]:
 			var point:=model.position+model.basis*Vector3(side*.49,2.165,.12)
-			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
+			if not lights.any(func(p:Vector3):return p.y>=deck and p.y<deck+STOREY and Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
 				_pendant(high,point,ENAMEL)
-	elif obj.definitionId=="range":_hood(model.position*Vector3(1,0,1),model.rotation.y)
+	elif obj.definitionId=="range":_hood(anchor,model.rotation.y)
 	elif obj.definitionId=="service-station":_fountain(model,Taps.capacity(obj))
 	elif obj.get("variant")!="alternate":
 		match obj.definitionId:

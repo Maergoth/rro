@@ -28,6 +28,36 @@ var pending:={}
 var facade:Array[Node3D]=[]
 var shell:Array[MeshInstance3D]=[]
 var upper:Array[Dictionary]=[]
+var furnishings:Dictionary={}
+var ceilings:Dictionary={}
+
+# Keep one zero-offset parent per floor. Overhead interactions can then
+# cut away higher storeys without hiding the counter underneath the camera.
+func fixtures_at(index:int) -> Node3D:
+	if not furnishings.has(index):
+		var node:=Node3D.new()
+		node.name="Furnishings%d"%index
+		high.add_child(node)
+		furnishings[index]=node
+	return furnishings[index]
+
+func _ceiling_root(parent:Node3D,index:int) -> Node3D:
+	if not ceilings.has(index):
+		var node:=Node3D.new()
+		node.name="Ceiling%d"%index
+		parent.add_child(node)
+		ceilings[index]=node
+	return ceilings[index]
+
+func expose_floor(index:int,hide:Callable) -> Array:
+	if index<1 or index>upper.size():
+		hide.call(high)
+		return []
+	hide.call(ceilings.get(index))
+	for higher in range(index+1,upper.size()+1):
+		hide.call(upper[higher-1].root)
+		hide.call(furnishings.get(higher))
+	return upper[index-1].spans
 
 static func sunlit(parent:Node3D) -> void:
 	if parent is GeometryInstance3D:parent.layers|=Radiance.LAYER
@@ -286,12 +316,18 @@ func start(view,layout:Dictionary,venue:Dictionary,finishes:Dictionary) -> void:
 		_flight(parent,f,(int(f.level)-level)*RISE)
 	if not level:_nameplate(high,layout.get("entrance",{}),venue.get("name",""))
 
-func ground_lights(view) -> void:
+func _shades(view,deck:float) -> Array:
 	var shades:Array=[]
 	for child:Node3D in view.placed.values():
-		if child.has_meta("hanger"):shades.append(child.position)
-	if view.playable:shades.append_array(view.interiors.pendants)
-	_lights(high,roof,_opening(level),view.WALL_HEIGHT,0.,shades)
+		if child.has_meta("hanger") and is_equal_approx(child.position.y-child.get_meta("hanger"),deck):
+			shades.append(child.position)
+	if view.playable:
+		for lamp:Vector3 in view.interiors.pendants:
+			if lamp.y>=deck and lamp.y<deck+RISE:shades.append(lamp)
+	return shades
+
+func ground_lights(view) -> void:
+	_lights(high,roof,_opening(level),view.WALL_HEIGHT,0.,_shades(view,0.))
 
 func advance(view,layout:Dictionary,until:int) -> bool:
 	if editing:return true
@@ -308,19 +344,21 @@ func advance(view,layout:Dictionary,until:int) -> bool:
 			var cover:=Envelope.covered({"walls":floor_plan.walls,"width":dimensions.x,"height":dimensions.y,"sparse":true})
 			var opening:=_opening(index)
 			_slab(storey,cells,index)
-			_ceiling(storey,index,cover,opening,view.WALL_HEIGHT)
+			var overhead:=_ceiling_root(storey,index)
+			_ceiling(overhead,index,cover,opening,view.WALL_HEIGHT)
 			var panels:=WallTiles.new()
 			var references:={"root":storey,"cells":cells,"edges":floor_plan.walls,"cover":cover,"spans":[],"fixtures":[]}
 			upper.append(references)
 			view.place_walls(floor_plan.walls,{},panels,storey,cover)
-			var shades:Array=[]
-			for obj:Dictionary in floor_plan.objects:
+			var shades:=_shades(view,storey.position.y)
+			# Pre-migration saved previews may still contain local decor.
+			for obj:Dictionary in floor_plan.get("objects",[]):
 				var model:Node3D=view._fixture(obj,storey)
 				if model:references.fixtures.append(model)
 				if model and model.has_meta("hanger"):
 					shades.append(model.position)
 					upper_pendants.append(model.position+Vector3.UP*(storey.position.y+model.get_meta("hanging_bottom")-.025))
-			_lights(storey,cover,opening,view.WALL_HEIGHT,storey.position.y,shades)
+			_lights(overhead,cover,opening,view.WALL_HEIGHT,storey.position.y,shades)
 			pending={"tiles":FloorTiles.new(),"panels":panels,"storey":storey,"cells":cells}
 			pending.tiles.cover=cover
 			pending.tiles.district=view.street_room

@@ -332,7 +332,7 @@ func _downlight(at:Vector3,tint:Color,energy:float,reach:float,angle_deg:float,w
 	light.set_meta("base_energy",energy)
 	room.add_child(light)
 	overhead.append(light)
-	if at.y>WALL_HEIGHT or not interiors.in_kitchen(at):house_lights.append(light)
+	if not interiors.in_kitchen(at):house_lights.append(light)
 	if not wall:shadow_candidates.append(light)
 
 func place_lights(layout: Dictionary) -> void:
@@ -345,7 +345,7 @@ func place_lights(layout: Dictionary) -> void:
 	if commercial:
 		for bulb in commercial.upper_pendants:_downlight(bulb,Color("ffdc9b"),2.15,2.54,36.)
 		for point in commercial.recessed:
-			if point.y<WALL_HEIGHT and interiors.in_kitchen(point):_downlight(point,Color("fffaf1"),3.05,4.25,62.)
+			if interiors.in_kitchen(point):_downlight(point,Color("fffaf1"),3.05,4.25,62.)
 			else:_downlight(point,Color("fff2e3"),1.9,3.38,43.)
 	for obj in layout.objects:
 		if placed.has(obj.id) and placed[obj.id].has_meta("hanger"):
@@ -663,7 +663,13 @@ func _fixture(obj:Dictionary,storey:Node3D=null) -> Node3D:
 	if int(obj.rotation)%180==90:size_cells=Vector2(size_cells.y,size_cells.x)
 	var center:=Vector3(obj.x+size_cells.x*.5,0,obj.y+size_cells.y*.5)*.5
 	var yaw:float=-deg_to_rad(obj.rotation)
-	var model:=place_furniture(storey if storey else dressing,obj.definitionId,center,obj)
+	var parent:=storey if storey else dressing
+	if commercial and not commercial.editing and not storey and obj.get("level",0):
+		# Keep positions in room space for seat anchors, aim tests and work
+		# surfaces. The upper cutaway root itself has no vertical offset.
+		parent=commercial.fixtures_at(int(obj.level))
+		center.y=float(obj.level)*Commercial.RISE
+	var model:=place_furniture(parent,obj.definitionId,center,obj)
 	model.rotation.y=yaw
 	if model.has_meta("seat_offset"):center_furniture(model,center)
 	if storey:return model
@@ -732,7 +738,7 @@ func _fitting(layout:Dictionary,index:int) -> void:
 		1:breaks.place(self,layout)
 		2:
 			if not residential:ice_machine.place(self,layout)
-		3:interiors.spaces=preload("res://scripts/floor_spaces.gd").index(layout)
+		3:interiors.index_spaces(layout)
 
 func refresh_camera() -> void:
 	if not is_inside_tree() or (map_size==Vector2.ZERO and site_width==0.):return
@@ -1057,7 +1063,7 @@ func update_snapshot(data: Dictionary,local_id:="",keep_crew:=false,stream_arriv
 			badge(alert,"!  "+str(incident.type).capitalize(),.46,Color("#ffcc6e")).name="IncidentLabel"
 			alerts[id]=alert
 		alerts[id].get_node("IncidentLabel").visible=data.get("floorHints",{}).get("incidents",false)
-		alerts[id].position=Vector3(incident.x,.004,incident.y)*.5
+		alerts[id].position=Vector3(incident.x*.5,float(incident.get("elevation",0.))+.002,incident.y*.5)
 	for id in alerts.keys():
 		if not seen.has(id):
 			alerts[id].free()
