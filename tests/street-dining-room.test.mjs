@@ -191,6 +191,7 @@ test("nearby street travelers see the bounded public floor without ticking or jo
 });
 
 test("a street observer and a seated player see the same joined tables, settings and customer cars",t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,21)});
   const {db,live,player,visitor,places,activity}=setup(t);
   const diner=player("Leslie"),[front,other]=places(regionId);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
@@ -214,6 +215,9 @@ test("a street observer and a seated player see the same joined tables, settings
   for(const [index] of JSON.parse(guest_voice).trays.entries())finish({part:"main",course:1,tomato:false,dinnerTray:index+1});
   finish({drinkOnly:true,drinkId:"soda",drinkSeats:[1,3]});
   for(let i=0;i<12;i++)live.createParty(shift,"npc",null,2,0,"party_window-"+i);
+  // Joining can cache the first parking view before these parties arrive.
+  // Compare both observers on the next 1.5 second parking refresh.
+  t.mock.timers.tick(1501);
   const frame=live.snapshot(shift),inside=frame.parties.find(p=>p.id===id),now=frame.serverTime;
   const before=activity();
   const outside=streetPresence(db,visitor.id,{regionId,x:front.x,z:front.z,mode:"foot",parkingCheck:true},now);
