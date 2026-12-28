@@ -26,19 +26,52 @@ function sampleSites(city,spawn){
   const distance=l=>Math.hypot(l.centerX-spawn.x,l.centerZ-spawn.z);
   const types={
     urban:l=>l.tower&&l.paved,
-    suburban:l=>l.hasGarage&&l.width<40,
+    suburban:l=>l.hasGarage&&l.width<40&&!l.paved,
     rural:l=>l.width>=55&&!l.paved
   };
+  // A garage on the edge of a paved block is a poor suburban sample.
+  // Measure the surrounding street as well as the individual property.
+  const blocks=new Map();
+  for(const home of city.ordinary){
+    if(home.model==="plot")continue;
+    const k=Math.floor(home.centerX/128)+","+Math.floor(home.centerZ/128);
+    if(!blocks.has(k))blocks.set(k,[]);
+    blocks.get(k).push(home);
+  }
+  function surroundings(lot){
+    const x=Math.floor(lot.centerX/128),z=Math.floor(lot.centerZ/128);
+    let count=0,tall=0,paved=0;
+    for(let i=x-1;i<=x+1;i++)for(let j=z-1;j<=z+1;j++){
+      for(const home of blocks.get(i+","+j)??[]){
+        if((lot.centerX-home.centerX)**2+(lot.centerZ-home.centerZ)**2>120**2)continue;
+        count++;
+        if(home.tower)tall++;
+        if(home.paved)paved++;
+      }
+    }
+    return {count,tall,paved};
+  }
   return Object.entries(types).map(([type,accept])=>{
     let home,best=Infinity;
     for(const lot of candidates){
       if(!accept(lot))continue;
       const r=distance(lot);
-      const score=r-(type==="urban"?lot.stories*4:0);
-      if(r>20&&score<best){best=score;home=lot;}
+      let score=r-(type==="urban"?lot.stories*4:0);
+      if(r<=20||score>=best)continue;
+      if(type!=="urban"){
+        const {count,tall,paved}=surroundings(lot);
+        if(tall||paved>count*.1)continue;
+        score+=type==="suburban"?Math.abs(count-22)*80:count*120;
+      }
+      if(score<best){best=score;home=lot;}
     }
     assert(home,city.region+" missing "+type+" street sample");
-    return {...doorstep(home),type,id:home.id,address:home.address,stories:home.stories};
+    const nearby=surroundings(home);
+    if(type==="urban"){
+      assert(nearby.paved>=nearby.count*.85,city.region+" too many lawns along the dense street");
+      assert(nearby.tall>=3,city.region+" isolated high-rise");
+    }
+    return {...doorstep(home),type,id:home.id,address:home.address,stories:home.stories,nearby};
   });
 }
 
