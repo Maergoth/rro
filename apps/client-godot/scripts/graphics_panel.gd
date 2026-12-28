@@ -2,6 +2,7 @@ extends Control
 signal dismissed
 const UI = preload("res://scripts/atlas_ui.gd")
 const Video = preload("res://scripts/video_settings.gd")
+const WorldSurface = preload("res://scripts/world_surface.gd")
 const INK := Color("0a3036")
 const CREAM := Color("fff5dc")
 const DIM := Color("a2cdcb")
@@ -21,20 +22,27 @@ const INFO := {
 	"scale":["Render scale",[],"100% matches the display. Higher settings render extra pixels for finer edges."],
 	"dlss":["NVIDIA DLSS",["Off","DLAA","Quality","Balanced","Performance","Ultra Performance"],"DLAA smooths native resolution. Quality through Ultra Performance render fewer pixels. Selecting DLSS turns off FSR."],
 	"frame_gen":["Frame generation",["Off","DLSS 2×"],"Adds frames between rendered frames. The FPS counter excludes them. Leave off for the fastest input response."],
-	"fsr":["AMD FSR 2.2",["Off","Native AA","Quality","Balanced","Performance","Ultra Performance"],"Reconstruct the room from fewer pixels. Native AA keeps full resolution. Selecting FSR turns off DLSS and frame generation."],
+	"fsr":["AMD FSR 2.2",["Off","Native AA","Quality","Balanced","Performance","Ultra Performance"],"Reconstruct the view from fewer pixels. Native AA keeps full resolution. FSR turns off DLSS and frame generation."],
 	"sharpness":["FSR sharpness",[],"Bring out fine details after upscaling. Lower this if edges shimmer."],
 	"aa":["Antialiasing",["Off","2× MSAA","4× MSAA"],"Smooth the edges of 3D models. Higher settings use more graphics memory."],
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
 	"rim":["Rim light",["Off","Soft","Bright"],"Add a thin highlight around silhouettes."],
-	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Low keeps window light and soft room lighting. Medium adds lamps. High and Ultra deepen shading under furniture and in corners."],
-	"shadows":["Shadows",["Off","Low","High","Ultra"],"Ultra caches fixed floor shadows throughout the room. Up to 14 nearby spotlights also cast moving shadows. Ceiling lights need Medium lighting or higher."],
+	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Higher settings add indirect light from nearby surfaces. High and Ultra deepen shading under furniture and in corners."],
+	"shadows":["Shadows",["Off","Low","High","Ultra"],"Higher settings extend sun shadows. Ultra adds fine contact shadows and moving shadows from nearby indoor lights."],
 	"surfaces":["Surface detail",["Original","Fine detail","Normal maps","Parallax"],"Add grain, light the grooves with normal maps, or use parallax for extra depth at an angle."],
-	"reflections":["Reflections",["Off","Screen Space","Room Grid","Hardware RT"],"Screen Space adds steel reflections and live mirrors. Room Grid adds off-screen objects on steel using a simplified room."],
+	"reflections":["Reflections",["Off","Screen Space","Room Grid","Hardware RT"],"Screen Space adds reflections on wet roads and polished steel. Room Grid adds off-screen objects on steel. Car mirrors stay live."],
 	"characters":["Characters",["Flat","Soft","Detailed"],"All levels stay matte. Flat uses solid colors. Soft blends skin tones. Detailed adds fine texture to skin, hair and fabric."],
 }
 const RT_HINTS := {
-	"lighting":"Trace indirect light in restaurants and homes. The Shadows setting controls fixture shadows separately.",
-	"reflections":"Hardware RT traces reflections of objects outside your view during shifts and in first-person homes.",
+	"lighting":"Trace indirect light during shifts and in first-person homes. Streets use Ultra lighting with finer contact shadows.",
+	"reflections":"Trace off-screen objects during shifts and in first-person homes. Wet streets use screen-space reflections.",
+}
+const PRESET_HINTS := {
+	"Performance":"Turns off sun shadows, surface maps and ambient occlusion.",
+	"Balanced":"Adds nearby sun shadows and fine surface textures.",
+	"High":"Adds soft corner shading, longer sun shadows and normal maps.",
+	"Ultra":"Adds contact and fixture shadows, wet-road reflections and parallax detail.",
+	"Ultra RT":"Traces light and reflections during shifts and in first-person homes. Streets use Ultra lighting and screen reflections in rain.",
 }
 var layout := Control.new()
 var dock := ScrollContainer.new()
@@ -44,6 +52,7 @@ var done: Button
 var back: Button
 var reset: Button
 var hint: Label
+var sampling: Label
 var badge: Label
 var samples: Label
 var rows := {}
@@ -96,7 +105,7 @@ func _ready() -> void:
 	for preset in Video.PRESETS:
 		presets[preset] = UI.button(card,Rect2(43,182,154,48),preset,set_preset.bind(preset),18)
 	var display_rows:=5 + int(Video.dlss_mode>=0) + (2 if Video.fsr_available else 0)
-	display_pitch=mini(76,floori(450.0/display_rows))
+	display_pitch=mini(76,floori(432.0/display_rows))
 	for group_name in GROUPS:
 		for i in GROUPS[group_name].size():
 			var key: String = GROUPS[group_name][i]
@@ -105,6 +114,7 @@ func _ready() -> void:
 			if key in ["fsr","sharpness"] and not Video.fsr_available:continue
 			if group_name == "Appearance":style_row(key,i)
 			else:step_row(key,i if group_name=="Quality" else rows.size(),group_name=="Quality")
+	sampling = UI.text(card,Rect2(46,609,638,34),"",17,GOLD,650)
 	hint = UI.text(card,Rect2(46,627,638,74),"",18,DIM,530)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reset = UI.button(card,Rect2(44,719,255,59),"Reset display",restore,19)
@@ -114,11 +124,11 @@ func _ready() -> void:
 	get_window().size_changed.connect(window_changed)
 
 func window_changed() -> void:
-	if visible and section == "Display":refresh.call_deferred()
+	if visible:refresh.call_deferred()
 
 func step_row(key: String, index: int, dense: bool) -> void:
 	var row := Control.new()
-	var pitch := mini(76,floori(380.0/Video.QUALITY.size())) if dense else display_pitch
+	var pitch := mini(76,floori(366.0/Video.QUALITY.size())) if dense else display_pitch
 	var y := (241 if dense else 175) + index*pitch
 	var h := mini(60,pitch-2)
 	UI.place(card,row,Rect2(45,y,640,h+2))
@@ -280,7 +290,9 @@ func explain(key: String) -> void:
 	elif key=="sharpness" and not Video.fsr_enabled():
 		hint.text = "Select an AMD FSR mode to adjust its sharpness."
 	elif key == "size" and Video.values.mode != "Windowed":
-		hint.text = "Both fullscreen modes use your desktop resolution. Change Render scale under Quality to adjust 3D detail."
+		var setting:="Render scale under Quality"
+		if Video.temporal():setting="DLSS" if Video.dlss_enabled() else "FSR"
+		hint.text = "Fullscreen uses your desktop resolution. Adjust 3D resolution with %s."%setting
 	else:
 		hint.text = INFO[key][2]
 
@@ -298,15 +310,45 @@ func switch(tab: String) -> void:
 	reset.text = "Reset " + section.to_lower()
 	refresh()
 	match section:
-		"Quality":hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings. Changes appear immediately."
+		"Quality":
+			if Video.current_preset()=="Ultra RT":hint.text=PRESET_HINTS["Ultra RT"]
+			elif Video.temporal():hint.text=temporal_hint()
+			else:hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings. Changes appear immediately."
 		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
 		_:
 			if Video.fsr_available:hint.text="Choose an upscaler for the 3D view. Menus stay at display resolution."
 			else:explain("mode")
 
+func temporal_hint() -> String:
+	return "%s sets resolution and antialiasing across presets. Adjust it under Display."%("DLSS" if Video.dlss_enabled() else "FSR")
+
+static func sampling_text(view:SubViewport,screen:Vector2i) -> String:
+	var pixels:=Vector2i(Vector2(view.size)*view.scaling_3d_scale)
+	var aa:String=["AA off","2× MSAA","4× MSAA","8× MSAA"][view.msaa_3d]
+	if Video.dlss_enabled() and int(view.scaling_3d_mode)==Video.dlss_mode:
+		aa="DLAA" if Video.values.dlss==1 else "DLSS "+INFO.dlss[1][Video.values.dlss]
+	elif Video.fsr_enabled() and view.scaling_3d_mode==Viewport.SCALING_3D_MODE_FSR2:
+		aa="FSR "+INFO.fsr[1][Video.values.fsr]
+	return "3D  %d × %d    ·    %s    ·    Display  %d × %d"%[pixels.x,pixels.y,aa,screen.x,screen.y]
+
+func refresh_sampling() -> void:
+	# Only the player's live surface reflects the window's actual sampling.
+	# Ignore character cards, the title preview and suspended city views.
+	sampling.hide()
+	if section!="Appearance" and not is_instance_valid(scene):
+		for view in get_tree().get_nodes_in_group("scaled_views"):
+			if view is WorldSurface and view.camera_active() and view.get_window()==get_window():
+				sampling.text=sampling_text(view.surface,get_window().size)
+				sampling.show()
+				break
+	hint.position.y=644 if sampling.visible else 627
+	hint.size.y=72 if sampling.visible else 74
+	hint.add_theme_font_size_override("font_size",17 if sampling.visible else 18)
+
 func refresh() -> void:
+	refresh_sampling()
 	var active := Video.current_preset()
-	badge.text = active+" quality"
+	badge.text = active
 	var x:=43
 	for preset in presets:
 		var button:Button=presets[preset]
@@ -334,14 +376,14 @@ func refresh() -> void:
 		if key=="reflections" and Video.reflection_limit==0:locked=true
 		row.prev.visible = not locked
 		row.next.visible = not locked
-		row.value.disabled = locked
-		row.value.mouse_default_cursor_shape = CURSOR_ARROW if locked else CURSOR_POINTING_HAND
 		for step in [-1,1]:
 			var arrow_button: Button = row.prev if step<0 else row.next
 			arrow_button.disabled = locked or next_value(key,step)==null
 			arrow_button.modulate.a = .28 if arrow_button.disabled else 1.0
 			arrow_button.mouse_default_cursor_shape = CURSOR_ARROW if arrow_button.disabled else CURSOR_POINTING_HAND
-		if row.next.disabled:row.value.mouse_default_cursor_shape = CURSOR_ARROW
+		row.value.disabled = row.next.disabled
+		row.value.add_theme_color_override("font_disabled_color",DIM if locked else CREAM)
+		row.value.mouse_default_cursor_shape = row.next.mouse_default_cursor_shape
 		if automatic:
 			var tech := "DLSS" if Video.dlss_enabled() else "FSR"
 			var ratio: float = Video.RATIOS[Video.values.dlss if Video.dlss_enabled() else Video.values.fsr]
@@ -373,7 +415,8 @@ func next_value(key: String,direction: int) -> Variant:
 	return choices[index] if index>=0 and index<choices.size() else null
 
 func change(key: String,direction: int) -> void:
-	if not rows.has(key) or (key not in Video.APPEARANCE and rows[key].value.disabled):return
+	if not rows.has(key) or key in Video.APPEARANCE:return
+	if (rows[key].prev if direction<0 else rows[key].next).disabled:return
 	var value: Variant = next_value(key,direction)
 	if value == null:return
 	if key == "size":
@@ -412,13 +455,9 @@ func restore() -> void:
 func set_preset(preset: String) -> void:
 	if preset not in Video.available_presets():return
 	Video.preset(preset)
-	hint.text = {
-		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
-		"Balanced":"Native resolution, 2× MSAA and fine surface textures.",
-		"High":"Room lights, soft corner shading, sharp sun shadows and normal maps.",
-		"Ultra":"Adds contact and fixture shadows, nearby streetlight and headlight shadows, and parallax detail.",
-		"Ultra RT":"Keeps Ultra shadows and traces indirect light and reflections."
-	}[preset]
+	hint.text = PRESET_HINTS[preset]
+	if Video.temporal() and preset in ["Performance","Balanced"]:
+		hint.text += " "+temporal_hint()
 	apply(false)
 
 func apply(resize_window: bool) -> void:

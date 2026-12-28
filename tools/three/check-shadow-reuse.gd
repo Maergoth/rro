@@ -240,6 +240,11 @@ func home() -> void:
 	await drain()
 	cache.ensure(view)
 	check(cache.restored and cache.rebuilt==0 and image(cache)==original,"Home mask did not reload")
+	# Looking up the stair legitimately places the chair above. Once
+	# visible, it must survive edits to this floor without a rebuild.
+	var landing:Node=view.landing_views.get(1)
+	check(is_instance_valid(landing),"Missing upstairs preview at the stair")
+	view.writes=0
 	var plan:=draft.plan.duplicate(true)
 	plan.objects[0].x+=3
 	draft.floors[0]=plan
@@ -255,6 +260,7 @@ func home() -> void:
 	view.writes=0
 	view.refresh()
 	check(not desk.visible and not view.writes,"Refreshing restored a held item or overwrote unchanged pieces")
+	check(is_instance_valid(landing) and view.landing_views.get(1)==landing,"Ground floor edit rebuilt the next landing")
 	compare(view,"Holding a piece")
 	view.clear_ghost()
 	view._update_shadows()

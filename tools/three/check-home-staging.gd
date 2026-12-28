@@ -267,7 +267,8 @@ func run() -> void:
 	early.setup(draft)
 	early.perspective(true)
 	check(not early.prepared_room and early.placements.size()==1000 and early.motion.map==draft.collision(),"Direct early admission lost a partial room")
-	check(wall_snapshot(early)==walls and early.fixed_shadows._last.pixels==prior,"Staging changed wall poses or floor mask pixels")
+	check(wall_snapshot(early)==walls,"Staging changed wall poses")
+	check(early.fixed_shadows._last.pixels==prior,"Staging changed floor mask pixels")
 	early.free()
 	trip.free()
 	await process_frame

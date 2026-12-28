@@ -53,7 +53,12 @@ for(const {id:listingId} of d.listings){
     out("constructed");
   }
   if(listingId==="cottage"){
-    action("save",{layout:{...d.home.layout,objects:[{id:"new-1",definitionId:"bed",x:0,y:1,rotation:0},{id:"new-2",definitionId:"sofa",x:0,y:10,rotation:90}]}});
+    // Keep the bedroom drag path clear. The sitting area is on the east
+    // side of the cottage, opposite the enclosed bathroom on the west.
+    action("save",{layout:{...d.home.layout,objects:[
+      {id:"new-1",definitionId:"bed",x:0,y:1,rotation:0},
+      {id:"new-2",definitionId:"sofa",x:14,y:9,rotation:90}
+    ]}});
     out("furnished");
     // Leave two pieces explicitly stored for the later inventory fixture.
     action("save",{layout:{...d.home.layout,objects:[]}});

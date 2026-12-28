@@ -40,6 +40,46 @@ static func offsets(count:int,doors:PackedInt32Array,fit:float) -> PackedFloat32
 				if absf(shift)>absf(cuts[i]):cuts[i]=shift
 	return cuts
 
+# A perpendicular panel terminates the run. Leave the jamb at that
+# junction, instead of stealing part of the partition across the corner.
+static func trim_junctions(cuts:PackedFloat32Array,spans:Dictionary,row:int) -> void:
+	var across:=row>=0
+	var normal:=Vector2i.DOWN if across else Vector2i.RIGHT
+	for i in cuts.size():
+		if cuts[i]==0.:continue
+		var joint:=Vector2i(i*2,row) if across else Vector2i(-1-row,i*2)
+		if not spans.has(joint-normal) and not spans.has(joint+normal):continue
+		# Fitted lots can borrow a fraction of several panels. Stop the
+		# entire taper on the far side of the junction.
+		var direction:=1 if cuts[i]>0 else -1
+		var j:=i
+		while j>=0 and j<cuts.size() and cuts[j]*direction>0.:
+			cuts[j]=0.
+			j+=direction
+
+static func for_spans(spans:Dictionary,size:Vector2i,doorway_fit:float) -> Dictionary:
+	# Index by wall line once. Quarter-metre centres are always odd along
+	# the wall, even perpendicular to it, including opposite edge labels.
+	var cuts:={}
+	for at:Vector2i in spans:
+		if not spans[at].open:continue
+		var horizontal:=at.x%2!=0
+		var row:=at.y if horizontal else -at.x-1
+		if not cuts.has(row):cuts[row]=PackedInt32Array()
+		cuts[row].append((at.x if horizontal else at.y)>>1)
+	for row:int in cuts:
+		cuts[row]=offsets(size.x if row>=0 else size.y,cuts[row],doorway_fit)
+		var line:=row if row>=0 else -row-1
+		if line>0 and line<(size.y if row>=0 else size.x)*2:
+			trim_junctions(cuts[row],spans,row)
+	return cuts
+
+static func edge_offset(cuts: Dictionary,at: Vector2i,step: Vector2i) -> float:
+	var row:=at.y if step.x else -at.x-1
+	if not cuts.has(row):return 0.
+	var i:=(at.x if step.x else at.y)>>1
+	return cuts[row][i+1] if step.x+step.y>0 else -cuts[row][i]
+
 const HEIGHT:=2.16
 
 func _init() -> void:

@@ -117,6 +117,8 @@ func prepare_key() -> void:
 
 func sample_key() -> void:
 	key.basis=Basis.looking_at(-weather.sun)
+	# Cloud cover can change the contact shadow with the camera stationary.
+	last_gaze=Vector3.ZERO
 	# Clouds scatter the direct beam, rain dims it and sunset fades it.
 	var front:=smoothstep(.05,1.,weather.cloud)
 	key.light_energy=weather.daylight*(1.-.84*front*front)*(1.-.63*weather.rain)*smoothstep(.0,.16,weather.sun.y)
@@ -168,14 +170,7 @@ func refresh(street,now:int) -> void:
 			continue
 		fabric.set_shader_parameter("outdoor_tint",daylight)
 		fabric.set_shader_parameter("street_power",key.light_energy)
-	# Dry streets already reflect through the glass and finish shaders.
-	# Request the extra screen pass only while a film of water is present.
-	if street.street_sky:
-		if weather.rain>.04 and last_reflections>0 and Video.fsr_available:
-			street.street_sky.ssr_max_steps=48
-			street.street_sky.ssr_depth_tolerance=.12
-			street.street_sky.ssr_enabled=true
-		elif street.street_sky.ssr_enabled:street.street_sky.ssr_enabled=false
+	rain_reflections(street.street_sky)
 	for material:ShaderMaterial in [street.paint,street.asphalt]:set_weather(material)
 	if street.horizon.material.shader:
 		var previous=street.horizon.material.get_shader_parameter("visibility_km")
@@ -197,6 +192,17 @@ func refresh(street,now:int) -> void:
 			if cabin.mirrors:cabin.mirrors.trim.set_shader_parameter("day",weather.daylight)
 	next_sample=now+2000
 
+func rain_reflections(sky:Environment) -> void:
+	# Dry streets already reflect through the glass and finish shaders.
+	# Request the extra screen pass only while a film of water is present.
+	if not sky:return
+	var wet:=weather.rain>.04 and last_reflections>0 and Video.fsr_available
+	if sky.ssr_enabled==wet:return
+	if wet:
+		sky.ssr_max_steps=48
+		sky.ssr_depth_tolerance=.12
+	sky.ssr_enabled=wet
+
 func set_weather(material:ShaderMaterial,distant:=false) -> void:
 	material.set_shader_parameter("sun",weather.sun)
 	material.set_shader_parameter("horizon",weather.horizon)
@@ -217,12 +223,15 @@ func update(street,window:bool) -> void:
 		refresh(street,now)
 	field.upload(now,street.batches)
 	if not window:ground_walkers(street)
-	# The short contact ray in the existing depth pass needs the same sun
-	# in camera space. Keep depth AO when the sun is below the horizon.
 	if window or not street.vehicle_renderer:return
-	var gaze:Vector3=street.lens.basis.inverse()*weather.sun
+	aim_contacts(street.lens,street.vehicle_renderer.strokes)
+
+# The short contact ray in the existing depth pass needs the same sun
+# in camera space. Keep depth AO when the sun is below the horizon.
+func aim_contacts(lens:Camera3D,ink:ShaderMaterial) -> void:
+	var gaze:Vector3=lens.basis.inverse()*weather.sun
 	if gaze.is_equal_approx(last_gaze):return
 	last_gaze=gaze
-	street.vehicle_renderer.strokes.set_shader_parameter("street_ink",true)
-	street.vehicle_renderer.strokes.set_shader_parameter("key_direction",gaze)
-	street.vehicle_renderer.strokes.set_shader_parameter("key_energy",key.light_energy)
+	ink.set_shader_parameter("street_ink",true)
+	ink.set_shader_parameter("key_direction",gaze)
+	ink.set_shader_parameter("key_energy",key.light_energy)

@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {midnight,worldDate} from "./calendar.js";
 import {newId,transaction} from "./database.js";
-import {construction,encodeHomePlan,furnishings,furnitureById,homeFloors,homePlan,openParcel,prepareHome,saleValue,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {construction,encodeHomePlan,furnishings,furnitureById,homeFloors,homePlan,openParcel,prepareHome,saleValue,storageLimit,terraceFittings,type HomeLayout,type OwnedItem} from "./home-layout.js";
 import {exteriorDoor,homeSnapshot,readResidencePlan} from "./home-snapshot.js";
 import {homeTerms,loanSummary,openLoan,payInstallment} from "./home-loan.js";
 import {assertCanShop,assertOffClock,wardrobeSummary} from "./style-shop.js";
@@ -13,7 +13,7 @@ import {regionalTime} from "./regional-time.js";
 import {wallet} from "./wallet.js";
 import {Parlor} from "./parlor.js";
 import {requireCityGround,requireSign} from "./property-sign.js";
-import {cityHome,cityLot,getCity,isCityLot,localLandFactor,type CityLot} from "./city-world.js";
+import {cityHome,cityHouses,cityLot,getCity,isCityLot,localLandFactor,type CityLot} from "./city-world.js";
 import {cityPlayer,doorstep} from "./city-presence.js";
 import {ensureCityPresence,resumeCity,saveReturn} from "./city-presence-store.js";
 
@@ -76,28 +76,7 @@ function familyPlan(){
   };
   // The study is the player's bedroom. Family possessions never enter the
   // character's collection, including when an old lease ends with items stored.
-  place("bed",2,0);
-  place("nightstand",1,0);
-  place("wardrobe",6,0);
-  place("dresser",0,5);
-  place("bed",0,8);
-  place("nightstand",3,8);
-  place("desk",1,14);
-  place("chair",2,13);
-  place("bookcase",4,14);
-  place("toilet",13,0);
-  place("shower",16,0);
-  place("range",10,0);
-  place("fridge",10,3);
-  place("sink",16,5,90);
-  place("table-two",7,4);
-  place("chair",6,4,270);
-  place("chair",9,5,90);
-  place("sofa",16,10,90);
-  place("coffee-table",14,11,90);
-  place("tv",10,9,270);
-  place("floor-lamp",16,14);
-  place("plants",6,8);
+  terraceFittings(place,false,true);
   return plan;
 }
 
@@ -491,12 +470,46 @@ function pack(row:Residence){
 function surveyPlan(offer:ReturnType<typeof listings>[number],site?:CityLot){
   const layout=site&&cityHome(site)?.layout;
   if(!layout)return homePlan(offer);
+  return deedPlan(layout);
+}
+
+function deedPlan(layout:HomeLayout){
   // The catalog is shared across cities. A saved plan must never mutate
   // another preview. Fixtures can be moved or stored but convey with the
   // deed, so cycling through short leases cannot mint saleable inventory.
   const plan=structuredClone(layout);
   for(const level of homeFloors(plan))for(const item of level.objects)item.id="deed-"+item.id;
   return plan;
+}
+
+// Only the exact, unedited layouts shipped with the original street
+// catalogue qualify. A moved chair, stored fixture, changed switch or
+// painted panel makes a home ineligible. Preserve all IDs used by beds,
+// cabinets and wardrobes, and do not repack the resident's inventory.
+export function retrofitStockHomes(db:Database){
+  if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES ('fitted_kitchens_v1','1')").run().changes)return;
+  const stock=new Map<string,()=>HomeLayout>([
+    ["016a77431f776a8269f30ba193aa7d49def5e89fc9ccb32a9a01c509396db968",familyPlan],
+    ["f49998479ef19708fbe35fac1cbbb8b5e596809f396cd0246cf8ee6f01c9606f",()=>deedPlan(cityHouses.studio.layout)],
+    ["94b3fc2fc5b23291bf7669613af13f1f025b4cb672ec649bd9f12f4aadfc9c26",()=>deedPlan(cityHouses.cottage.layout)],
+    ["09fb33f95844d6ef1688356c6484155c8cc746dac4ecb703643946e1cb23f796",()=>deedPlan(cityHouses.terrace.layout)],
+    ["bf6943befdfd478fa84ad1c9d98f2419327445a641c70f3a4d763db063a85982",()=>deedPlan(cityHouses.manors[0]!.layout)],
+    ["015d4702813d5f9b81f83860deb704ca13e411a1bb4ae659a3637528f950104a",()=>deedPlan(cityHouses.manors[1]!.layout)],
+    ["e5d93b28c2c9639246e7dc911c21aa3f8ae00edcefe83dfa75e82c3983847d74",()=>deedPlan(cityHouses.manors[2]!.layout)]
+  ]);
+  const read=db.prepare("SELECT listing_id,layout_json,json_array_length(storage_json) AS stored FROM player_housing WHERE character_id=?");
+  const save=db.prepare("UPDATE player_housing SET layout_json=?,bonuses_json=?,version=version+1 WHERE character_id=?");
+  for(const {character_id} of db.prepare("SELECT character_id FROM player_housing WHERE listing_id IN ('family','studio','house','manor')").all()){
+    const row=read.get(character_id!)!;
+    const json=String(row.layout_json);
+    const replacement=stock.get(createHash("sha256").update(json).digest("hex"));
+    if(!replacement)continue;
+    const plan=replacement();
+    const ids=new Map(homeFloors(plan).flatMap(f=>f.objects.map(o=>[o.id,o.definitionId] as const)));
+    if(ids.size+Number(row.stored)>storageLimit||homeFloors(JSON.parse(json)).some(f=>f.objects.some(o=>ids.get(o.id)!==o.definitionId)))continue;
+    const bonuses=prepareHome(homeModel(String(row.listing_id)),plan,[],false,plan).bonuses;
+    save.run(encodeHomePlan(plan),JSON.stringify(bonuses),character_id!);
+  }
 }
 
 // Try the previous spots once on arrival. Only server-packed belongings have

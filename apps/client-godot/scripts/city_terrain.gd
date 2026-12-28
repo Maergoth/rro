@@ -25,6 +25,12 @@ var turn:Vector2
 var beach:Vector2
 var pads:={}
 var axes:={}
+# Four wheels sample twelve mesh vertices per car per tick. Keep the
+# exact heights of recent vertices, never quantized wheel positions.
+const VERTEX_LIMIT:=4096
+var vertex_cache:={}
+var vertex_order:=PackedVector2Array()
+var oldest_vertex:=0
 var focus:=EMPTY
 var waiting:Array[Vector2i]=[]
 var jobs:Dictionary={}
@@ -46,6 +52,7 @@ func configure(project:Dictionary,trip:Dictionary,paint:ShaderMaterial) -> void:
 	waiting.clear()
 	pads.clear()
 	axes.clear()
+	clear_vertices()
 	focus=EMPTY
 	network=project.network
 	survey=Survey.new()
@@ -59,6 +66,7 @@ func configure(project:Dictionary,trip:Dictionary,paint:ShaderMaterial) -> void:
 	piers=project.get("piers",[])
 	for pier:Dictionary in piers:Pier.install(self,pier)
 	ground=paint.duplicate() as ShaderMaterial
+	preload("res://scripts/outdoor_surfaces.gd").bind(ground)
 	ground.set_shader_parameter("ground",true)
 	ground.set_shader_parameter("atlas_ground",true)
 	ground.set_shader_parameter("atlas_belt",belt)
@@ -79,6 +87,12 @@ func configure(project:Dictionary,trip:Dictionary,paint:ShaderMaterial) -> void:
 func install_sun(paint:ShaderMaterial,daylight:Weather,sun:DirectionalLight3D) -> void:
 	lighting.install(paint,ground,daylight,sun)
 	if not sun.get_parent():add_child(sun)
+	add_to_group("room_lights")
+
+func refresh_lighting() -> void:
+	# The graphics panel pauses district streaming. Preview the new shadows
+	# and bounce on the current sky without advancing weather or simulation.
+	if is_instance_valid(lighting.light.key):lighting.sync_sun()
 
 func register_block(block:Node3D) -> void:
 	lighting.register(block)
@@ -97,6 +111,7 @@ func add_pad(bounds:Rect2,level_m:float,shoulder_m:=8.) -> void:
 	var last:=tile_at(shape.end)
 	var pad:={"box":bounds,"y":level_m,"reach":shoulder_m}
 	if pads.get(first,[]).has(pad):return
+	if vertex_cache:clear_vertices()
 	if jobs:
 		cancel_jobs()
 		focus=EMPTY
@@ -142,8 +157,25 @@ func water_at(at:Vector2) -> bool:
 func sample_at(at:Vector2) -> float:
 	return Patch.sample_at(at,pads,elevation)
 
+func clear_vertices() -> void:
+	vertex_cache.clear()
+	vertex_order.clear()
+	oldest_vertex=0
+
 func vertex_height(p:Vector2) -> float:
-	return Patch.vertex_height(p,pads,elevation)
+	# Only the main-thread height_at sampler uses this ring. Patch workers
+	# continue to read their own immutable snapshot, including seam rules.
+	var cached:Variant=vertex_cache.get(p)
+	if cached!=null:return cached
+	var h:=Patch.vertex_height(p,pads,elevation)
+	if vertex_order.size()<VERTEX_LIMIT:
+		vertex_order.append(p)
+	else:
+		vertex_cache.erase(vertex_order[oldest_vertex])
+		vertex_order[oldest_vertex]=p
+		oldest_vertex=(oldest_vertex+1)%VERTEX_LIMIT
+	vertex_cache[p]=h
+	return h
 
 # Match the actual mesh triangle, even near a steep shoulder or when a
 # player queries the elevation before the streamed tile has been built.

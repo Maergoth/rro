@@ -16,11 +16,27 @@ const H:=Facade.STOREY
 const FACE:float=Stair.END+.12
 const KEY:=[["c4c5be","36596c","d64b36"],["9c9e9c","274052","197e90"],["ba8f71","473f47","d69232"],["e3d8c4","576571","7d3d51"]]
 
+static func closed(block,stair:Stair,occupied:Array) -> void:
+	# The only shared geometry that changes with the active landing.
+	# Leave 50 mm above the infill for the upstairs 38 mm floor finish.
+	var seed_id:=posmod(hash(stair.site),100001)
+	var band:String=KEY[posmod(hash(stair.site),KEY.size())][1]+Tag.METAL
+	for i in stair.levels:
+		if i in occupied:continue
+		var y:=H*i
+		if i<stair.end_flight:stair.closed_door(block,y)
+		var infill:=H-.05
+		var side_glass:=WARM if posmod(seed_id+i*13+1,7)<3 else GLAZE
+		stair.part(block,0.,y+infill*.5,-1.96,6.34,infill,4.05,band)
+		stair.part(block,0.,y+H*.52,-4.04,5.4,H*.72,.13,side_glass)
+		stair.part(block,0.,y+H*.52,-4.12,.1,H*.77,.11,STEEL)
+
 static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	var door:=Vector2(place.x+block.door_offset(place),place.z+lot.facing*Facade.FRONT)
 	var stair:=Stair.new(place,door)
 	block.apartments_by_id[lot.id]=stair
-	stair.build(block,0,place.sharedFloors)
+	stair.build(block,0,range(stair.levels))
+	if not place.get("separateFlats",false):closed(block,stair,place.sharedFloors)
 	stair.barrier(block,-.25,-2.,5.,4.)
 	var seed_id:=posmod(hash(lot.id),100001)
 	var scheme:Array=KEY[posmod(hash(lot.id),KEY.size())]
@@ -88,14 +104,12 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			stair.part(block,flank,top-H*.47,rear-.036,wing*.69,H*.62,.095,side_glass)
 			stair.part(block,flank,top-H*.82,rear-.092,wing*.83,.13,.27,band)
 			if s<0.:continue
-			var apron:=-4.-rear
-			stair.part(block,0.,top-H+.02,rear+apron*.5,6.38,.17,apron+.14,tile)
+			# Stop the balcony at the back wall. Its lip and the metal
+			# ceiling over the lobby must not overlap the flat's oak tiles.
+			var apron:=-4.04-rear
+			stair.part(block,0.,top-H+.02,rear+apron*.5,6.38,.17,apron,tile)
 			stair.part(block,0.,top-H+.51,rear,6.36,.89,.115,band)
 			stair.part(block,0.,top-H+1.,rear,6.4,.079,.15,STEEL)
-			if i not in place.sharedFloors:
-				stair.part(block,0.,top-H*.5,-1.96,6.34,H,4.05,band)
-				stair.part(block,0.,top-H*.48,-4.04,5.4,H*.72,.13,side_glass)
-				stair.part(block,0.,top-H*.48,-4.12,.1,H*.77,.11,STEEL)
 		var depth:float=FACE-Stair.LAND-.12
 		stair.part(block,mid,(height+start)*.5,FACE-depth*.5,w,height-start,depth,band)
 		if s<0.:

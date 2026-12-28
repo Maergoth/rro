@@ -39,6 +39,118 @@ func bind_room() -> void:
 	observer.staged=district.dining
 	observer.ready_room=true
 
+# The city and the service floor use one world. Suspend the street journey
+# while the shift owns the player, including while choosing a duty at the door.
+var room_frame:=Transform3D.IDENTITY
+
+func matches(region:String,id:String) -> bool:
+	return city.region==region and id==district.trip.restaurantId and is_instance_valid(observer.staged)
+
+func retain() -> void:
+	generation+=1
+	pending=""
+	city.game.retained_city=city
+	city.leave_street()
+	city.process_mode=Node.PROCESS_MODE_DISABLED
+	city.hide()
+	city.view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	# The player presence channel is closed. A frozen pedestrian or driver
+	# must not stand outside as a second copy of someone now serving inside.
+	for id:String in city.peers.others.keys():
+		if not id.ends_with("/park"):city.peers.remove(id)
+
+func accepts(state:Dictionary) -> bool:
+	var house:Dictionary=state.get("restaurant",{})
+	var plan:Dictionary=state.get("layout",{})
+	if not plan or not matches(house.get("regionId",city.region),house.get("id","")):return false
+	return observer.staged.layout_signature(plan,house)==observer.staged.map_hash
+
+func _align(frame:Transform3D) -> void:
+	# Shift cameras and tools work in restaurant coordinates. Move the
+	# surrounding block as one unit, keeping lighting in survey coordinates.
+	district.transform=frame.affine_inverse()
+	for surface:ShaderMaterial in district.ground.lighting.surfaces:
+		surface.set_shader_parameter("to_street",frame)
+
+func take(state:Dictionary):
+	var room:=observer.staged
+	observer.handed_off=true
+	observer._transfer_cast(true,state)
+	room_frame=room.room.transform
+	room.room.transform=Transform3D.IDENTITY
+	_align(room_frame)
+	# Both cameras see the shared world, including each other's ink quad.
+	if city.vehicle_renderer:city.vehicle_renderer.hide()
+	room.renderer.show()
+	room.viewport_3d.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+	room.process_mode=Node.PROCESS_MODE_INHERIT
+	return room
+
+func advance(dt:float,state:Dictionary) -> void:
+	if not observer.handed_off or not state:return
+	# The camera still sees this street through the windows. Use the shift
+	# clock and crew for local street activity without a second subscription.
+	var clock:Dictionary=state.get("shift",{}).get("service",{})
+	if clock and clock!=district.clock:
+		district.clock=clock
+		district.daylight._sample(clock)
+		district.ground.lighting.sync_sun()
+	if state.has("dutySlots") and not is_same(state.dutySlots,observer.occupants.get("roster")):
+		observer.occupants.roster=state.dutySlots
+		observer.occupants.frame={"dutySlots":state.dutySlots.filter(func(slot):return slot.get("npc") is Dictionary)}
+	# Only parked cars remain here. Complete pending imports, but don't
+	# expire cars merely because the street reports have been suspended.
+	city.peers.build_step()
+	city.walkers.step(dt)
+	city.traffic.tick(dt)
+
+func return_room() -> void:
+	if observer.handed_off:
+		var room:=observer.staged
+		if city.game.realtime.look_received.is_connected(room.set_look):
+			city.game.realtime.look_received.disconnect(room.set_look)
+		room.process_mode=Node.PROCESS_MODE_DISABLED
+		room.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		room.hide()
+		if is_instance_valid(room.guest_view):room.guest_view.setting.queue_free()
+		room.guest_view=null
+		room.eye_level(true)
+		room.renderer.hide()
+		if city.vehicle_renderer:city.vehicle_renderer.show()
+		observer._transfer_cast(false)
+		room.update_snapshot({"layout":observer.floor_plan,"restaurant":district.trip.room.restaurant,
+			"serverTime":0,"shift":{"service":district.clock,"lightLevel":room.light_level}},"",true)
+		room.reparent(district,false)
+		room.room.transform=room_frame
+		_align(Transform3D.IDENTITY)
+		room.viewport_3d.size=Vector2i(2,2)
+		observer.handed_off=false
+		if district.shop:room.lobby.hold=.6
+		# Show the surveyed exit while waiting for the new street journey.
+		# Its reply can still move the player clear of an occupied kerb.
+		var access:Dictionary=district.trip.access
+		var normal:Vector2=district.point(access.doorNormal)
+		city.player=district.point(access.path[-1])
+		district.gallery=city.vehicle_elevation(city.player)
+		city.aim=atan2(normal.x,normal.y)
+		city.tilt=-.08
+		city.update_camera()
+	visit={}
+	city.destination={}
+	city.busy=false
+	city.process_mode=Node.PROCESS_MODE_INHERIT
+	city.view.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+	city.show()
+	city.camera.current=true
+
+func can_resume(data:Dictionary) -> bool:
+	var trip:Dictionary=data.trip
+	var saved:Dictionary=data.vehicle if data.get("vehicle") else {}
+	return data.revision==city.revision and trip.restaurantId==district.trip.restaurantId \
+		and trip.get("planRevision")==district.trip.get("planRevision") and trip.access==district.trip.access \
+		and accepts(trip.room) and saved.get("id")==city.vehicle.get("id") \
+		and saved.get("vehicle")==city.vehicle.get("vehicle") and saved.get("paintSeed")==city.vehicle.get("paintSeed")
+
 func owns(id:String) -> bool:
 	for venue:Dictionary in city.game.bootstrap.get("ownedRestaurants",[]):
 		if venue.id==id and venue.regionId==city.region:return true

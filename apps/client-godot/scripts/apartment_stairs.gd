@@ -31,10 +31,9 @@ func _init(place:Dictionary,threshold:Vector2) -> void:
 	levels=maxi(2,int(place.apartmentStories))
 	unit=int(place.get("apartmentFloor",0))
 	end_flight=levels
-	if place.has("landing"):
-		var landing:int=place.landing
-		first_flight=maxi(0,landing-1)
-		end_flight=mini(levels,landing+2) if landing>0 else 0
+	# A driving shell only needs the approach. On foot retain all runs
+	# as one static batch, independent of the active apartment doors.
+	if place.get("landing",1)==0:end_flight=mini(2,levels)
 	site=place.id
 	stock=place.kind=="scenery"
 
@@ -71,25 +70,28 @@ func build(block,private_floors:int,occupied:Array=[]) -> void:
 	barrier(block,0.,LAND+RUN*.5,.10,RUN)
 	for s in [-1.,1.]:
 		barrier(block,s*HALF,(LAND+END)*.5,.10,END-LAND)
-	if not stock:
+	var shared_core:=not stock and private_floors==0 and occupied.size()==levels
+	if not stock and not shared_core:
 		geometry(block,private_floors,occupied)
 		plaques(block)
 		return
-	# Empty walk-ups have identical rails, steps and closed doors. Compute
-	# each profile once and insert it into the normal material/shadow batch.
-	var key:=Vector2i(levels,int(facing))
+	# A nearby tower shares its stair profile with every tower of the
+	# same height and orientation. Its doors live in the flat batch.
+	var key:=Vector3i(levels,int(facing),end_flight if shared_core else 0)
 	if not profiles.has(key):
 		var prototype:=preload("res://scripts/scenery.gd").new()
 		var offset:=origin
 		origin=Vector2.ZERO
-		geometry(prototype,0,[])
+		geometry(prototype,0,occupied if shared_core else [])
 		origin=offset
+		if profiles.size()>=24:profiles.erase(profiles.keys()[0])
 		profiles[key]=prototype._boxes
 		prototype.free()
 	var translation:=Vector3(origin.x,0.,origin.y)
 	var boxes:Array=block._boxes
 	for part_data:Array in profiles[key]:
 		boxes.append([part_data[0].translated(translation),part_data[1]])
+	if shared_core:plaques(block)
 
 func plaques(block) -> void:
 	if labeled:return
@@ -106,6 +108,12 @@ func plaques(block) -> void:
 		plate.visibility_range_end=14.
 		block.add_child(plate)
 
+func closed_door(block,y:float) -> void:
+	part(block,0.,y+1.09,.064,1.15,2.18,.14,RAIL)
+	part(block,0.,y+1.04,.15,.96,2.08,.068,"715543"+Tag.WOOD)
+	for h in [.48,1.46]:part(block,0.,y+h,.19,.72,.76,.04,GRIP)
+	part(block,.39,y+1.03,.225,.14,.05,.10,"d6c399"+Tag.METAL)
+
 func geometry(block,private_floors:int,occupied:Array) -> void:
 	for s in [-1.,1.]:
 		for z in [LAND,END]:
@@ -121,10 +129,7 @@ func geometry(block,private_floors:int,occupied:Array) -> void:
 				part(block,s*HALF,y+.94,LAND*.5,.085,.085,LAND,GRIP)
 				for k in 5:part(block,s*HALF,y+.47,.15+k*.3,.05,.94,.05,RAIL)
 		if (floor_index<unit or floor_index>=unit+private_floors) and not floor_index in occupied:
-			part(block,0.,y+1.09,.064,1.15,2.18,.14,RAIL)
-			part(block,0.,y+1.04,.15,.96,2.08,.068,"715543"+Tag.WOOD)
-			for h in [.48,1.46]:part(block,0.,y+h,.19,.72,.76,.04,GRIP)
-			part(block,.39,y+1.03,.225,.14,.05,.10,"d6c399"+Tag.METAL)
+			closed_door(block,y)
 		# Small enamel plaques are legible from the landing. Keep the
 		# owner's name and permission state out of public geometry.
 		part(block,.91,y+1.51,.10,.52,.30,.068,RAIL)

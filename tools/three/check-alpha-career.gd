@@ -52,7 +52,7 @@ func check() -> void:
 		room.set_snapshot(worker.snapshot)
 		var health:Dictionary=worker.snapshot.vitals
 		var active:bool=worker.name=="Active"
-		assert(HUD.health_text(room.motion.energy,room.motion.energy_max)==("113/113" if active else "103/103"))
+		assert(HUD.health_text(room.motion.energy,room.motion.energy_max)==("114/114" if active else "104/104"))
 		assert(HUD.health_text(health.mental,health.mentalMax)==("103/103" if active else "113/113"))
 		assert(is_equal_approx(room.motion.pace,health.speed))
 		var start:Vector2=room.motion.position

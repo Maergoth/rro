@@ -15,6 +15,7 @@ import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
 import {apartmentUnit,ensureAddresses} from "./district-lots.js";
 import {retainApartmentSites} from "./city-world.js";
+import {retrofitStockHomes} from "./housing.js";
 import {inTravelLane,TOW_DELAY} from "./street-parking.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
 import {auctionWindow,worldDate} from "./calendar.js";
@@ -2360,7 +2361,7 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     if(db.prepare("SELECT 1 FROM pragma_table_info('personal_ownership') WHERE name='monthly_cents'").get())
       db.exec("UPDATE personal_ownership SET monthly_cents=ROUND(monthly_cents/10.0) WHERE source='vehicle'");
   });
-  transaction(db,()=>{retainApartmentSites(db);ensureAddresses(db);});
+  transaction(db,()=>{retainApartmentSites(db);ensureAddresses(db);retrofitStockHomes(db);});
   transaction(db, () => {
     // Old unlocks were single ranks. Keep earned tree points and finished
     // builds intact, and shrink only the unused starting budget.

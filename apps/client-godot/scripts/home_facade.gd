@@ -238,9 +238,13 @@ func street_finish(i:int) -> void:
 					part(x,SILL+.052,.123,w+.14,.025,.139,CREAM)
 			else:
 				part(x,STOREY*.5,.079,w,STOREY,.067,wall)
-				if w>1.:
-					for row in 10:part(x,.382+row*.212,.114,w,.022,.01,wall.darkened(.12))
 			if not door:
+				# Furnished homes have a separate outer skin. Match the empty
+				# shell's courses across narrow strips and below the sill.
+				for row in 10:
+					var course:=.382+row*.212
+					if pane and course>SILL-.07:break
+					part(x,course,.114,w,.022,.01,wall.darkened(.12))
 				part(x,.109,.104,w,.219,.086,trim)
 				part(x,.23,.115,w,.038,.083,CREAM)
 			start=end
@@ -524,10 +528,13 @@ func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:P
 			if pane:window(x,w,end-start,first,last,finish)
 			else:
 				part(x,STOREY*.5,0,w,STOREY,.088,wall)
-				if w>1.:
-					for i in 10:
-						part(x,.382+i*.212,.047,w,.016,.012,wall.darkened(.16))
-						part(x,.395+i*.212,.048,w,.01,.013,wall.lightened(.07))
+			# Continue the same courses through the short pieces below
+			# sills and along narrow piers. Stop at the glazing and jambs.
+			for i in 10:
+				var course:=.382+i*.212
+				if pane and course>SILL-.07:break
+				part(x,course,.047,w,.014,.012,wall.darkened(.16))
+				part(x,course+.012,.048,w,.009,.013,wall.lightened(.07))
 			if clear_glass:
 				var outside:Dictionary=kit.rows
 				if ground:kit.rows=lining

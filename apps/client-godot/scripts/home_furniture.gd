@@ -640,17 +640,23 @@ func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 	if id in PREFABS:
 		var model:Node3D=view.place_furniture(parent,PREFABS[id],Vector3.ZERO,{})
 		var entry:Dictionary=view.library.index[model.get_meta("model_key")]
-		if id=="table-two":
-			# The commercial GLB includes two loose chairs. Home chairs have
-			# their own placement, interaction, and collision. Size only the
-			# walnut top to its lot, and set dishes below the brass corners.
+		if id in ["table-two","desk"]:
+			# The restaurant models include chairs. A home places its own
+			# movable seats with their own collision and sitting direction.
 			for seat in entry.seats:
 				var chair:=model.find_child(entry.key+"_"+seat.tag,true,false)
 				if chair:chair.free()
-			var table:=model.find_child(entry.key+"_Mesh",true,false) as MeshInstance3D
-			var bounds:=table.get_aabb().size
-			model.scale=Vector3(w/bounds.x,1.,d/bounds.z)
-			model.set_meta("top",.748)
+			var body:=model.find_child(entry.key+"_Mesh",true,false) as MeshInstance3D
+			var bounds:=body.get_aabb()
+			if id=="desk":
+				# The monitor is on the back edge (-Z). Centre the worktop
+				# without the embedded seat so the keyboard faces the aisle.
+				body.position.z-=bounds.get_center().z
+				model.scale=Vector3(minf(1.,w/bounds.size.x),1.,minf(1.,d/bounds.size.z))
+				model.set_meta("top",entry.max[2])
+			else:
+				model.scale=Vector3(w/bounds.size.x,1.,d/bounds.size.z)
+				model.set_meta("top",.748)
 			return model
 		model.scale=Vector3(minf(1.,w/(entry.max[0]-entry.min[0])),1.,minf(1.,d/(entry.max[1]-entry.min[1])))
 		if id=="chair" and not still:model.set_meta("seat_height",float(entry.seats[0].surface)*.5)

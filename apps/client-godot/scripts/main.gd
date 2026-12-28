@@ -547,7 +547,7 @@ func make_theme() -> Theme:
 	result.set_stylebox("panel", "PanelContainer", panel)
 	return result
 
-func clear_screen() -> void:
+func clear_screen(keep_district:=false) -> void:
 	delivery_receipt={}
 	restroom_job=""
 	game_menu=null
@@ -556,7 +556,9 @@ func clear_screen() -> void:
 	directory_view=null
 	if is_instance_valid(notebook):notebook.close()
 	notebook=null
+	if not keep_district:retained_city=null
 	for child in get_children():
+		if child==retained_city:continue
 		if child != api and child != realtime and child != debug_console and child != fps_counter and child != sound: child.queue_free()
 	screen_root = null
 	title_screen = null
@@ -956,7 +958,7 @@ func show_home(arriving:=false,doorway:=false) -> void:
 		return
 	nav_stack.clear()
 	nav_stack.push_back(show_home)
-	clear_screen()
+	clear_screen(arriving)
 	career_view=preload("res://scripts/career_view.gd").new()
 	add_child(career_view)
 	career_view.setup(self,"home",arriving,doorway)
@@ -984,8 +986,12 @@ func crew_button(restaurant_id: String) -> Button:
 	return button
 
 var city
+var retained_city
 var return_city:Dictionary={}
 var city_region:=""
+
+func _process(delta:float) -> void:
+	if is_instance_valid(retained_city):retained_city.service.advance(minf(delta,.1),latest_snapshot)
 
 func open_city(region:String,arrival:Dictionary={}) -> void:
 	if current_shift_id or not region:return
@@ -995,7 +1001,15 @@ func open_city(region:String,arrival:Dictionary={}) -> void:
 	car_context={}
 	current_home_id=""
 	return_city={}
-	clear_screen()
+	var resume:bool=is_instance_valid(retained_city) and retained_city.service.matches(region,arrival.get("restaurantId",""))
+	if resume:retained_city.service.return_room()
+	clear_screen(resume)
+	if resume:
+		city=retained_city
+		retained_city=null
+		city.arrival=arrival
+		city.begin()
+		return
 	city=preload("res://scripts/city_play.gd").new()
 	add_child(city)
 	city.setup(self,region,arrival)
@@ -1055,6 +1069,7 @@ func travel_to_work(restaurant_id:String,job_role:String,crew_house:Dictionary={
 
 func work_at_door(restaurant_id:String,role_id:String,with_crew:=false) -> void:
 	car_context={}
+	if is_instance_valid(city) and city.service.matches(city.region,restaurant_id):city.service.retain()
 	show_home(true)
 	career_view.open_team("" if with_crew else restaurant_id,role_id,1,restaurant_id)
 
@@ -1133,6 +1148,10 @@ func _enter_shift(shift_id:String) -> void:
 		return
 	if is_instance_valid(travel) and is_instance_valid(travel.dining) and travel.dining.waiting_at_door:
 		travel.dining.retain(self)
+	if is_instance_valid(city) and city.service.matches(city.region,current_restaurant_id):city.service.retain()
+	if is_instance_valid(retained_city) and not retained_city.service.accepts(latest_snapshot):
+		retained_city.queue_free()
+		retained_city=null
 	if is_instance_valid(restaurant_block) and not restaurant_block.matches(current_restaurant_id):release_block()
 	if DisplayServer.get_name()=="headless":
 		realtime.connect_world(api.server_url,api.session_token)
@@ -1147,7 +1166,7 @@ func _enter_shift(shift_id:String) -> void:
 	tree_exiting.connect(cover.queue_free,CONNECT_ONE_SHOT)
 	# A retained street can still incur an expensive first draw when the
 	# room takes over the camera. Settle that view before opening a socket.
-	var walk_in:=is_instance_valid(restaurant_block)
+	var walk_in:=is_instance_valid(restaurant_block) or is_instance_valid(retained_city)
 	if not walk_in:
 		cover.display(latest_snapshot.get("restaurant",{}).get("name","Restaurant"))
 		for i in 2:await RenderingServer.frame_post_draw
@@ -1362,7 +1381,7 @@ func show_shift() -> void:
 	var root:VBoxContainer
 	var top:Container
 	var strip:Container
-	clear_screen()
+	clear_screen(true)
 	if compact:
 		shift_bar=ShiftBar.new()
 		add_child(shift_bar)
@@ -1467,7 +1486,9 @@ func show_shift() -> void:
 		move_child(current_floor,guest_controls.get_index())
 		current_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var prepared=null
-	if is_instance_valid(restaurant_block) and restaurant_block.matches(current_restaurant_id):
+	if is_instance_valid(retained_city):
+		prepared=retained_city.service.take(latest_snapshot)
+	elif is_instance_valid(restaurant_block) and restaurant_block.matches(current_restaurant_id):
 		prepared=restaurant_block.take(latest_snapshot)
 	if current_floor.enable_3d(restaurant_curb if restaurant_curb and restaurant_curb.id==current_restaurant_id else null,prepared):
 		current_floor.look_input.connect(realtime.send_look)

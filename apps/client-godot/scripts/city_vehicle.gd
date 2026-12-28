@@ -22,23 +22,28 @@ var incident:Dictionary={}
 var wet_contact:=false
 var next_impact:=0
 
-func _exit_tree() -> void:
-	if is_instance_valid(renderer):renderer.queue_free()
-
-func park(city,camera:Camera3D,saved:Dictionary={}) -> void:
-	district=city
-	var look:=Look.new()
-	renderer=look
+# The camera owns the depth/ink pass. A test drive or replacement vehicle
+# can coexist with the original car, and the mirrors mask this one pass.
+static func renderer_for(camera:Camera3D) -> Look:
+	var look:=camera.get_node_or_null("CityRenderer") as Look
+	if look:return look
+	look=Look.new()
+	look.name="CityRenderer"
 	camera.add_child(look)
 	look.shaders(false,false,true)
 	look.strokes.set_shader_parameter("enabled",true)
 	look.strokes.set_shader_parameter("choice",0)
+	return look
+
+func park(city,camera:Camera3D,saved:Dictionary={}) -> void:
+	district=city
+	renderer=renderer_for(camera)
 	var spec:=Preparation.select_model(Preparation.catalogue().items,saved.get("vehicle","courier-hatchback-00"))
 	var data:Array=spec.item.variants[spec.index].size
 	size=Vector2(data[0],data[1])
 	body.half_length=size.x*.5
 	body.half_width=size.y*.5
-	var model:=Art.instance(look,spec.item.code,spec.index,null,int(saved.get("paintSeed",7)))
+	var model:=Art.instance(renderer,spec.item.code,spec.index,null,int(saved.get("paintSeed",7)))
 	exterior=model
 	model.rotation.y=PI*.5
 	model.position.y=.027
@@ -61,7 +66,7 @@ func park(city,camera:Camera3D,saved:Dictionary={}) -> void:
 		lot.add_child(parked)
 		parked.position=Vector3(slot.x,.024,slot.z)
 		parked.rotation.y=slot.yaw
-		var guest:=Art.instance(look,spec.item.code,spec.index,null,hash([district.region,i]))
+		var guest:=Art.instance(renderer,spec.item.code,spec.index,null,hash([district.region,i]))
 		guest.rotation.y=PI*.5
 		guest.position.y=.027
 		parked.add_child(guest)

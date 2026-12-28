@@ -122,7 +122,7 @@ func impact_result(ok:bool,data:Dictionary,code:int,body:Dictionary,retry:bool) 
 	apply_reply(data)
 	update_camera()
 
-func setup(host,key:String,where:Dictionary={}) -> void:
+func setup(host,key:String,where:Dictionary={},started_journey:="") -> void:
 	game=host
 	region=key
 	arrival=where
@@ -147,7 +147,8 @@ func setup(host,key:String,where:Dictionary={}) -> void:
 	notice.add_theme_color_override("font_color",Color("ffdf94"))
 	resized.connect(layout_hud)
 	layout_hud()
-	begin()
+	if started_journey:journey=started_journey
+	else:begin()
 
 func layout_hud() -> void:
 	for label:Label in [hint,guide,notice,marker]:
@@ -157,8 +158,8 @@ func layout_hud() -> void:
 
 func begin() -> void:
 	marker.hide()
-	hint.text="Esc    Back"
-	notice.text="Loading your surroundings…"
+	hint.text="" if district else "Esc    Back"
+	notice.text="" if district else "Loading your surroundings…"
 	pending=true
 	journey="%d-%d"%[get_instance_id(),Time.get_ticks_usec()]
 	var request:={"action":"start","regionId":region,"journey":journey}
@@ -173,6 +174,54 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 		notice.text=data.get("error",{}).get("message","Couldn’t load your surroundings.")
 		hint.text=Bindings.hint("E    Retry        Esc    Back")
 		return
+	var returning:=is_instance_valid(district)
+	if returning and not service.can_resume(data):
+		# Reuse the server's new journey and spawn, never a stale floor or
+		# vehicle. The old suspended city no longer owns a street presence.
+		var replacement=get_script().new()
+		queue_free()
+		game.city=replacement
+		game.add_child(replacement)
+		replacement.setup(game,region,arrival,journey)
+		replacement.started(ok,data,_status)
+		return
+	if not returning:build_district(data)
+	player=Vector2(data.spawn.x,data.spawn.z)
+	aim=data.spawn.yaw
+	tilt=-.08
+	# Select the initial stair landing at the saved elevation, including
+	# upstairs reconnects and doorsteps on land below sea level.
+	district.gallery=vehicle_elevation(player) if data.spawn.get("ground") else data.spawn.y
+	district.stream(player,false,returning)
+	if not data.spawn.get("ground"):player=district.parcels.resume(district,player)
+	if returning:
+		if car:
+			vehicle=data.vehicle
+			car.center=Vector2(vehicle.x,vehicle.z)
+			car.yaw=vehicle.yaw
+			car.align()
+			Vehicle.Art.damage(car.exterior,int(vehicle.get("damage",0)))
+		if data.get("energy"):stops.energy.apply(data.energy)
+		stops.stream()
+	else:build_activity(data)
+	connected=true
+	apply_reply(data)
+	update_camera()
+	if not returning:tell(Bindings.hint("WASD    Move        E    Interact        M    Maps        P    Phone        Esc    Menu"),6.)
+	if arrival.get("work"):route_to_work(arrival.work,arrival)
+	elif arrival.get("destination"):route_to(arrival.destination)
+	elif arrival.get("lot"):route_to({"lot":arrival.lot})
+	elif game.phone_services and game.phone_services.pending.get("region")==region:
+		route_to(game.phone_services.pending.place)
+		game.phone_services.pending={}
+	if arrival.get("report"):
+		busy=true
+		game.career_view=preload("res://scripts/career_view.gd").new()
+		add_child(game.career_view)
+		game.career_view.show_curb_report(game,arrival.report,finish_report)
+	else:capture()
+
+func build_district(data:Dictionary) -> void:
 	revision=data.revision
 	district=Neighborhood.new()
 	view.add_child(district)
@@ -192,13 +241,10 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	parcels=district.parcels.parcels
 	for lot:Dictionary in parcels.values():add_sign(lot)
 	sync_homes(data.get("homes",[]))
-	player=Vector2(data.spawn.x,data.spawn.z)
-	aim=data.spawn.yaw
-	# Select the initial stair landing at the saved elevation, including
-	# upstairs reconnects and doorsteps on land below sea level.
-	district.gallery=vehicle_elevation(player) if data.spawn.get("ground") else data.spawn.y
-	district.stream(player)
-	if not data.spawn.get("ground"):player=district.parcels.resume(district,player)
+
+func build_activity(data:Dictionary) -> void:
+	# The street still needs its single contact/ink pass when arriving on foot.
+	create_renderer()
 	if data.get("vehicle"):
 		vehicle=data.vehicle
 		car=Vehicle.new()
@@ -217,22 +263,6 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	walkers.setup(self)
 	service=preload("res://scripts/city_service.gd").new()
 	service.setup(self)
-	connected=true
-	apply_reply(data)
-	update_camera()
-	tell(Bindings.hint("WASD    Move        E    Interact        M    Maps        P    Phone        Esc    Menu"),6.)
-	if arrival.get("work"):route_to_work(arrival.work,arrival)
-	elif arrival.get("destination"):route_to(arrival.destination)
-	elif arrival.get("lot"):route_to({"lot":arrival.lot})
-	elif game.phone_services and game.phone_services.pending.get("region")==region:
-		route_to(game.phone_services.pending.place)
-		game.phone_services.pending={}
-	if arrival.get("report"):
-		busy=true
-		game.career_view=preload("res://scripts/career_view.gd").new()
-		add_child(game.career_view)
-		game.career_view.show_curb_report(game,arrival.report,finish_report)
-	else:capture()
 
 func finish_report() -> void:
 	game.career_view.queue_free()
@@ -282,11 +312,8 @@ func route_to(stop:Dictionary) -> void:
 	tell("This address is no longer available. Choose another stop in Maps.")
 
 func create_renderer() -> void:
-	vehicle_renderer=Look.new()
-	camera.add_child(vehicle_renderer)
-	vehicle_renderer.shaders(false,false,true)
-	vehicle_renderer.strokes.set_shader_parameter("enabled",true)
-	vehicle_renderer.strokes.set_shader_parameter("choice",0)
+	vehicle_renderer=Vehicle.renderer_for(camera)
+	district.ground.lighting.bind_camera(camera,vehicle_renderer.strokes)
 
 func vehicle_elevation(point:Vector2) -> float:
 	return district.ground.height_at(point)
@@ -391,9 +418,10 @@ func report() -> void:
 	elapsed=0.
 	var body:=pose("car" if driving() else "foot")
 	ride.attach(body)
-	game.api.request_json(PATH,HTTPClient.METHOD_POST,body,reported,true)
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,body,reported.bind(journey),true)
 
-func reported(ok:bool,data:Dictionary,_status:int) -> void:
+func reported(ok:bool,data:Dictionary,_status:int,source:String) -> void:
+	if source!=journey:return
 	reporting=false
 	if not connected:return
 	if ok:
@@ -409,11 +437,15 @@ func refresh_homes() -> void:
 	report()
 
 func _exit_tree() -> void:
-	release()
 	if is_instance_valid(view):Video.release_generation(view)
+	leave_street()
+
+func leave_street() -> void:
+	release()
 	if not connected:return
 	stops.refuel.reset()
 	connected=false
+	reporting=false
 	if is_instance_valid(game.api) and game.api.is_inside_tree():
 		game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"leave","regionId":region,"revision":revision,"journey":journey},Callable(),true)
 

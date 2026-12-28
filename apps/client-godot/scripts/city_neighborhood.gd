@@ -252,6 +252,7 @@ func open_restaurant() -> void:
 	dining.diners.sync(dining,frame)
 
 func tick(p:Vector2,dt:float,camera:Camera3D) -> void:
+	if camera and ground:ground.lighting.aim_contacts()
 	for tour:Tour in tours.values():
 		if p.distance_squared_to(tour.door)<6400.:tour.tick(p,gallery,dt,camera)
 	if not dining:return

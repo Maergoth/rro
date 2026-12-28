@@ -331,6 +331,33 @@ export function homePlan(spec:Footprint & {id:string}):HomeLayout {
   return withSwitches({...ground,stairs,upperFloors:Array.from({length:spec.floorCount-1},()=>floorPlan(spec,true))});
 }
 
+// The family flat and the terrace share the same service wall. Keep the
+// fitted kitchen and dining nook together on the east side, with room
+// to stand at each appliance. IDs depend on insertion order.
+export function terraceFittings(put:(id:string,x:number,y:number,rotation?:number)=>void,upper=false,family=false){
+  put("bed",2,0);put("nightstand",1,0);put("wardrobe",5,0);put("dresser",0,5);
+  const extraBed=()=>{put("bed",0,8);put("nightstand",3,8);};
+  const study=()=>{put("desk",1,14,180);put("chair",2,13);put("bookcase",4,15,180);};
+  if(family){extraBed();study();}
+  put("toilet",7,0);put("shower",9,0);
+  if(!family)study();
+  if(!upper){
+    put("range",15,0);put("fridge",11,0);put("sink",13,0);
+    put("table-two",14,5);put("chair",13,5,270);put("chair",16,6,90);
+    put("sofa",16,10,90);put("coffee-table",14,11,90);put("tv",12,10,270);
+    put("floor-lamp",16,14);put("plants",6,8);
+  }else{
+    extraBed();put("bookcase",17,5,90);
+    put("washer",11,0);put("sink",13,0);
+    put("armchair",16,12,90);put("floor-lamp",16,14);put("plants",6,8);
+  }
+  put("vanity",7,4,180);
+  if(upper){
+    put("counter",15,0);put("rug",13,10);
+    put("coffee-table",14,12,90);put("armchair",13,9);put("plants",15,8);
+  }
+}
+
 function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):FloorPlan {
   // The grid reserves the buildable area only. Existing homes (including
   // plots sold with a shell) keep their saved walls and staircase.
@@ -347,8 +374,9 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
   const walls:Wall[]=[],cells:Cell[]=[];
   const entry=Math.floor(width/2),cut=Math.floor(width*.57),depth=Math.floor(height*.54);
   const ranch=id==="ranch",gallery=id==="gallery",manor=id==="manor";
-  const loft=id==="loft",open=loft||id==="studio"||gallery||ranch||manor;
-  const bathWidth=id==="studio"?3:loft||id==="cottage"?4:id==="townhouse"||ranch?5:id==="estate"||gallery||manor?6:0;
+  const cottage=id==="cottage",terrace=id==="townhouse";
+  const loft=id==="loft",open=loft||id==="studio"||gallery||ranch||manor||cottage||terrace;
+  const bathWidth=id==="studio"?3:loft?4:ranch?5:id==="estate"||gallery||manor?6:0;
   const bathDepth=id==="estate"||manor?6:4;
   function wall(x:number,y:number,edge:string,openingType:string,wallStyleId=loft||gallery?"exposed-brick":"painted-plaster"){
     walls.push({x,y,edge,openingType,wallStyleId});
@@ -357,18 +385,36 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
     wall(0,y,"west",y%7===3?"window":"solid");
     wall(width-1,y,"east",y%7===3?"window":"solid");
     for(let x=0;x<width;x++){
-      const kitchen=!upper&&((!open||ranch)&&x>=cut&&y<depth||gallery&&x<10&&y<8||manor&&x>=12&&x<24&&y<9);
+      const kitchen=terrace?x>=11&&y<(upper?4:5):cottage?x>=9&&y<5:
+        id==="studio"?x>=width-3&&y>=height-2:manor?x<12&&y<(upper?4:8):
+        !upper&&((!open||ranch)&&x>=cut&&y<depth||gallery&&x<10&&y<8);
       const wood=id==="estate"||loft||manor?"walnut-plank":gallery&&!upper?"slate-tile":"oak-plank";
-      const bath=(x>=width-bathWidth||manor&&x<bathWidth)&&y<bathDepth;
+      const bath=terrace?x>=7&&x<11&&y<5:cottage?x<5&&y>=7&&y<12:
+        (x>=width-bathWidth||manor&&x<bathWidth)&&y<bathDepth;
       cells.push({x,y,roomTag:"home",surfaceId:bath?"white-hex":kitchen?"terrazzo":wood,walkable:true});
       if(!y)wall(x,y,"north",x%6===2||x%6===3?"window":"solid");
       if(y===height-1)wall(x,y,"south",x===entry?(upper?"window":"door"):frontOpening(x,width));
     }
     if(!open && y<depth)wall(cut-1,y,"east","solid");
   }
+  if(cottage||terrace){
+    // The bedroom and bathroom each have a private door into the hall.
+    // The kitchen has a continuous worktop and opens toward the table.
+    const split=terrace?8:7;
+    for(let y=0;y<split;y++)wall(6,y,"east",y===split-2?"door":"solid");
+    for(let x=0;x<7;x++)wall(x,split-1,"south","solid");
+    if(terrace){
+      for(let y=0;y<5;y++)wall(10,y,"east","solid","subway-tile");
+      for(let x=7;x<11;x++)wall(x,4,"south",x===9?"door":"solid","subway-tile");
+      for(let y=8;y<height;y++)wall(5,y,"east",y===12?"door":"solid","oak-panel");
+    }else{
+      for(let y=7;y<12;y++)wall(4,y,"east",y===9?"door":"solid","subway-tile");
+      for(let x=0;x<5;x++)wall(x,11,"south","solid","subway-tile");
+    }
+  }
   if(!open){
     for(let x=0;x<width;x++){
-      const roomDoor=id==="townhouse"?4:Math.floor(cut/2);
+      const roomDoor=Math.floor(cut/2);
       const kitchenDoor=id==="estate"?cut+1:cut+3;
       wall(x,depth-1,"south",x===roomDoor||x===kitchenDoor?"door":"solid");
     }
@@ -378,12 +424,11 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
     for(let x=width-bathWidth;x<width;x++)wall(x,bathDepth-1,"south",
       x===width-Math.ceil(bathWidth/2)?"door":"solid","subway-tile");
   }
-  // Leave the centre of the entry hall open. The townhouse has a study
-  // off the hall and the estate has a second suite on the opposite side.
-  if(id==="estate"||id==="townhouse"){
+  // The estate has a suite on each side of the entry hall.
+  if(id==="estate"){
     for(let y=depth;y<height;y++){
       wall(entry-4,y,"east",y===height-4?"door":"solid","oak-panel");
-      if(id==="estate")wall(entry+3,y,"east",y===height-4?"door":"solid","oak-panel");
+      wall(entry+3,y,"east",y===height-4?"door":"solid","oak-panel");
     }
   }
   // The ranch's two bedrooms both open into the great room. Harbor

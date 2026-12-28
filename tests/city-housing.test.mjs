@@ -6,7 +6,7 @@ import test from "node:test";
 import {authenticateSession,signup} from "../dist/server/auth.js";
 import {cityPresence} from "../dist/server/city-presence.js";
 import {cityRoomPoint,cityWakePoint} from "../dist/server/city-home-frame.js";
-import {cityBusinesses,cityHome,getCity,localLandFactor} from "../dist/server/city-world.js";
+import {cityBusinesses,cityHome,cityHouses,getCity,localLandFactor} from "../dist/server/city-world.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {phoneFood} from "../dist/server/restaurant-logos.js";
 import {employmentDetails} from "../dist/server/npc-jobs.js";
@@ -14,11 +14,12 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {homeVisit,visitDirectory} from "../dist/server/home-visits.js";
 import {household} from "../dist/server/household.js";
-import {compactHomePlan} from "../dist/server/home-layout.js";
+import {compactHomePlan,furnitureById,homeFloors,reachableForWake} from "../dist/server/home-layout.js";
 import {chooseStartingHome,cityResidences,housing,housingCheckout,housingSummary} from "../dist/server/housing.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {train} from "../dist/server/training.js";
 import {buildDeed} from "../tools/three/deed-fixture.mjs";
+import {residence} from "../tools/three/city-houses.mjs";
 const reg=loadContent();
 const region="us-gulf-coast";
 function fixture(t,file=":memory:"){
@@ -55,6 +56,69 @@ function walk(db,p,site,now,point=site.sign){
 }
 const act=(db,p,body,now)=>housingCheckout(db,p.id,p.sessionId,body,now);
 const visit=(db,p,body,now)=>homeVisit(db,p.id,p.sessionId,body,now);
+
+// Check the whole footprint and the walkable side of each fitting, not
+// just its anchor. Positive Y is south. A clockwise quarter turn faces west.
+function checkRooms(plan){
+  for(const [i,level] of homeFloors(plan).entries()){
+    const clear=reachableForWake(plan,i);
+    const surface=(x,y)=>level.cells[y*level.width+x]?.surfaceId;
+    const pieces=level.objects.map(({id,definitionId,x,y,rotation})=>{
+      const {category,width,height}=furnitureById.get(definitionId);
+      const [w,h]=rotation%180?[height,width]:[width,height];
+      const [dx,dy]=[[0,1],[-1,0],[0,-1],[1,0]][rotation/90];
+      return {id,category,x,y,w,h,dx,dy,frontX:x+Math.floor((w+dx*(w+1))/2),frontY:y+Math.floor((h+dy*(h+1))/2)};
+    });
+    if(!i)for(const kind of ["range","fridge","toilet","shower","vanity"])assert.ok(pieces.some(p=>p.category===kind),kind);
+    for(const {id,category,x,y,w,h,dx,dy,frontX,frontY} of pieces){
+      if(category==="desk"){
+        assert.ok(pieces.some(p=>p.category==="chair"&&p.x===frontX&&p.y===frontY&&p.dx===-dx&&p.dy===-dy),id+" desk faces away from its chair");
+        continue;
+      }
+      if(category==="chair"){
+        assert.ok(pieces.some(p=>["table-two","desk"].includes(p.category)&&frontX>=p.x&&frontX<p.x+p.w&&frontY>=p.y&&frontY<p.y+p.h),id+" turned away from work surface");
+        continue;
+      }
+      const kitchen=["range","fridge","sink","counter-sink","washer","island"].includes(category);
+      const bathroom=["toilet","shower","vanity"].includes(category);
+      if(!kitchen&&!bathroom)continue;
+      const expected=kitchen?"terrazzo":"white-hex";
+      for(let a=x;a<x+w;a++)for(let b=y;b<y+h;b++)assert.equal(surface(a,b),expected,id+" in wrong room");
+      assert.equal(surface(frontX,frontY),expected,id+" faces out of its room");
+      assert.ok(clear(frontX,frontY),id+" has no usable approach");
+    }
+  }
+}
+
+test("every shipped apartment, cottage, terrace and manor has accessible kitchens, desks and separate bathroom fittings",()=>{
+  for(const [key,site] of [["studio",cityHouses.studio],["cottage",cityHouses.cottage],["townhouse",cityHouses.terrace],
+    ...cityHouses.manors.map(site=>["manor",site])]){
+    const fresh=residence(key,key==="manor"?cityHouses.manors.indexOf(site):0);
+    assert.deepEqual(site,JSON.parse(JSON.stringify(fresh)),key+" stale survey");
+    checkRooms(site.layout);
+  }
+});
+
+test("151 Danneel Street keeps the open kitchen and private bath through the tour and deed transfer",t=>{
+  const {db,player}=fixture(t),owner=player("Danneel");
+  const site=getCity(region).ordinary.find(p=>p.address==="151 Danneel Street");
+  assert.equal(site.homePlan,"terrace");
+  const before=housing(db,owner.id,region,site.model,site.area,site.shape,site.lot);
+  const plan=before.home.layout;
+  checkRooms(plan);
+  assert.deepEqual(plan.stairs,{x:10,y:11,width:2,height:3});
+  const range=plan.objects.find(p=>p.definitionId==="range"),table=plan.objects.find(p=>p.definitionId==="table-two");
+  assert.ok(range.x>=11&&table.x>=11);
+  assert.ok(plan.walls.some(w=>w.edge==="south"&&w.y===4&&w.x===9&&w.openingType==="door"));
+  assert.ok(!plan.walls.some(w=>w.edge==="south"&&w.y<=table.y&&w.x===table.x),"wall cuts kitchen off from table");
+  const now=Date.now();
+  walk(db,owner,site,now);
+  const bought=act(db,owner,quote(db,owner,site),now);
+  assert.deepEqual(bought.home.layout,plan);
+  const house=cityResidences(db,region,owner.id,now).find(h=>h.lot===site.lot);
+  assert.deepEqual(house.layout,plan);
+  assert.deepEqual(house.snapshot,before.tourSite.snapshot);
+});
 
 test("the same numbered street address follows a restaurant from the property market to the job and Food apps",t=>{
   const {db,player}=fixture(t),worker=player("Carmen");

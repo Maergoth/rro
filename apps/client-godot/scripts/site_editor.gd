@@ -423,6 +423,7 @@ func update_stroke(pos: Vector2) -> void:
 			if absf(first.x-g.x)>=absf(first.y-g.y):tip.y=corner.y
 			else:tip.x=corner.x
 			if tip!=corner:first=corner
+		if opening in ["door","arch","service-door"]:first=Brush.opening_anchor(plan.walls,first)
 		var run:=Brush.wall(first,tip,opening,extent)
 		var n:int=run.high-run.low+1
 		bounds=Rect2i(Vector2i(run.a),Vector2i(run.b-run.a))

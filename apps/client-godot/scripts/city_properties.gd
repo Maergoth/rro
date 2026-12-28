@@ -5,6 +5,7 @@ const Block=preload("res://scripts/commute_block.gd")
 const Garden=preload("res://scripts/city_garden.gd")
 const Frontage=preload("res://scripts/city_frontage.gd")
 const Tour=preload("res://scripts/city_tour.gd")
+const Tower=preload("res://scripts/city_tower.gd")
 const Realty=preload("res://scripts/street_realty.gd")
 const Art=preload("res://scripts/scenery.gd")
 var realty:=Realty.new()
@@ -17,6 +18,7 @@ var exits:={}
 var previews:={}
 var built:={}
 var landings:={}
+var tower_layers:={}
 var last_height:=INF
 var boards:={}
 var parcels:={}
@@ -29,8 +31,66 @@ var last_position:=Vector2.INF
 var queued:Array[Dictionary]=[]
 var pending_boards:Array[Dictionary]=[]
 var retired:Array[String]=[]
+var window:Survey
+var preparing:Survey
+
+# Only the static survey is prefetched. Ownership, tour state, proximity,
+# floors and cancellation still use the current position on the main thread.
+# Keep one complete window while preparing at most one replacement.
+class Survey:
+	const MARGIN:=32.
+	const RETAIN:=42.
+	const HOME:=185.
+	const MANOR:=520.
+	const BOARD:=82.
+	var center:Vector2
+	var lots:Array[Dictionary]=[]
+	var signs:Array[Dictionary]=[]
+	var pages:Array[Array]=[]
+	var cursor:=0
+
+	func _init(origins:Dictionary,large:Array,at:Vector2) -> void:
+		center=at
+		# Ordinary deeds are indexed by their minimum corner, up to 100m
+		# from the opposite edge. Estates and the outer belt are separate.
+		var reach:Vector2=Vector2.ONE*(HOME+RETAIN+MARGIN)
+		var low:=Vector2i(((at-reach-Vector2.ONE*100.)/160.).floor())
+		var high:=Vector2i(((at+reach)/160.).floor())
+		pages.append(large)
+		for z in range(high.y,low.y-1,-1):
+			for x in range(high.x,low.x-1,-1):
+				var page:Array=origins.get(Vector2i(x,z),[])
+				if page:pages.append(page)
+
+	func advance(until:int) -> bool:
+		while pages:
+			var page:Array=pages.back()
+			while cursor<page.size():
+				var lot:Dictionary=page[cursor]
+				cursor+=1
+				# Use the entire yard, even on an empty plot. A newly built
+				# foundation may put the closest wall well away from its centre.
+				var corner:=Vector2(lot.x,lot.z)
+				var edge:=center.clamp(corner,corner+Vector2(lot.width,lot.depth))
+				var radius:float=(MANOR if lot.model=="manor" else HOME)+RETAIN+MARGIN
+				if center.distance_squared_to(edge)<=radius*radius:lots.append(lot)
+				if center.distance_squared_to(Vector2(lot.sign[0],lot.sign[1]))<=(BOARD+MARGIN)*(BOARD+MARGIN):signs.append(lot)
+				if until and cursor%16==0 and Time.get_ticks_usec()>=until:return false
+			pages.pop_back()
+			cursor=0
+		return true
+
+func prefetch(city,at:Vector2,until:int) -> void:
+	if not preparing:
+		if at.distance_squared_to(window.center)<12.*12.:return
+		preparing=Survey.new(city.origins,large,at)
+	if preparing.advance(until):
+		if at.distance_squared_to(preparing.center)<at.distance_squared_to(window.center):window=preparing
+		preparing=null
 
 func setup(city) -> void:
+	window=null
+	preparing=null
 	var apartment:Dictionary=city.trip.unit
 	var key:=Vector2i(floori(apartment.x/160.),floori(apartment.z/160.))
 	if not city.origins.has(key):city.origins[key]=[]
@@ -118,7 +178,7 @@ func remove_board(id:String) -> void:
 
 func sign_at(city,lot:Dictionary,at:Vector2) -> void:
 	var point:Vector2=city.point(lot.sign)
-	if point.distance_to(at)>82. or boards.has(lot.id):return
+	if point.distance_to(at)>Survey.BOARD or boards.has(lot.id):return
 	var leases:Dictionary=tenants.get(int(lot.lot),{})
 	if leases.size()>=(int(lot.stories)-1 if lot.model=="studio" else 1):return
 	var board:=Art.new()
@@ -147,6 +207,7 @@ func clear(city,id:String) -> void:
 	tours.erase(id)
 	built.erase(id)
 	landings.erase(id)
+	tower_layers.erase(id)
 	city.retire(city.active,id)
 
 func listings(city,list:Array) -> void:
@@ -157,9 +218,13 @@ func listings(city,list:Array) -> void:
 
 # Schedule from the latest survey, never from an old route after a turn,
 # a property edit or a tow. Keep the near collision ring synchronous.
-func pump(city,at:Vector2) -> void:
-	var until:=Time.get_ticks_usec()+1100
+func pump(city,at:Vector2,until:int) -> void:
+	if Time.get_ticks_usec()>=until:return
+	if staging and staging.layers and tower_layers.has(staging.id):
+		advance(city,until)
+		return
 	if pending_boards:sign_at(city,pending_boards.pop_back(),at)
+	if Time.get_ticks_usec()>=until:return
 	if retired:clear(city,retired.pop_back())
 	if Time.get_ticks_usec()>=until:return
 	if staging:
@@ -177,16 +242,21 @@ func advance(city,until:int) -> void:
 	if staging.remaining:
 		var row:Array=staging.remaining.back()
 		var key:String=row[0].id
+		var layer:Block=row[3]
 		if not staging.rooms.has(key):
 			var tour:=Tour.new()
-			tour.begin(staging.block,row[0],row[1])
+			tour.begin(layer,row[0],row[1])
 			staging.rooms[key]=tour
-		if staging.rooms[key].advance(city,staging.block,until):
+		if staging.rooms[key].advance(city,layer,until):
 			staging.remaining.pop_back()
 		return
 	var ready:=staging
 	staging={}
 	var id:String=ready.id
+	if ready.get("recheck",false):city.focus=Vector2.INF
+	if ready.layers and tower_layers.has(id):
+		swap_flats(city,ready)
+		return
 	clear(city,id)
 	var block:Block=ready.block
 	city.buildings.append(block)
@@ -198,16 +268,55 @@ func advance(city,until:int) -> void:
 	city.active[id]=block
 	built[id]=ready.close
 	landings[id]=ready.landing
+	if ready.layers:tower_layers[id]=ready.layers
 	block.show()
 
-func collect(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
+# Keep the stair core, its collision, lights and the rooms on overlapping
+# floors intact. Only the incoming unit and the closed-door batch are new.
+# The old set stays complete, even if the player reverses during the build.
+func swap_flats(city,ready:Dictionary) -> void:
+	var id:String=ready.id
+	var block:Block=city.active[id]
+	var previous:Dictionary=tower_layers[id]
+	var keys:Array=tours[id]
+	for key in previous:
+		if ready.layers.get(key)==previous[key]:continue
+		previous[key].hide()
+		previous[key].queue_free()
+		if key:
+			city.tours.erase(key)
+			keys.erase(key)
+	for key in ready.layers:
+		var layer:Block=ready.layers[key]
+		if layer.get_parent()==block:continue
+		layer.reparent(block,false)
+		if ready.rooms.has(key):
+			ready.rooms[key].publish(city)
+			city.tours[key]=ready.rooms[key]
+			keys.append(key)
+	tower_layers[id]=ready.layers
+	landings[id]=ready.landing
+	ready.block.queue_free()
+
+func flat_layer(shell:Block) -> Block:
+	var layer:=Block.new()
+	shell.add_child(layer)
+	layer.set_process(false)
+	layer._paint=shell._paint
+	return layer
+
+func closed_flats(layer:Block,core:Block,id:String,floors:Array) -> void:
+	Tower.closed(layer,core.apartments_by_id[id],floors)
+	layer._bake(layer)
+
+func collect_sign(city,at:Vector2,lot:Dictionary) -> void:
 	var gap:=at.distance_squared_to(city.point(lot.sign))
-	if gap<=82.*82. and not boards.has(lot.id):
+	if gap<=Survey.BOARD*Survey.BOARD and not boards.has(lot.id):
 		if sliced and gap>28.*28.:pending_boards.append(lot)
 		else:sign_at(city,lot,at)
-	consider(city,at,lot,nearby)
 
 func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
+	var until:=Time.get_ticks_usec()+1100
 	var cold:=not last_position.is_finite() or last_position.distance_squared_to(at)>100.*100.
 	last_position=at
 	if cold or (rolling and not riding):cancel_stage()
@@ -217,8 +326,9 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 		if room.bounds.grow(Tour.SHOULDER).has_point(at):continue
 		clear(city,id)
 		city.focus=Vector2.INF
-	if not cold and rolling==riding and at.distance_squared_to(city.focus)<16. and absf(city.gallery-last_height)<.8:
-		pump(city,at)
+	if window and not cold and rolling==riding and at.distance_squared_to(city.focus)<16. and absf(city.gallery-last_height)<.8:
+		prefetch(city,at,until-900)
+		pump(city,at,until)
 		return
 	riding=rolling
 	last_height=city.gallery
@@ -227,14 +337,15 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 	retired.clear()
 	city.focus=at
 	var nearby:={}
-	var key:=Vector2i((at/160.).floor())
-	for z in range(key.y-2,key.y+3):
-		for x in range(key.x-2,key.x+3):
-			for lot:Dictionary in city.origins.get(Vector2i(x,z),[]):
-				collect(city,at,lot,nearby)
-	for lot:Dictionary in large:
-		collect(city,at,lot,nearby)
-	for lot:Dictionary in commercial:sign_at(city,lot,at)
+	if not window or at.distance_squared_to(window.center)>Survey.MARGIN*Survey.MARGIN:
+		# A tow, fast reposition or missed prefetch may outrun the guard.
+		# Never defer the collision set or near-door decisions in that case.
+		preparing=null
+		window=Survey.new(city.origins,large,at)
+		window.advance(0)
+	for lot:Dictionary in window.signs:collect_sign(city,at,lot)
+	for lot:Dictionary in window.lots:consider(city,at,lot,nearby)
+	for lot:Dictionary in commercial:collect_sign(city,at,lot)
 	for id in city.active.keys():
 		if not nearby.has(id):
 			if sliced:retired.append(id)
@@ -244,7 +355,7 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 
 	if staging and (not nearby.has(staging.id) or at.distance_to(staging.at)>75.):cancel_stage()
 	queued.sort_custom(func(a,b):return a.distance>b.distance)
-	pump(city,at)
+	pump(city,at,until)
 
 # Keep adjacent floors ready before reaching the landing. An elevated
 # street beside a tower must not request the top floors of the whole block.
@@ -255,13 +366,13 @@ func landing(city,lot:Dictionary,close:bool) -> int:
 
 func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	var number:=int(lot.lot)
-	var foundation:Dictionary=tenants.get(number,{}).get(0,{}).get("foundation",{})
-	var p:=Vector2(foundation.x,foundation.z) if foundation else Vector2(lot.centerX,lot.centerZ)
-	if foundation:p=at.clamp(Vector2(lot.x,lot.z),Vector2(lot.x+lot.width,lot.z+lot.depth))
+	var p:=Vector2(lot.centerX,lot.centerZ)
+	if tenants.has(number) and tenants[number].get(0,{}).get("foundation"):
+		p=at.clamp(Vector2(lot.x,lot.z),Vector2(lot.x+lot.width,lot.z+lot.depth))
 	var distance:=at.distance_to(p)
 	var manor:bool=lot.model=="manor"
-	var radius:=520. if manor else 185.
-	if distance>radius+(42. if city.active.has(lot.id) else 0.):return
+	var radius:=Survey.MANOR if manor else Survey.HOME
+	if distance>radius+(Survey.RETAIN if city.active.has(lot.id) else 0.):return
 	var vacant:bool=lot.model=="plot" and not tenants.has(number)
 	if vacant and lot.width>100.:return
 	nearby[lot.id]=true
@@ -277,13 +388,21 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	var level:=landing(city,lot,close)
 	if staging.get("id")==lot.id:
 		if staging.close==close and staging.landing==level:return
+		# An early sprint can change floors before the shell is complete.
+		# Always finish the permanent stairwell first. An incoming adjacent
+		# floor also remains useful while running in the same direction.
+		if level and staging.landing and (not tower_layers.has(lot.id) or
+				(level!=landings[lot.id] and absi(level-staging.landing)==1)):
+			staging.recheck=true
+			return
 		cancel_stage()
 	if city.active.has(lot.id) and (vacant or (loaded==close and landings.get(lot.id,0)==level)):return
 	if sliced:
 		# Newly discovered lots need a solid street shell before their tour.
 		if close and not city.active.has(lot.id):build(city,lot,false)
 		if close or distance>32.:
-			queued.append({"distance":distance,"lot":lot,"close":close})
+			var priority:=-1. if level and distance<8. else distance
+			queued.append({"distance":priority,"lot":lot,"close":close})
 			return
 	build(city,lot,close)
 
@@ -331,6 +450,8 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 	var floors:=units.keys()
 	floors.sort()
 	var places:=[]
+	var layers:={}
+	var previous:Dictionary=tower_layers.get(lot.id,{})
 	for i in floors:
 		var unit:Dictionary=units[i]
 		var visit:bool=close and unit.get("accessible",true) and unit.has("layout")
@@ -338,16 +459,38 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		place.sharedFloors=floors
 		place.flatOnly=tower or not places.is_empty()
 		if i>1 and place.flatOnly:place.id=lot.id+"/"+str(i)
-		if stage:block.custom_property(place,block.parts)
-		else:block.facade(place,city.region)
-		places.append([place,unit,visit])
+		var layer:=block
+		if level:
+			if previous.has(place.id):
+				layers[place.id]=previous[place.id]
+				continue
+			layer=flat_layer(block)
+			layers[place.id]=layer
+		if stage:
+			layer.custom_property(place,block.parts)
+			if level:
+				block.parts.append(layer._bake.bind(layer))
+				block.parts.append(layer.window_detail.bind(true))
+		else:
+			layer.facade(place,city.region)
+			if level:
+				layer._bake(layer)
+				layer.window_detail(true)
+		places.append([place,unit,visit,layer])
 		if not close and not occupants:break
 	if tower:
 		var core:=make_place(city,lot,model,1,false)
 		core.sharedFloors=floors
 		core.landing=level
-		if stage:block.parts.append(Frontage.approach.bind(block,city.ground,Frontage.local_lot(lot),core))
-		else:Frontage.approach(block,city.ground,Frontage.local_lot(lot),core)
+		core.separateFlats=level>0
+		if not level or not previous:
+			if stage:block.parts.append(Frontage.approach.bind(block,city.ground,Frontage.local_lot(lot),core))
+			else:Frontage.approach(block,city.ground,Frontage.local_lot(lot),core)
+		if level:
+			layers[""]=flat_layer(block)
+			var shell:Block=city.active[lot.id] if previous else block
+			if stage:block.parts.append(closed_flats.bind(layers[""],shell,lot.id,floors))
+			else:closed_flats(layers[""],shell,lot.id,floors)
 	elif manor and not foundation:
 		Garden.plant(block,city.region,int(lot.variant),Vector2(lot.x+250.,lot.z+250.),lot.facing,places.front()[0],block.parts if stage else null)
 	elif lot.width<=100. and not foundation:
@@ -358,7 +501,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		block.parts.append(block.window_detail.bind(close))
 		var remaining:=places.filter(func(row):return row[2])
 		remaining.reverse()
-		staging={"id":lot.id,"landing":level,"close":close,"block":block,"remaining":remaining,"rooms":{},"at":last_position}
+		staging={"id":lot.id,"landing":level,"close":close,"block":block,"remaining":remaining,"rooms":{},"layers":layers,"at":last_position}
 		return
 	block._bake(block)
 	block.window_detail(close)
@@ -368,12 +511,13 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		if not row[2]:continue
 		var key:String=row[0].id
 		var tour:=Tour.new()
-		tour.mount(city,block,row[0],row[1])
+		tour.mount(city,row[3],row[0],row[1])
 		city.tours[key]=tour
 		tours[lot.id].append(key)
 	city.active[lot.id]=block
 	built[lot.id]=close
 	landings[lot.id]=level
+	if layers:tower_layers[lot.id]=layers
 
 # Shared with the server's default exterior so a purchase or an updated
 # door lock never repaints the house. Every apartment shares one palette.

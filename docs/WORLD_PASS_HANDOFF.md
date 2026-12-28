@@ -2,6 +2,8 @@
 
 The [regional atlas](CITY_GEOGRAPHY.md) and [property guide](CITY_PROPERTY.md) cover mapped streets, land sales, household interactions and the shared construction tools. Check `node tools/three/check-city-client.mjs --studio` for the on-foot restaurant edit and return trip. The restaurant studio now saves ground surfaces, upper floors, detached structures, parking and exterior features together. Furniture belongs to a specific storey. Staff and guests follow the landings between floors. The player must walk to the correct floor to interact with a station or table.
 
+See the [native 4K city replay and art review](CITY_FRAME_PLAN.md) and [furnished home plans](HOME_PLANS.md) for the current work.
+
 ## Vulkan desktop and Tokyo frame pacing
 
 Windows and Linux play use Forward+ on Vulkan. Play selects the runtime automatically. Existing renderer preferences are ignored and removed on the next display save. Keep the quality presets and device feature checks independent of startup. The [standard engine](https://github.com/godotengine/godot/blob/4.4.1-stable/drivers/vulkan/rendering_context_driver_vulkan.cpp#L615-L627) and [NVIDIA build](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/drivers/vulkan/rendering_context_driver_vulkan.cpp#L646-L660) request Vulkan 1.2 with a legacy path for a 1.0 loader. The 5090 reported driver support for 1.4.357. A minimum supported GPU still needs a real hardware test.

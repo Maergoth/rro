@@ -205,12 +205,26 @@ func window(x:float,y:float,w:float) -> void:
 			for s:float in [-1.,1.]:part(x+s*(w*.5+.072),mid,.131,.116,L-S,.141,LIME)
 		"fr-provence","us-gulf-coast":
 			part(x,low-.042,.139,w+.263,.105,.218,STONE)
+			if region=="us-gulf-coast":
+				# Painted box sash, sloped drip cap and shadowed apron.
+				# Keep the glass clear for the furnished room behind it.
+				var paint:="f2e1bc"+Tag.WOOD
+				var reveal:="675345"+Tag.WOOD
+				part(x,low-.13,.094,w+.124,.085,.093,paint)
+				part(x,high+.073,.115,w+.185,.127,.134,paint)
+				part(x,high+.153,.142,w+.26,.053,.217,slate+Tag.METAL,.14)
+				for s:float in [-1.,1.]:
+					part(x+s*(w*.5+.044),mid,.092,.09,L-S+.052,.101,paint)
+					part(x+s*(w*.5-.009),mid,.082,.018,L-S,.051,reveal)
 			if w<.75:return
 			for s:float in [-1.,1.]:
 				var at:=x+s*(w*.5+.204)
 				if absf(at-entry)<Door.FRAME*.5+.19 or minf(at,width-at)<.14:continue
 				part(at,mid,.147,.263,L-S,.072,accent)
-				for i in 6:part(at,low+.128+i*.215,.184,.211,.069,.06,accent,.45)
+				var louver:=(L-S-.113)/6.
+				for i in 6:part(at,low+.056+(i+.5)*louver,.184,.211,louver*.79,.037,accent,.30)
+				for upright:float in [-.115,.115]:
+					part(at+upright,mid,.192,.032,L-S,.044,accent)
 				for z:float in [low+.076,high-.076]:
 					part(at-s*.089,z,.21,.088,.044,.035,IRON)
 		"ca-british-columbia","us-pacific-northwest":

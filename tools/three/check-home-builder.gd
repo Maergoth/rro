@@ -380,7 +380,7 @@ func drag_bed(b:Builder) -> void:
 
 func put(b:Builder,id:String,at:Vector2i,turn:=0) -> void:
 	b.select("piece",id,"")
-	if turn:b.controls.right.pressed.emit()
+	for angle in range(0,turn,90):b.controls.right.pressed.emit()
 	var centre:=Vector2(at)+Vector2(b.draft.span(id,turn))*.5
 	mouse(b,centre,true)
 	check(b.piece.is_empty(),"Couldn’t place %s at %s (%s)"%[id,at,b.issue])
@@ -451,10 +451,11 @@ func check_remove(b:Builder) -> void:
 	point_at(b,centre,true)
 	check(not d.sell(bed.id) and not b.marked_item and not b.erase_delta and b.issue.contains("Legendary"),"A protected piece could be sold")
 	d.catalog.bed.rewardOnly=false
-	point_at(b,Vector2(9,1.5),true)
+	var partition:=Vector2(7,1.5) # East wall of the cottage bedroom.
+	point_at(b,partition,true)
 	check(b.stroke.get("removed",[]).size()==1 and not b.erase_delta,"Removing a saved wall offered a refund")
-	mouse(b,Vector2(9,1.5),true,true)
-	mouse(b,Vector2(9,1.5),false)
+	mouse(b,partition,true,true)
+	mouse(b,partition,false)
 	check(not d.costs and d.dirty(),"Saved wall removal charged money")
 	press(b,KEY_Z,true)
 	put(b,"nightstand",Vector2i(3,1))
@@ -1294,21 +1295,21 @@ func run() -> void:
 	check(not b.view.targets.is_empty() and not b.access,"Valid cottage failed room access")
 	check_remove(b)
 	drag_bed(b)
-	put(b,"wardrobe",Vector2i(6,0))
+	put(b,"wardrobe",Vector2i(4,0))
 	put(b,"nightstand",Vector2i(3,1))
-	put(b,"desk",Vector2i(5,3))
-	put(b,"chair",Vector2i(6,5))
+	put(b,"desk",Vector2i(3,2))
+	put(b,"chair",Vector2i(4,4),180)
 	put(b,"fridge",Vector2i(14,0))
 	put(b,"sink",Vector2i(12,0))
 	put(b,"range",Vector2i(9,0))
 	put(b,"table-two",Vector2i(10,3))
-	put(b,"bookcase",Vector2i(0,7))
-	put(b,"floor-lamp",Vector2i(0,9))
-	put(b,"coffee-table",Vector2i(3,11),90)
-	put(b,"armchair",Vector2i(3,8))
+	put(b,"bookcase",Vector2i(14,6))
+	put(b,"floor-lamp",Vector2i(15,8))
+	put(b,"coffee-table",Vector2i(12,10),90)
+	put(b,"armchair",Vector2i(11,7))
 	put(b,"plants",Vector2i(12,13))
-	put(b,"tv",Vector2i(6,7))
-	put(b,"dresser",Vector2i(6,2))
+	put(b,"tv",Vector2i(10,9),270)
+	put(b,"dresser",Vector2i(0,6))
 	check(original.home.layout.objects.size()==2 and b.draft.plan.objects.size()==17,"Editing mutated the saved layout")
 	await shot("furniture")
 	var cost:=b.draft.costs
@@ -1344,8 +1345,10 @@ func run() -> void:
 	press(b,KEY_ESCAPE)
 	check(b.looking and not b.piece,"Escape did not cancel just the ghost")
 	b.select("piece","nightstand","")
-	b.view.yaw=-.457
-	b.view.pitch=-.67
+	# Aim at open floor beside the bath, clear of the sitting room TV.
+	var to_stand:=Vector2(6.5,9.5)-b.view.motion.position
+	b.view.yaw=-Vector2.UP.angle_to(to_stand)
+	b.view.pitch=atan2(-LocalWalk.EYE,to_stand.length()*.5)
 	b.view.eye_camera()
 	b.aim()
 	check(not b.issue and b.view.ghost.material_overlay==b.view.green,"Placeable model was not green")

@@ -478,17 +478,7 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 			var other:=tile+Vector2i(normal.x,normal.z)
 			spans[at].exterior=cover.has(tile)!=cover.has(other)
 			if cover.has(other) and not cover.has(tile):spans[at].normal=-normal
-	# Index by wall line once. Quarter-metre centres are always odd along
-	# the wall, even perpendicular to it, including opposite edge labels.
-	var cuts:={}
-	for at:Vector2i in spans:
-		if not spans[at].open:continue
-		var horizontal:=at.x%2!=0
-		var row:=at.y if horizontal else -at.x-1
-		if not cuts.has(row):cuts[row]=PackedInt32Array()
-		cuts[row].append((at.x if horizontal else at.y)>>1)
-	for row:int in cuts:
-		cuts[row]=DoorCuts.offsets(roundi((map_size.x if row>=0 else map_size.y)*2.),cuts[row],doorway_fit)
+	var cuts:=DoorCuts.for_spans(spans,Vector2i((map_size*2.).round()),doorway_fit)
 	if not preview:
 		wall_cuts=cuts
 		library.relief.place_walls(map_size,spans)
@@ -506,8 +496,8 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 		if span.open and spans.get(at-step,{}).get("open",false):continue
 		var end:=at
 		while span.open and spans.get(end+step,{}).get("open",false):end+=step
-		var first:=_cut_offset(cuts,at,-step)
-		var last:=_cut_offset(cuts,end,step)
+		var first:=DoorCuts.edge_offset(cuts,at,-step)
+		var last:=DoorCuts.edge_offset(cuts,end,step)
 		var middle:=Vector2(at+end)*.125+Vector2(step)*.25*(last-first)
 		var normal: Vector3=span.normal
 		var inner:=middle.x>.01 and middle.x<map_size.x-.01 and middle.y>.01 and middle.y<map_size.y-.01
@@ -562,13 +552,7 @@ func _see_through() -> void:
 		frame.faded=blocked
 
 func _edge_offset(_spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
-	return _cut_offset(wall_cuts,at,step)
-
-static func _cut_offset(cuts: Dictionary,at: Vector2i,step: Vector2i) -> float:
-	var row:=at.y if step.x else -at.x-1
-	if not cuts.has(row):return 0.
-	var i:=(at.x if step.x else at.y)>>1
-	return cuts[row][i+1] if step.x+step.y>0 else -cuts[row][i]
+	return DoorCuts.edge_offset(wall_cuts,at,step)
 
 func floor_base() -> Mesh:
 	var box:=BoxMesh.new()
@@ -581,12 +565,7 @@ func floor_base() -> Mesh:
 func surface_finishes(layout:Dictionary,venue:Dictionary) -> Dictionary:
 	return preload("res://scripts/venue_finishes.gd").materials(layout,venue)
 
-func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
-	if layout.is_empty():return
-	# Only compact socket packets reuse this exact array. A full replacement,
-	# preview, or in-place edit in the builder still checks the full signature.
-	if playable and layout.get("_compact_geometry",false) and is_same(staged_cells,layout.cells):return
-	staged_cells=layout.cells if playable or residential else []
+func layout_signature(layout:Dictionary,venue:Dictionary) -> int:
 	# Dish cycles change machine wear during service. Only the builder uses
 	# its state for a repair badge. Neither should rebuild the live room.
 	var fixtures:=[]
@@ -598,6 +577,15 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("iceMachine"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
 	if layout.has("site"):
 		signature=hash([signature,venue.get("name"),layout.site,layout.get("editLevel"),layout.get("belowCells"),layout.get("entrance")])
+	return signature
+
+func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
+	if layout.is_empty():return
+	# Only compact socket packets reuse this exact array. A full replacement,
+	# preview, or in-place edit in the builder still checks the full signature.
+	if playable and layout.get("_compact_geometry",false) and is_same(staged_cells,layout.cells):return
+	staged_cells=layout.cells if playable or residential else []
+	var signature:=layout_signature(layout,venue)
 	if signature==map_hash:return
 	fixed_shadows.stage(self,venue)
 	_stop_imports()

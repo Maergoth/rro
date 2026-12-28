@@ -1138,6 +1138,9 @@ func find_target() -> void:
 				issue="Release over the same piece to remove it."
 			return
 	var start:=point if anchor==Vector2.INF else anchor
+	if kind=="door" and not view.eye_view:
+		# Match the same raised plan grid used to start a wall stroke.
+		start-=view.grid(pixel(Vector2.ZERO))
 	if not Rect2(draft.limit).grow(.23).has_point(start):
 		issue="Start inside the home."
 		return

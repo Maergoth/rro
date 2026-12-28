@@ -12,6 +12,11 @@ const RADIUS:=205.
 const LANE:=1.95
 const TURN:=5.
 const CATCHMENT:=128. # Density sampling only, independent of lane geometry.
+const GAP_RADIUS:=20.
+# Four neighbouring cells around the nearest grid corner cover at least
+# 24m in every direction, including the exact 20m car_gap boundary.
+const TRAFFIC_CELL:=48.
+const NEIGHBOURS:=[Vector2i.ZERO,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.ONE]
 var city
 var survey:Terrain.Survey
 var paths:Array[Circuit]=[]
@@ -417,8 +422,39 @@ func tick(dt:float) -> void:
 	for g:Dictionary in city.peers.others.values():
 		if g.mode=="foot":people.append(g.point)
 	reserve()
-	for car:Dictionary in cars.values():
-		advance(car,people,minf(dt,.12))
+	var active:=cars.values()
+	var cells:=traffic_cells(active)
+	for car:Dictionary in active:
+		advance(car,people,minf(dt,.12),cells)
+
+static func traffic_cell(point:Vector2) -> Vector2i:
+	return Vector2i((point/TRAFFIC_CELL).floor())
+
+static func traffic_cells(active:Array) -> Dictionary:
+	var cells:={}
+	# Keep the short direct scan for a handful of vehicles on quiet roads.
+	if active.size()<8:return cells
+	for car:Dictionary in active:
+		var cell:=traffic_cell(car.point)
+		if not cells.has(cell):cells[cell]=[]
+		cells[cell].append(car)
+	return cells
+
+func traffic_gap(car:Dictionary,cells:Dictionary) -> float:
+	var gap:=INF
+	if not cells:
+		for id in cars:
+			var other:Dictionary=cars[id]
+			if other.id!=car.id:gap=minf(gap,car_gap(car,other.point,other.dir,other.span))
+		return gap
+	var p:Vector2=car.point
+	var first:=traffic_cell(p-Vector2.ONE*(TRAFFIC_CELL*.5))
+	for offset:Vector2i in NEIGHBOURS:
+		var key:=first+offset
+		if not cells.has(key):continue
+		for other:Dictionary in cells[key]:
+			if other.id!=car.id:gap=minf(gap,car_gap(car,other.point,other.dir,other.span))
+	return gap
 
 func reserve() -> void:
 	# A divided road can have two vertices just a few metres apart in
@@ -473,7 +509,7 @@ static func clearance(car:Dictionary,point:Vector2,margin:float) -> float:
 	if ahead<=0. or ahead>19. or absf(to.cross(car.dir))>car.span.y*.5+margin:return INF
 	return ahead-car.span.x*.5-margin-.7
 
-func advance(car:Dictionary,people:Array,dt:float) -> void:
+func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 	var p:Vector2=car.point
 	var center:Vector2=car.path.next_crossing(car.d)
 	var gap:=INF
@@ -483,8 +519,7 @@ func advance(car:Dictionary,people:Array,dt:float) -> void:
 	for g:Dictionary in city.peers.others.values():
 		if g.mode=="car" and g.has("size"):
 			gap=minf(gap,car_gap(car,g.point,Vector2.UP.rotated(-g.heading),Vector2(g.size.z,g.size.x)))
-	for other:Dictionary in cars.values():
-		if other.id!=car.id:gap=minf(gap,car_gap(car,other.point,other.dir,other.span))
+	gap=minf(gap,traffic_gap(car,cells))
 	var path:Circuit=car.path
 	if car.has("stop"):
 		if time<=car.until:gap=minf(gap,car.stop)
@@ -497,13 +532,22 @@ func advance(car:Dictionary,people:Array,dt:float) -> void:
 	car.d=fposmod(car.d+travel,path.length)
 	car.point=path.sample(car.d)
 	car.dir=path.heading(car.d)
+	if cells:
+		# Later cars see the new position and heading of earlier cars. A
+		# frame-start snapshot alone would miss a car after it changed cells.
+		var before:=traffic_cell(p)
+		var after:=traffic_cell(car.point)
+		if before!=after:
+			cells[before].erase(car)
+			if not cells.has(after):cells[after]=[]
+			cells[after].append(car)
 	car.speed=p.distance_to(car.point)/maxf(.0001,dt)
 	if car.has("node"):
 		Vehicle.ground_car(car.node,city.district.ground,car.point,car.dir,car.span)
 		Activity.roll(car,braking,p.distance_to(city.player)<85.,dt)
 
 static func car_gap(car:Dictionary,point:Vector2,heading:Vector2,span:Vector2) -> float:
-	if point.distance_squared_to(car.point)>400.:return INF
+	if point.distance_squared_to(car.point)>GAP_RADIUS*GAP_RADIUS:return INF
 	var gap:=INF
 	for offset:float in [-.32,0.,.32]:
 		gap=minf(gap,clearance(car,point+heading*offset*span.x,span.y*.55))

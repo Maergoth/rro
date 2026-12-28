@@ -651,18 +651,7 @@ func room_stroke(point:Vector2,kind:String,finish:String) -> Dictionary:
 	return room_brush
 
 func nearest_panel(point:Vector2,reach:float) -> Dictionary:
-	# Only mounted edges participate in snapping, so a nearby empty grid
-	# line cannot hide a partition. Match the canonical side used by walls.
-	var best:=reach*reach
-	var result:={}
-	for wall in plan.walls:
-		var start:=Vector2(wall.x+int(wall.edge=="east"),wall.y+int(wall.edge=="south"))
-		var end:=start+(Vector2.DOWN if wall.edge in ["east","west"] else Vector2.RIGHT)
-		var distance:=point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,start,end))
-		if distance>=best:continue
-		best=distance
-		result={"a":start,"b":end,"wall":wall}
-	return result
+	return Brush.nearest_panel(plan.walls,point,reach)
 
 func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
 	var result:={"a":point,"b":point,"wall":{},"rows":existing,"issue":"","removing":false}
@@ -690,6 +679,7 @@ func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
 # Walls always anchor to the tile north or west of the shared grid line.
 # A door replaces the panel at that edge. Clearing never removes the shell.
 func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Dictionary:
+	if kind=="door":start=Brush.opening_anchor(plan.walls,start)
 	var section:=Brush.wall(start,end,kind,limit.size)
 	var across:bool=section.across
 	var outer:bool=section.outer
@@ -815,11 +805,49 @@ func set_garage(change:Dictionary) -> void:
 	floors[0]=next
 	account()
 
-func collision() -> Dictionary:
+const DoorProfile=preload("res://scripts/home_door.gd")
+const Movement=preload("res://scripts/movement.gd")
+
+# Quarter-metre coordinates are independent of wall facing. A draft used
+# before the room loads must cut exactly the same jambs as a furnished room.
+func wall_sections(rendered_cuts:Variant=null) -> Dictionary:
+	var spans:={}
+	for wall in plan.walls:
+		var normal:Vector2i=SIDES[EDGES.find(wall.edge)]
+		var at:=Vector2i(wall.x*2+1,wall.y*2+1)+normal
+		spans[at]={"open":wall.openingType=="door","wall":wall}
+	var cuts:Dictionary=DoorProfile.for_spans(spans,limit.size,1.) if rendered_cuts==null else rendered_cuts
+	var panels:={}
+	var sections:Array[Rect2]=[]
+	for at:Vector2i in spans:
+		var step:=Vector2i(2,0) if at.x%2 else Vector2i(0,2)
+		var door:bool=spans[at].open
+		if door and (at.x==0 or at.y==0 or at.x==limit.size.x*2 or at.y==limit.size.y*2):continue
+		var end:=at
+		if door:
+			if spans.get(at-step,{}).get("open",false):continue
+			while spans.get(end+step,{}).get("open",false):end+=step
+		var before:=DoorProfile.edge_offset(cuts,at,-step)
+		var after:=DoorProfile.edge_offset(cuts,end,step)
+		var axis:=Vector2(step)*.5
+		var a:=Vector2(at)*.25-axis*(.25+before)
+		var b:=Vector2(end)*.25+axis*(.25+after)
+		if door:
+			# Each post takes 14.2% of the shared model's total width.
+			var jamb:=(b-a)*.142
+			sections.append(Rect2(a,jamb))
+			sections.append(Rect2(b-jamb,jamb))
+		elif not is_zero_approx(before) or not is_zero_approx(after):
+			panels[wall_key(spans[at].wall)]=true
+			sections.append(Rect2(a,b-a))
+	return {"panels":panels,"segments":sections}
+
+func collision(shape:Dictionary={}) -> Dictionary:
+	if shape.is_empty():shape=wall_sections()
 	var tiles:=PackedInt32Array()
 	tiles.resize(limit.get_area())
 	for wall in plan.walls:
-		if wall.openingType=="door":continue
+		if wall.openingType=="door" or shape.panels.has(wall_key(wall)):continue
 		var direction:=EDGES.find(wall.edge)
 		var a:=Vector2i(wall.x,wall.y)
 		var b:Vector2i=a+SIDES[direction]
@@ -833,6 +861,9 @@ func collision() -> Dictionary:
 		if carpet(obj):continue
 		var r:=footprint(obj).grow(.33)
 		boxes.append([r.position.x,r.position.y,r.end.x,r.end.y])
+	for span:Rect2 in shape.segments:
+		var r:float=Movement.WALL_RADIUS
+		boxes.append([span.position.x*2.-r,span.position.y*2.-r,span.end.x*2.+r,span.end.y*2.+r])
 	return {"width":limit.size.x,"height":limit.size.y,"speed":4.8,"cells":tiles,"boxes":boxes}
 
 static func center_index(point:Vector2i,stride:int) -> int:

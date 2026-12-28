@@ -26,6 +26,8 @@ var site_levels:Array=[]
 
 func locate(block:Block,place:Dictionary) -> Vector2i:
 	var span:=Facade.plot_size(place)
+	# Each tower flat is a replaceable child of the permanent stair core.
+	if block.get_parent() is Block:block=block.get_parent()
 	site_levels=place.snapshot.levels if place.has("foundation") else []
 	side=place.facing
 	lateral=block.basis.z.x>.5
@@ -103,6 +105,8 @@ func advance(city,block:Block,until:int) -> bool:
 		draft.select_level(i)
 		view=Room.new(city.parcels.furnishing_art)
 		view.live_address=true
+		view.suspended_floor=not open_ground or i>0
+		view.stacked_address=true
 		view.entry_paint=state.exterior
 		view.weather.own_sky=false
 		view.process_mode=Node.PROCESS_MODE_DISABLED
@@ -142,7 +146,9 @@ func advance(city,block:Block,until:int) -> bool:
 	# so the single-floor editor's temporary landing is unnecessary.
 	view._clear_landing()
 	if view.spiral:
-		view.spiral.mesh=view.stairs.spiral(i>0,HEIGHT,false,true)
+		# One ascending flight per physical storey. Only the roof level
+		# ends with just the guard rail and cap.
+		view.spiral.mesh=view.stairs.spiral(i>0,HEIGHT,false,true,view.through_stairs)
 	view.room.transform=frame.translated(Vector3.UP*(HEIGHT*i))
 	view.lens.environment.sky=city.exterior.sky
 	view.lens.environment.background_mode=Environment.BG_SKY

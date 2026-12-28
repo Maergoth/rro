@@ -15,6 +15,8 @@ var pending:={}
 var focus:=Vector2i(99999,99999)
 var last_sun:=Vector3.INF
 var last_weather:=Vector3.INF
+var camera:Camera3D
+var strokes:ShaderMaterial
 
 func install(paint:ShaderMaterial,ground:ShaderMaterial,daylight:Weather,sun:DirectionalLight3D) -> void:
 	light.key=sun
@@ -37,12 +39,24 @@ func install(paint:ShaderMaterial,ground:ShaderMaterial,daylight:Weather,sun:Dir
 		surface.set_shader_parameter("bounce_field",light.field.texture)
 	sync_sun()
 
+func bind_camera(lens:Camera3D,ink:ShaderMaterial) -> void:
+	if camera==lens and strokes==ink:return
+	camera=lens
+	strokes=ink
+	sync_sun()
+
+func aim_contacts() -> void:
+	if is_instance_valid(camera):light.aim_contacts(camera,strokes)
+
 func sync_sun() -> void:
 	var sky:=light.weather
 	last_weather=Vector3(sky.daylight,sky.cloud,sky.rain)
 	last_sun=sky.sun
 	light.sample_key()
 	for surface in surfaces:light.set_weather(surface)
+	if is_instance_valid(camera):
+		light.rain_reflections(camera.environment)
+		aim_contacts()
 
 func register(block:Node3D) -> void:
 	var id:=block.get_instance_id()
@@ -118,7 +132,7 @@ func publish() -> void:
 func update(at:Vector2,rolling:=false) -> void:
 	if not light.key:return
 	var sky:=light.weather
-	if last_sun!=sky.sun or last_weather!=Vector3(sky.daylight,sky.cloud,sky.rain) or light.last_quality!=Video.values.get("shadows",2) or light.last_lighting!=Video.values.get("lighting",2):
+	if last_sun!=sky.sun or last_weather!=Vector3(sky.daylight,sky.cloud,sky.rain) or light.last_quality!=Video.values.get("shadows",2) or light.last_lighting!=Video.values.get("lighting",2) or light.last_reflections!=Video.values.get("reflections",0):
 		sync_sun()
 	var center:=Vector2i((at/Radiance.SPAN).floor())
 	var field:Radiance=light.field

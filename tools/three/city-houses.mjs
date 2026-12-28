@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {homeModel} from "../../dist/server/housing.js";
-import {furnitureById,homeFloors,homePlan,prepareHome} from "../../dist/server/home-layout.js";
+import {furnitureById,homeFloors,homePlan,prepareHome,terraceFittings} from "../../dist/server/home-layout.js";
 import {homeSnapshot} from "../../dist/server/home-snapshot.js";
 import {modelFacade} from "../../dist/server/exterior.js";
 
@@ -19,33 +19,23 @@ export function residence(id,variant=0){
     }
     if(id==="studio"){
       put("bed",0,0);put("nightstand",3,0);put("wardrobe",4,0);
-      put("toilet",9,0);put("vanity",7,0);put("desk",0,6);
-      put("chair",1,5,180);put("bookcase",9,5,90);put("rug",3,3);
+      put("toilet",9,0);put("vanity",7,2,270);put("desk",0,6,180);
+      put("chair",1,5);put("bookcase",6,0,90);put("rug",3,3);
+      put("shower",7,0);
+      put("mini-fridge",7,7,180);put("mini-sink",8,7,180);put("mini-range",9,7,180);
       continue;
     }
     if(id==="cottage"){
-      put("bed",1,0);put("nightstand",4,0);put("wardrobe",6,0);put("dresser",0,5);
-      put("toilet",12,0);put("shower",14,0);
-      put("fridge",9,0);put("range",9,3);put("sink",14,5,90);
-      put("table-two",3,9);put("chair",2,9,270);put("chair",5,10,90);
-      put("sofa",14,9,90);put("coffee-table",12,10,90);put("tv",9,8,270);
-      put("rug",11,9);put("plants",0,13);
+      put("bed",1,0);put("nightstand",4,0);put("wardrobe",5,0);put("dresser",0,5);
+      put("toilet",3,7);put("shower",0,7);
+      put("fridge",9,0);put("range",13,0);put("sink",11,0);
+      put("table-two",11,5);put("chair",10,5,270);put("chair",13,6,90);
+      put("sofa",14,9,90);put("coffee-table",12,10,90);put("tv",10,9,270);
+      put("rug",11,9);put("plants",0,13);put("vanity",0,11,180);
       continue;
     }
     if(id==="townhouse"){
-      put("bed",2,0);put("nightstand",1,0);put("wardrobe",6,0);put("dresser",0,5);
-      put("toilet",13,0);put("shower",16,0);
-      put("desk",1,14);put("chair",2,13);put("bookcase",4,14);
-      if(!floor){
-        put("range",10,0);put("fridge",10,3);put("sink",16,5,90);
-        put("table-two",7,4);put("chair",6,4,270);put("chair",9,5,90);
-        put("sofa",16,10,90);put("coffee-table",14,11,90);put("tv",14,8);
-        put("floor-lamp",16,14);put("plants",6,8);
-      }else{
-        put("bed",0,8);put("nightstand",3,8);put("bookcase",10,0);
-        put("washer",10,3);put("sink",16,5,90);
-        put("armchair",16,12,90);put("floor-lamp",16,14);put("plants",6,8);
-      }
+      terraceFittings(put,!!floor);
       continue;
     }
     function lounge(x,y){
@@ -59,7 +49,7 @@ export function residence(id,variant=0){
     }
     function library(x,y){
       for(let i=0;i<4;i++)put("bookcase",x+2*i,y);
-      put("desk",x+2,y+4);put("chair",x+3,y+6);
+      put("desk",x+2,y+4);put("chair",x+3,y+6,180);
       put("armchair",x+6,y+3,90);put("floor-lamp",x+7,y+2);
       put("runner",x+1,y+2);
     }
@@ -69,10 +59,10 @@ export function residence(id,variant=0){
     }
     put("runner",17,15);put("plants",14,9);
     if(!floor){
-      put("fridge",6,0);put("range",8,0);put("counter-sink",6,3,90);
+      put("fridge",6,0);put("range",8,0);put("counter-sink",6,3,270);
       put("island",8,5);put("counter",0,8,90);
       put("table-two",4,9);put("chair",3,9,270);put("chair",6,9,90);
-      put("chair",5,8,180);put("chair",4,11);
+      put("chair",5,8);put("chair",4,11,180);
       lounge(13,0);suite(25,7);
       const wings=[library,lounge,suite];
       wings[variant](1,15);wings[(variant+1)%3](25,15);
@@ -80,9 +70,9 @@ export function residence(id,variant=0){
       put("plants",25,0);put("runner",21,22);
     }else{
       library(14,0);suite(1,15);suite(25,15);
-      put("washer",6,0);put("counter",8,0);put("counter-sink",6,2);
+      put("washer",6,0);put("counter",8,0);put("counter-sink",10,0);
       put("wardrobe",1,8);put("dresser",3,8);
-      lounge(24,5);put("desk",20,10);put("chair",21,12);
+      lounge(24,5);put("desk",20,10);put("chair",21,12,180);
       put("rug",13,20);put("armchair",13,21,270);put("floor-lamp",13,23);
       put("bookcase",25,1);put("bookcase",27,1);
     }

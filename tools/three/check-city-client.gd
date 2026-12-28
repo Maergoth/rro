@@ -523,6 +523,12 @@ func check_studio(city,id:String) -> void:
 	print("Restaurant studio round trip complete ",id," ",address)
 	await finish()
 
+func assert_cast(room,cast:Array) -> void:
+	for index in 3:
+		var now:Array=[room.diners.guests,room.actors,room.coworkers.crew][index].values()
+		assert(cast[index].any(func(actor):return is_instance_valid(actor) and now.any(func(g):return g.actor==actor)),
+			"Replaced the entire %s roster"%["diner","visitor","crew"][index])
+
 func check_host(city) -> void:
 	var street=city.district
 	var restaurant:String=street.trip.restaurantId
@@ -582,6 +588,30 @@ func check_host(city) -> void:
 	if city.reporting:await city.received
 	city.report()
 	await city.received
+	var journey:String=city.journey
+	var cast:Array=[]
+	for roster:Dictionary in [room.diners.guests,room.actors,room.coworkers.crew]:
+		assert(roster.size()>0)
+		cast.append(roster.values().map(func(g):return g.actor))
+	var doorway:Transform3D=room.room.transform
+	var changed:Dictionary=street.trip.room.duplicate(true)
+	changed.layout.width+=1
+	assert(city.service.accepts(street.trip.room) and not city.service.accepts(changed))
+	var reply:={"revision":city.revision,"vehicle":city.vehicle,"trip":street.trip.duplicate()}
+	assert(city.service.can_resume(reply))
+	reply.trip.planRevision="edited"
+	assert(not city.service.can_resume(reply))
+	if not OS.get_environment("RRO_TEST_WORK"):
+		# An expired public shift must leave the existing street intact and
+		# allow a second attempt with the current shift at the same stand.
+		street.observer.place.shiftId="expired-shift"
+		key(KEY_E)
+		assert(game.joining_shift)
+		while game.joining_shift:await process_frame
+		assert(not game.current_shift_id and not city.busy and city.connected)
+		assert(not game.retained_city and game.city==city and city.journey==journey)
+		assert_cast(room,cast)
+		street.observer.place.shiftId=shift
 	key(KEY_E)
 	if apply:
 		assert(game.directory_view and game.directory_view.employer.id==restaurant and not game.current_shift_id)
@@ -598,11 +628,41 @@ func check_host(city) -> void:
 		await process_frame
 		var team=game.career_view.team_room
 		assert(team.at_door and team.arrived==restaurant and not game.current_shift_id)
+		assert(game.retained_city==city and not city.connected and not game.city)
 		team.close()
 		while not is_instance_valid(game.city) or game.city.pending:await process_frame
 		assert(game.city.connected and game.city.district.trip.restaurantId==restaurant)
 		assert(game.city.player.distance_to(door)<5. and not game.current_shift_id)
+		assert(game.city==city and city.district.dining==room and city.journey!=journey and not game.retained_city)
+		assert_cast(room,cast)
 		print("Work trip and cancellation complete")
+		if not apply:
+			# Clock in at the same stand and leave an active shift. The
+			# returning employee must get a report over the retained street.
+			assert(await cross_street(city,door-street.front*.42))
+			city.aim=-Vector2.UP.angle_to(street.host.origin-city.player)
+			city.update_camera()
+			if city.reporting:await city.received
+			city.report()
+			await city.received
+			key(KEY_E)
+			await process_frame
+			team=game.career_view.team_room
+			while team.wage_loading:await process_frame
+			team.clock_in()
+			while not game.current_shift_id and team.pending:await process_frame
+			if not game.current_shift_id:print("Clock-in failed ",team.feedback.text)
+			assert(not game.current_shift_id.is_empty())
+			while not game.realtime.authenticated or game.realtime.awaiting_baseline:await process_frame
+			assert(game.presence_kind=="employee" and game.current_floor.iso==room and not city.connected)
+			assert_cast(room,cast)
+			game.request_leave_shift()
+			while game.leaving_shift:await process_frame
+			while not is_instance_valid(game.city) or game.city.pending:await process_frame
+			assert(game.city==city and city.connected and city.district.dining==room)
+			assert(city.player.distance_to(door)<5. and city.busy and game.career_view)
+			assert_cast(room,cast)
+			print("Retained working room through clock-out")
 		await finish()
 		return
 	while game.joining_shift:await process_frame
@@ -612,6 +672,12 @@ func check_host(city) -> void:
 		return
 	assert(game.presence_kind=="guest" and game.current_restaurant_id==restaurant)
 	while not game.realtime.authenticated or game.realtime.awaiting_baseline:await process_frame
+	assert(game.retained_city==city and not city.connected and not city.reporting)
+	assert(game.current_floor.iso==room and room.room.transform==Transform3D.IDENTITY)
+	assert(room.renderer.visible and (not city.vehicle_renderer or not city.vehicle_renderer.visible))
+	assert(street.transform.is_equal_approx(doorway.affine_inverse()))
+	assert(city.view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+	assert_cast(room,cast)
 	print("Seated as a guest")
 	game.open_game_menu()
 	game.directory_view.launcher.open_app("maps")
@@ -631,6 +697,12 @@ func check_host(city) -> void:
 	assert(game.city.connected and game.city.region=="us-gulf-coast")
 	assert(game.city.district.trip.restaurantId==restaurant and game.city.player.distance_to(door)<5.)
 	assert(game.city.destination.id=="shore" and not game.phone_services.pending)
+	assert(game.city==city and city.district.dining==room and city.journey!=journey and not game.retained_city)
+	assert(room.get_parent()==street and room.room.transform==doorway and street.transform==Transform3D.IDENTITY)
+	assert(not room.renderer.visible and (not city.vehicle_renderer or city.vehicle_renderer.visible))
+	assert(not room.guest_view and not game.realtime.look_received.is_connected(room.set_look))
+	assert(room.viewport_3d.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+	assert_cast(room,cast)
 	print("City host round trip complete")
 	await finish()
 

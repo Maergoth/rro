@@ -19,6 +19,29 @@ static func vertex(point:Vector2,extent:Vector2i) -> Vector2:
 		elif point[axis]>size_tiles[axis]-.501:node[axis]=size_tiles[axis]
 	return node
 
+# An opening replaces a panel. Close to a corner an empty, perpendicular
+# grid line can be closer than the panel under the pointer. Use the mounted
+# edges first, with a centre-distance tie break at the end of a run.
+static func nearest_panel(walls:Array,point:Vector2,reach:float) -> Dictionary:
+	var best:=reach*reach
+	var centre:=INF
+	var result:={}
+	for panel in walls:
+		var start:=Vector2(panel.x+int(panel.edge=="east"),panel.y+int(panel.edge=="south"))
+		var end:=start+(Vector2.DOWN if panel.edge in ["east","west"] else Vector2.RIGHT)
+		var distance:=point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,start,end))
+		if distance>best:continue
+		var offset:=point.distance_squared_to((start+end)*.5)
+		if is_equal_approx(distance,best) and offset>=centre:continue
+		best=distance
+		centre=offset
+		result={"a":start,"b":end,"wall":panel}
+	return result
+
+static func opening_anchor(walls:Array,point:Vector2) -> Vector2:
+	var panel:=nearest_panel(walls,point,.4)
+	return (panel.a+panel.b)*.5 if panel else point
+
 static func wall(start:Vector2,end:Vector2,kind:String,extent:Vector2i) -> Dictionary:
 	var across:=absf(start.y-roundf(start.y))<=absf(start.x-roundf(start.x))
 	# At a junction the drag disambiguates the edge. A click still picks
