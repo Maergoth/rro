@@ -18,8 +18,8 @@ func setup(network:Dictionary,coordinates:PackedVector2Array) -> void:
 func name_at(index:int) -> String:
 	if index<0:return ""
 	var edge:Array=edges[index]
-	var label:String=names[int(edge[4])]
-	return "Route "+label if label.is_valid_int() else label
+	# The survey owns the complete label, including any local route prefix.
+	return names[int(edge[4])]
 
 # Connect a query to both ends of its street with exact partial lengths.
 # No permanent nodes, extra junctions or mutations of the shared survey.

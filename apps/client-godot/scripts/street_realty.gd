@@ -134,8 +134,12 @@ func post(board:Art,offer:Dictionary) -> void:
 	for side:float in [-1.,1.]:
 		for dx:float in [-.491,.491]:
 			board._box(x+dx,1.466,z+.04*side,.023,.023,.01,BRASS)
-		lettering(board,Vector3(x,1.275,z+.041*side),side,"FOR SALE",.177,44.)
-		lettering(board,Vector3(x,.84,z+.026*side),side,offer.title.to_upper(),.108,23.)
+		var street:String=offer.get("address","")
+		var sale_y:=1.335 if street else 1.275
+		lettering(board,Vector3(x,sale_y,z+.041*side),side,"FOR SALE",.165 if street else .177,44.)
+		if street:
+			lettering(board,Vector3(x,1.148,z+.041*side),side,offer.title.to_upper(),.084,18.)
+		lettering(board,Vector3(x,.84,z+.026*side),side,street if street else offer.title.to_upper(),.108,23.)
 
 func lettering(board:Art,at:Vector3,side:float,words:String,height:float,reach:float) -> void:
 	var text:=Label3D.new()

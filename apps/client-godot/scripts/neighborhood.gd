@@ -60,8 +60,12 @@ var _moved := false
 var _start_cell := -1
 var _tween: Tween
 
-static func address(n: int) -> String:
-	return char(65+n%10)+str(1+floori(n/10.0)) if n>=0 else "No listings"
+static func address(n:int,point:Dictionary={},shop:Dictionary={}) -> String:
+	# The map index is only an internal identifier. New and vacant sites
+	# both get the same street address as the street sign and Maps.
+	var street:String=point.get("address","")
+	if not street:street=shop.get("address","")
+	return street if street else "Site "+str(n+1) if n>=0 else "No listings"
 
 static func money(cents: int) -> String:
 	var whole:=str(floori(cents/100.0))
@@ -227,11 +231,11 @@ func setup(entry: Dictionary, selected_cell: int = -1) -> void:
 		cells[i]=item
 		if not item.forSale and not shops.has(i):continue
 		var tile:=Button.new()
-		tile.name=address(i)
+		tile.name="Site"+str(i)
 		# Hit testing stays on the map so drags may start on top of a pin.
 		tile.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		tile.focus_mode=Control.FOCUS_ALL
-		tile.tooltip_text=address(i)+" · "+str(shops.get(i,{}).get("name","For sale"))
+		tile.tooltip_text=address(i,item,shops.get(i,{}))+" · "+str(shops.get(i,{}).get("name","For sale"))
 		if shops.get(i,{}).get("seats",0)>0:
 			tile.tooltip_text+=" · %d seats"%shops[i].seats
 		for state in ["normal","hover","pressed","focus","disabled"]:
@@ -446,7 +450,7 @@ func _pin(cell: int) -> void:
 	_marks.draw_circle(pos,r+2,Color.WHITE,true,-1,true)
 	_marks.draw_circle(pos,r,main,true,-1,true)
 	if available:
-		_marks.draw_string(_font,pos+Vector2(-19,5),address(cell),HORIZONTAL_ALIGNMENT_CENTER,38,14,INK)
+		_marks.draw_string(_font,pos+Vector2(-19,5),"$",HORIZONTAL_ALIGNMENT_CENTER,38,16,INK)
 	elif seats>=LARGE_SEATS:
 		var accent:=FLAGSHIP if seats>=FLAGSHIP_SEATS else Color("b6f4e7")
 		var pt:=roundi(r*.78)
@@ -470,14 +474,15 @@ func _bubble(cell: int) -> void:
 	var item: Dictionary=cells[cell]
 	var pos:=_point(cell)
 	var parcel:=feature(item,quotes)
-	var label:=address(cell)+"   ·   "+str(shops.get(cell,{}).get("name",parcel.get("name","For sale")))
+	var label:=address(cell,item,shops.get(cell,{}))
 	var lines: Array=shop_summary(item) if shops.has(cell) else [lot_summary(item,quotes)]
 	var shop:Dictionary=shops.get(cell,{})
 	if shop.get("seats",0)>0:
 		var capacity:="%d seats"%shop.seats
 		if shop.has("burners"):capacity+="       %d burners"%shop.burners
 		lines.push_front(capacity)
-	var width:=334. if shops.has(cell) else 298.
+	lines.push_front(str(shop.get("name",parcel.get("name","For sale"))))
+	var width:=minf(size.x-8.,maxf(334.,_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+30.))
 	var height:=42.+23.*lines.size()
 	var gap:=_radius(cell)+13.
 	var y:=pos.y-height-gap if pos.y>height+gap+4 else pos.y+gap

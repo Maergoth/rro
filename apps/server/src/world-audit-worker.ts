@@ -1,7 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {workerData,parentPort} from "node:worker_threads";
 import {inspectWorld} from "./world-audit.js";
-import {verifyCurrentWorld} from "./database.js";
+import {verifyCurrentWorld} from "./world-revisions.js";
 
 const start=performance.now();
 const db=new DatabaseSync(workerData.path,{readOnly:true});

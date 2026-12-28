@@ -49,6 +49,11 @@ class OfflineClient:
 	func choose_trip(destination:Dictionary,direct:Callable) -> void:
 		planned=destination
 		arrival=direct
+	func open_city(region:String,plan:Dictionary={}) -> void:
+		# Work routes now install a street destination. Only our explicit
+		# host-stand step may request wages or join the crew at the door.
+		planned=plan.merged({"regionId":region})
+		arrival=work_at_door.bind(plan.work,plan.role,plan.crew)
 	func arrive() -> void:
 		var action:=arrival
 		arrival=Callable()
@@ -59,7 +64,7 @@ func check_navigation() -> void:
 	var game:=OfflineClient.new()
 	root.add_child(game)
 	var coast:={"id":"us-gulf-coast","name":"Gulf Coast","demand":82,"costIndex":71,"sites":[],"capacity":10,"restaurantCount":3}
-	game.bootstrap={"character":{"homeRegionId":coast.id,"name":"Alex","appearance":{},"level":1,"training":{"classLabel":"Chef"},"cashCents":500_000},
+	game.bootstrap={"character":{"homeRegionId":coast.id,"phone":true,"name":"Alex","appearance":{},"level":1,"training":{"classLabel":"Chef"},"cashCents":500_000},
 		"ownedRestaurants":[],"employment":null,"career":{"notice":"","aprBps":500,"balance":"Account","accountCents":500_000,"streak":0},
 		"world":{"calendar":{"month":1,"day":1,"year":2026,"season":"Winter"},"activeEvents":[],"countries":[{"id":"us","name":"United States","regions":[coast]}]}}
 	game.show_home()
@@ -106,7 +111,7 @@ func check_closure(game:OfflineClient,coast:Dictionary) -> void:
 			if operation!="crew":
 				home.controls.work.pressed.emit()
 				assert(api_stub.requests.is_empty() and not home.team_room)
-				assert(game.planned=={"kind":"work","id":"npc1","name":"Harbor Light Grill","regionId":coast.id})
+				assert(game.planned=={"work":"npc1","role":"server","crew":false,"regionId":coast.id})
 				game.arrive()
 				home=game.career_view
 				assert(home.team_room.at_door and not game.travel)
@@ -137,14 +142,16 @@ func check_work_routes(game:OfflineClient,coast:Dictionary) -> void:
 	game.board_vehicle(coast.id,"house",{},"bike")
 	api_stub.requests.clear()
 	game.career_view.controls.go_work.pressed.emit()
-	assert(game.planned.id=="npc1" and not game.career_view.team_room and not api_stub.requests)
+	assert(game.planned.work=="npc1" and not game.career_view.team_room and not api_stub.requests)
 	game.arrive()
 	assert(game.career_view.team_room.at_door and api_stub.requests==["/v1/restaurants/npc1/wages"])
-	# A nearby car should never prompt a second trip to the same address.
+	# Parking at the restaurant is not a host-stand interaction.
 	game.board_vehicle(coast.id,"npc1",{},"bike")
 	api_stub.requests.clear()
 	game.career_view.controls.go_work.pressed.emit()
-	assert(not game.planned and game.career_view.team_room.at_door and api_stub.requests.size()==1)
+	assert(game.planned.work=="npc1" and not game.career_view.team_room and not api_stub.requests)
+	game.arrive()
+	assert(game.career_view.team_room.at_door and api_stub.requests==["/v1/restaurants/npc1/wages"])
 	data.employment=null
 	data.ownedRestaurants=[{"id":"bistro","name":"Bistro","regionId":coast.id,"treasuryCents":35000}]
 	data.opening={"open":true}
@@ -152,7 +159,7 @@ func check_work_routes(game:OfflineClient,coast:Dictionary) -> void:
 	game.board_vehicle(coast.id,"house",{},"bike")
 	api_stub.requests.clear()
 	game.career_view.controls.go_work.pressed.emit()
-	assert(game.planned.id=="bistro" and not game.career_view.team_room and not api_stub.requests)
+	assert(game.planned.work=="bistro" and not game.career_view.team_room and not api_stub.requests)
 	game.arrive()
 	assert(game.career_view.team_room.at_door and api_stub.requests==["/v1/crew"])
 	api_stub.reply.call(true,{"joined":false},200)
@@ -169,7 +176,7 @@ func check_work_routes(game:OfflineClient,coast:Dictionary) -> void:
 	room.ready()
 	room.clock_in()
 	room.open_button.pressed.emit()
-	assert(game.planned.id=="bistro" and api_stub.requests==["/v1/crew"])
+	assert(game.planned.work=="bistro" and api_stub.requests==["/v1/crew"])
 	game.arrive()
 	api_stub.reply.call(true,crew,200)
 	room=game.career_view.team_room

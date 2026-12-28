@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {businessAddress} from "./city-world.js";
 import {ApiError,type Database} from "./types.js";
 import {barSeats,venueFormat,venueBar} from "./npc-venues.js";
 
@@ -44,13 +45,15 @@ export function promotion(db:Database,id:string){
 
 export function employmentDetails(db:Database,character:string){
   const job=db.prepare(`SELECT e.id,e.restaurant_id AS restaurantId,e.region_id AS regionId,e.role_id AS roleId,
-    e.status,e.hired_at AS hiredAt,r.name AS restaurantName,r.rating,r.sanitation,r.is_npc AS npc
+    e.status,e.hired_at AS hiredAt,r.name AS restaurantName,r.rating,r.sanitation,r.is_npc AS npc,d.cell
     FROM employments e JOIN restaurants r ON r.id=e.restaurant_id
+    LEFT JOIN district_sites d ON d.restaurant_id=r.id
     WHERE e.character_id=? AND e.status='active' AND r.status='active'
     ORDER BY e.hired_at DESC,e.rowid DESC LIMIT 1`).get(character);
   if(!job)return null;
-  const {npc,...info}=job;
-  return {...info,promotion:npc?promotion(db,String(job.id)):null};
+  const {npc,cell,...info}=job;
+  const address=cell==null?"":businessAddress(String(job.regionId),Number(cell));
+  return {...info,address,promotion:npc?promotion(db,String(job.id)):null};
 }
 
 // Called inside the same transaction as a closure or a saved-world upgrade.

@@ -16,6 +16,8 @@ var tours:={}
 var exits:={}
 var previews:={}
 var built:={}
+var landings:={}
+var last_height:=INF
 var boards:={}
 var parcels:={}
 var large:Array=[]
@@ -84,7 +86,8 @@ func resume(city,p:Vector2) -> Vector2:
 				if absf(city.gallery-room.base)>.24:continue
 				var stair=block.apartments_by_id[lot.id]
 				city.gallery=block.position.y+index*Tour.HEIGHT
-				return stair.point(0.,.85)
+				var landing_point:Vector2=stair.point(0.,.85)
+				return Vector2(landing_point.y,-landing_point.x) if lot.get("lateral",false) else landing_point
 			# On large freeform builds the public sign can be hundreds of
 			# metres away. Step onto the nearest clear edge of the yard.
 			var edges:=room.bounds.grow(.75)
@@ -125,7 +128,7 @@ func sign_at(city,lot:Dictionary,at:Vector2) -> void:
 	board.position=city.world(point,city.ground.height_at(point))
 	if lot.get("lateral",false) or lot.get("side","") in ["east","west"]:board.rotation.y=PI*.5
 	var title:String={"restaurant":lot.address,"studio":"Apartments","plot":"Land","house":"House","manor":"Manor"}[lot.model]
-	realty.post(board,{"point":Vector2.ZERO,"listingId":lot.model,"title":lot.get("title",title)})
+	realty.post(board,{"point":Vector2.ZERO,"listingId":lot.model,"title":lot.get("title",title),"address":lot.address})
 	board._bake(board)
 	boards[lot.id]=board
 	city.ground.register_block(board)
@@ -142,6 +145,7 @@ func clear(city,id:String) -> void:
 	for key in tours.get(id,[]):city.tours.erase(key)
 	tours.erase(id)
 	built.erase(id)
+	landings.erase(id)
 	city.retire(city.active,id)
 
 func listings(city,list:Array) -> void:
@@ -192,6 +196,7 @@ func advance(city,until:int) -> void:
 	tours[id]=ready.rooms.keys()
 	city.active[id]=block
 	built[id]=ready.close
+	landings[id]=ready.landing
 	block.show()
 
 func collect(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
@@ -211,10 +216,11 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 		if room.bounds.grow(Tour.SHOULDER).has_point(at):continue
 		clear(city,id)
 		city.focus=Vector2.INF
-	if not cold and rolling==riding and at.distance_squared_to(city.focus)<16.:
+	if not cold and rolling==riding and at.distance_squared_to(city.focus)<16. and absf(city.gallery-last_height)<.8:
 		pump(city,at)
 		return
 	riding=rolling
+	last_height=city.gallery
 	queued.clear()
 	pending_boards.clear()
 	retired.clear()
@@ -239,6 +245,13 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 	queued.sort_custom(func(a,b):return a.distance>b.distance)
 	pump(city,at)
 
+# Keep adjacent floors ready before reaching the landing. An elevated
+# street beside a tower must not request the top floors of the whole block.
+func landing(city,lot:Dictionary,close:bool) -> int:
+	if not close or not lot.get("tower",false):return 0
+	if last_position.distance_squared_to(Vector2(lot.centerX,lot.centerZ))>64.:return 1
+	return clampi(roundi((city.gallery-lot.padCm*.01)/Block.Facade.STOREY),1,int(lot.stories)-1)
+
 func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	var number:=int(lot.lot)
 	var foundation:Dictionary=tenants.get(number,{}).get(0,{}).get("foundation",{})
@@ -260,10 +273,11 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	# furnished apartments behind the driver. Large deeds use the plot edge.
 	var entry_radius:=35. if manor else 22.
 	var close:bool=not vacant and (distance<entry_radius+20. if loaded else not riding and distance<entry_radius)
+	var level:=landing(city,lot,close)
 	if staging.get("id")==lot.id:
-		if staging.close==close:return
+		if staging.close==close and staging.landing==level:return
 		cancel_stage()
-	if city.active.has(lot.id) and (vacant or loaded==close):return
+	if city.active.has(lot.id) and (vacant or (loaded==close and landings.get(lot.id,0)==level)):return
 	if sliced:
 		# Newly discovered lots need a solid street shell before their tour.
 		if close and not city.active.has(lot.id):build(city,lot,false)
@@ -280,7 +294,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		if city.active.has(lot.id):return
 		var grove:Block=city.make_block(lot.padCm*.01,lot.id)
 		grove.city_bounds=Rect2(lot.x,lot.z,lot.width,lot.depth)
-		Frontage.plant_vacant(grove,city.region,lot)
+		Frontage.plant_vacant(grove,city.region,lot,city.ground)
 		grove._bake(grove)
 		city.ground.register_block(grove)
 		city.active[lot.id]=grove
@@ -294,12 +308,22 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		city.buildings.erase(block)
 	var occupants:Dictionary=tenants.get(number,{})
 	var model:Dictionary=city.houses.manors[lot.variant] if manor else city.houses.get(lot.get("homePlan","studio"),city.houses.studio)
+	var level:=landing(city,lot,close)
 	var units:=occupants.duplicate()
+	var tower:bool=lot.get("tower",false)
 	var apartments:bool=lot.model=="studio"
 	if previews.has(number):
 		var requested:Dictionary=previews[number]
 		units[requested.floor]=requested
-	if apartments:
+	if tower:
+		# The envelope owns the stairs and solids. Instantiate at most
+		# three separate, interactive flats and no rooms for a drive-by.
+		var around:={}
+		if level:
+			for i in range(maxi(1,level-1),mini(int(lot.stories),level+2)):
+				around[i]=units.get(i,model)
+		units=around
+	elif apartments:
 		for floor_index in range(1,int(lot.stories)):
 			if not units.has(floor_index) and (close or not units):units[floor_index]=model
 	elif not units:units[0]=model
@@ -311,13 +335,19 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		var visit:bool=close and unit.get("accessible",true) and unit.has("layout")
 		var place:=make_place(city,lot,unit,i,visit)
 		place.sharedFloors=floors
-		place.flatOnly=not places.is_empty()
-		if place.flatOnly:place.id=lot.id+"/"+str(i)
+		place.flatOnly=tower or not places.is_empty()
+		if i>1 and place.flatOnly:place.id=lot.id+"/"+str(i)
 		if stage:block.custom_property(place,block.parts)
 		else:block.facade(place,city.region)
 		places.append([place,unit,visit])
 		if not close and not occupants:break
-	if manor and not foundation:
+	if tower:
+		var core:=make_place(city,lot,model,1,false)
+		core.sharedFloors=floors
+		core.landing=level
+		if stage:block.parts.append(Frontage.approach.bind(block,city.ground,Frontage.local_lot(lot),core))
+		else:Frontage.approach(block,city.ground,Frontage.local_lot(lot),core)
+	elif manor and not foundation:
 		Garden.plant(block,city.region,int(lot.variant),Vector2(lot.x+250.,lot.z+250.),lot.facing,places.front()[0],block.parts if stage else null)
 	elif lot.width<=100. and not foundation:
 		if stage:block.parts.append(Frontage.approach.bind(block,city.ground,Frontage.local_lot(lot),places.front()[0]))
@@ -327,7 +357,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		block.parts.append(block.window_detail.bind(close))
 		var remaining:=places.filter(func(row):return row[2])
 		remaining.reverse()
-		staging={"id":lot.id,"close":close,"block":block,"remaining":remaining,"rooms":{},"at":last_position}
+		staging={"id":lot.id,"landing":level,"close":close,"block":block,"remaining":remaining,"rooms":{},"at":last_position}
 		return
 	block._bake(block)
 	block.window_detail(close)
@@ -342,6 +372,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		tours[lot.id].append(key)
 	city.active[lot.id]=block
 	built[lot.id]=close
+	landings[lot.id]=level
 
 # Shared with the server's default exterior so a purchase or an updated
 # door lock never repaints the house. Every apartment shares one palette.
@@ -352,11 +383,7 @@ const STOCK_FINISHES:=[
 	["white","hip","slate"],["sky","hip","slate"],["cream","gable","chestnut"]]
 
 static func stock_exterior(lot:Dictionary) -> Dictionary:
-	var id:String=lot.id
-	var key:=0
-	for i in id.length():key=(31*key+id.unicode_at(i))%65521
-	var selected:Array=STOCK_FINISHES[key%STOCK_FINISHES.size()]
-	return {"wallColorId":selected[0],"roof":{"styleId":selected[1],"colorId":selected[2]}}
+	return preload("res://scripts/city_residence.gd").stock(lot,STOCK_FINISHES)
 
 func make_place(city,lot:Dictionary,unit:Dictionary,index:int,visit:bool) -> Dictionary:
 	var lateral:bool=lot.get("lateral",false)
@@ -373,6 +400,7 @@ func make_place(city,lot:Dictionary,unit:Dictionary,index:int,visit:bool) -> Dic
 		place.x=-unit.foundation.z if lateral else unit.foundation.x
 		place.z=(unit.foundation.x if lateral else unit.foundation.z)+lot.facing*(float(unit.snapshot.height)*.25-Block.Facade.front_z(place))
 	if lot.model=="studio":
+		place.tower=lot.get("tower",false)
 		place.apartmentStories=int(lot.stories)
 		place.apartmentFloor=index
 	if lot.model=="manor" and not unit.has("foundation"):

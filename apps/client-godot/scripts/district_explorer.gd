@@ -118,7 +118,7 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 		if first<0:first=cell
 		places[cell]=house
 		open_count+=int(house.serving or walk_ins(house))
-		region.sites.append({"cell":cell,"id":house.id,"name":house.name,"npc":house.isNpc,
+		region.sites.append({"cell":cell,"id":house.id,"name":house.name,"address":house.get("address",""),"npc":house.isNpc,
 			"rating":house.rating,"concept":house.concept,"serving":house.serving and not walk_ins(house),
 			"seats":int(house.get("seats",0)),"location":house.location,"barWells":int(house.get("barWells",0))})
 		if house.has("burners"):region.sites.back().burners=int(house.burners)
@@ -167,7 +167,7 @@ func _large_restaurants() -> void:
 	for shop in large:
 		var button:=UI.button(row,Rect2(0,0,width,48),"",_jump_to.bind(shop.cell))
 		button.custom_minimum_size=Vector2(width,48)
-		button.tooltip_text="%s   ·   %s   ·   %d seats"%[Address.address(shop.cell),shop.name,shop.seats]
+		button.tooltip_text="%s   ·   %s   ·   %d seats"%[Address.address(shop.cell,region),shop.name,shop.seats]
 		button.focus_entered.connect(large_list.ensure_control_visible.bind(button))
 		var badge:Panel=ui.panel(button,Rect2(6,6,52,36),LIME if shop.seats>=Town.FLAGSHIP_SEATS else INK,13)
 		ui.label(badge,Rect2(0,0,52,36),str(shop.seats),18,INK if shop.seats>=Town.FLAGSHIP_SEATS else WHITE,870,CENTER)
@@ -209,8 +209,7 @@ func select_site(cell: int) -> void:
 	if venue.is_empty():
 		show_listing(town.cells[cell])
 		return
-	var tag:=Address.address(cell)+"    /    "+("NPC" if venue.isNpc else "PLAYER-OWNED")
-	ui.label(sidebar,Rect2(32,24,191,44),tag,16,SEA,840)
+	ui.label(sidebar,Rect2(32,24,191,44),"NPC" if venue.isNpc else "PLAYER-OWNED",16,SEA,840)
 	var seats:=int(venue.get("seats",0))
 	if seats>0:
 		var badge:Panel=ui.panel(sidebar,Rect2(223,25,127,42),LIME if seats>=Town.FLAGSHIP_SEATS else INK if seats>=Town.LARGE_SEATS else PALE,22)
@@ -218,12 +217,15 @@ func select_site(cell: int) -> void:
 	var idle:=walk_ins(venue)
 	var pill: Panel=ui.panel(sidebar,Rect2(364,25,163,42),Color("cef5df") if venue.serving and not idle else PALE,22)
 	ui.label(pill,Rect2(0,0,163,42),"Walk-ins" if idle else "Serving" if venue.serving else "Closed",17,SEA if venue.serving or idle else MID,800,CENTER)
-	var title: Label=ui.label(sidebar,Rect2(30,68,502,58),venue.name,31 if venue.name.length()<27 else 24,INK,890)
+	var title: Label=ui.label(sidebar,Rect2(30,64,502,45),venue.name,31 if venue.name.length()<27 else 24,INK,890)
 	title.tooltip_text=venue.name
+	var address:Label=ui.label(sidebar,Rect2(32,106,496,31),Address.address(cell,region),17,SEA,710)
+	address.mouse_filter=Control.MOUSE_FILTER_STOP
+	address.tooltip_text=address.text
 	var description:String=venue.concept+"   ·   "+venue.style
 	if venue.has("burners") and venue.has("areaSqFt"):
 		description="%s   ·   %d burners   ·   %d sq ft"%[venue.concept,venue.burners,venue.areaSqFt]
-	var details_line:Label=ui.label(sidebar,Rect2(32,124,496,36),description,16 if description.length()>44 else 18,MID,610)
+	var details_line:Label=ui.label(sidebar,Rect2(32,134,496,33),description,16 if description.length()>44 else 18,MID,610)
 	details_line.tooltip_text=venue.style
 	var spot: Dictionary=venue.location
 	var figures: Array=[
@@ -267,8 +269,11 @@ func select_site(cell: int) -> void:
 
 func show_listing(point: Dictionary) -> void:
 	ui.mark(sidebar,30,29,63,"owner",GOLD,INK)
-	ui.label(sidebar,Rect2(114,20,395,49),"Site "+Address.address(current)+"   ·   For sale",30,INK,880)
-	ui.label(sidebar,Rect2(115,66,402,33),Town.next_sale(region),17,MID,650)
+	var address:Label=ui.label(sidebar,Rect2(114,12,402,62),Address.address(current,region),21,INK,880)
+	address.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	address.mouse_filter=Control.MOUSE_FILTER_STOP
+	address.tooltip_text=address.text
+	ui.label(sidebar,Rect2(115,74,402,33),"For sale   ·   "+Town.next_sale(region),17,MID,650)
 	var parcel:=Town.feature(point,game.bootstrap.get("plots",[]))
 	var nameplate:=str(parcel.get("name","Available lot"))
 	ui.label(sidebar,Rect2(32,123,496,55),nameplate,28,INK,850)
@@ -282,7 +287,7 @@ func show_listing(point: Dictionary) -> void:
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if ui.first_home:settle()
 	elif game.bootstrap.ownedRestaurants.is_empty():
-		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Route to "+Address.address(current),explore_site,LIME,INK,20)
+		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Route to the sale sign",explore_site,LIME,INK,20)
 	else:ui.label(sidebar,Rect2(30,700,500,64),"You already own a restaurant.",18,MID,700,CENTER)
 
 func settle() -> void:
@@ -300,7 +305,7 @@ func explore_site() -> void:
 		if not ok or not result.has("lot") or not Address.is_listed(region,current):
 			notice.text=result.get("error",{}).get("message","This address is no longer listed.")
 			return
-		var pin:={"id":district_id+"/commercial/"+str(cell),"kind":"commercial","name":Address.address(cell)}
+		var pin:={"id":district_id+"/commercial/"+str(cell),"kind":"commercial","name":"Restaurant site","address":Address.address(cell,region)}
 		game.phone_services.plan(pin,district_id)
 		game.step_outside("",district_id))
 

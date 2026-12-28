@@ -2,25 +2,7 @@ import {randomUUID} from "node:crypto";
 import {transaction} from "./database.js";
 import {ApiError,type AuthenticatedAccount,type Database} from "./types.js";
 
-export function installAccountExport(db:Database){
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS moderation_events (
-      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-      action TEXT NOT NULL CHECK(action IN ('kick','ban','unban')),
-      occurred_at INTEGER NOT NULL, public_reason TEXT
-    );
-    CREATE INDEX IF NOT EXISTS moderation_by_account ON moderation_events(account_id);
-    INSERT INTO moderation_events(account_id,action,occurred_at,public_reason)
-      SELECT account_id,'ban',banned_at,reason FROM account_bans b
-      WHERE NOT EXISTS(SELECT 1 FROM moderation_events e WHERE e.account_id=b.account_id);
-    CREATE TABLE IF NOT EXISTS account_exports (
-      account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-      started_at INTEGER NOT NULL, session_id TEXT, cursor TEXT, section INTEGER, after_row INTEGER
-    );
-    CREATE INDEX IF NOT EXISTS export_by_customer ON ledger_entries(character_id) WHERE character_id IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS export_by_bidder ON world_shop_purchases(character_id);
-  `);
-}
+export {installAccountExport} from "./world-revisions.js";
 
 export function recordModeration(db:Database,account:string,action:"kick"|"ban"|"unban",reason?:string){
   db.prepare("INSERT INTO moderation_events(account_id,action,occurred_at,public_reason) VALUES(?,?,?,?)")

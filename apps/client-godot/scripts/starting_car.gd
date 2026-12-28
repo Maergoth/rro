@@ -128,8 +128,9 @@ func move_in(intent:Dictionary) -> void:
 	intent.revision=game.bootstrap.character.draftRevision
 	game.api.post_json("/v1/character/starting-home",intent,func(ok:bool,result:Dictionary,_code:int):
 		if ok:
-			# The curb at Motor Row was only the starting point for this move.
-			game.force_residence=true
+			# Preserve the server checkpoint for the chosen doorstep. A
+			# viewing has no residence yet, so forcing home loses that sign.
+			game.force_residence=false
 			game.entering_career=true
 			game.load_bootstrap()
 			return

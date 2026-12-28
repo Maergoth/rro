@@ -22,9 +22,9 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {migrateWorld,preflightWorld,type Migration} from "./migrations.js";
-import {installAccountExport} from "./account-export.js";
-import {journalMigration} from "./world-journal.js";
+import {migrateWorld,preflightWorld} from "./migrations.js";
+import {revisions} from "./world-revisions.js";
+export {verifyCurrentWorld} from "./world-revisions.js";
 import type { ContentRegistry } from "./content.js";
 import type { Database } from "./types.js";
 
@@ -1991,18 +1991,6 @@ function trackAccountWeeks(db:Database) {
     END;`);
 }
 
-const revisions:Migration[]=[journalMigration,{
-  revision:2,id:"self-service-account-history",install:installAccountExport,
-  verify(db){
-    db.prepare("SELECT account_id,action,occurred_at,public_reason FROM moderation_events LIMIT 0").all();
-    db.prepare("SELECT account_id,session_id,started_at,cursor,section,after_row FROM account_exports LIMIT 0").all();
-  }
-}];
-export function verifyCurrentWorld(db:Database){
-  preflightWorld(db,revisions);
-  if(db.prepare("PRAGMA user_version").get()?.user_version!==revisions.length)
-    throw new Error("An older save needs an isolated upgrade before verification.");
-}
 export function createDatabase(path: string, registry: ContentRegistry): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);

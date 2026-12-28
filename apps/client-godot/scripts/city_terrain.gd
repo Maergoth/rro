@@ -34,6 +34,7 @@ func _exit_tree() -> void:
 	cancel_jobs()
 
 func cancel_jobs() -> void:
+	lighting.cancel_jobs()
 	for job:Patch in jobs.values():Retirement.submit(job,job.task)
 	jobs.clear()
 var lighting:=CityLight.new()
@@ -161,7 +162,7 @@ func height_at(at:Vector2) -> float:
 	return (u+v-1.)*vertex_height(Vector2(xs[i+1],zs[j+1]))+(1.-v)*y1+(1.-u)*y2
 
 func refresh(at:Vector2,rolling:=false) -> void:
-	lighting.update(at)
+	lighting.update(at,rolling)
 	var cell:=tile_at(at)
 	if cell!=focus:
 		# Only the outer edge moves on a normal crossing. Leave physics on

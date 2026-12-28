@@ -23,6 +23,23 @@ var shore:Array[Vector4]=[]
 var markings:Array[Vector4]=[]
 var aprons:={}
 var paving:=PackedVector4Array()
+# Continuous hardscape fills the service lanes and courtyards between
+# buildings. A single filtered texel covers 16 m, shared by every tile.
+const COVER_STEP:=16.
+var cover:=Image.create(750,560,false,Image.FORMAT_R8)
+
+# Match the linear, edge-clamped city_cover lookup in city_surface.
+# This only samples the continuous paving between individual deeds.
+func hardscape(p:Vector2) -> bool:
+	if p.x<=0. or p.y<=0. or p.x>=SIZE.x or p.y>=SIZE.y:return false
+	var limit:=cover.get_size()-Vector2i.ONE
+	var px:=(p/COVER_STEP-Vector2(.5,.5)).clamp(Vector2.ZERO,Vector2(limit))
+	var a:=Vector2i(px)
+	var b:=(a+Vector2i.ONE).min(limit)
+	var u:=px.x-a.x
+	var north:=lerpf(cover.get_pixel(a.x,a.y).r,cover.get_pixel(b.x,a.y).r,u)
+	var south:=lerpf(cover.get_pixel(a.x,b.y).r,cover.get_pixel(b.x,b.y).r,u)
+	return lerpf(north,south,px.y-a.y)>.52
 
 func setup(network:Dictionary,coast:Dictionary,sites:Array=[]) -> void:
 	belt=coast.waterBeyondM
@@ -254,7 +271,7 @@ func sidewalk(entry:Vector2,offset:float) -> Vector2:
 	# Follow the paved route itself to the sidewalk. The closest road
 	# projection can cut across the adjoining garden on an oblique street.
 	for id:int in aprons.get(page(entry),[]):
-		if paving[id+1].x<0.:continue
+		if paving[id+1].x<0. or paving[id+1].y<0.:continue
 		var s:=paving[id]
 		var a:=Vector2(s.x,s.y)
 		var b:=Vector2(s.z,s.w)
@@ -309,6 +326,19 @@ func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 			var start:float=lot.road-lot.facing*5.9
 			pave(Vector2(x,start),Vector2(x,end-lot.facing*(lot.depth-.5)),lot.width-1.,-1)
 		if lot.model=="plot":continue
+		if lot.get("paved",false):
+			var radius:=3 if lot.get("tower",false) else 1
+			var cell:=Vector2i(Vector2(lot.x+lot.width*.5,lot.z+lot.depth*.5)/COVER_STEP)
+			var area:=Rect2i(cell-Vector2i.ONE*radius,Vector2i.ONE*(1+radius*2))
+			cover.fill_rect(area.intersection(Rect2i(Vector2i.ZERO,cover.get_size())),Color.WHITE)
+			# A flush forecourt meets the continuous footway, including on
+			# a rotated pad. The road shader gives priority to public land.
+			var lateral:bool=lot.get("lateral",false)
+			var normal:Vector2=(Vector2.RIGHT if lateral else Vector2.DOWN)*lot.facing
+			var center:=Vector2(lot.x+lot.width*.5,lot.z+lot.depth*.5)
+			var reach:float=(lot.width if lateral else lot.depth)*.5
+			var breadth:float=lot.depth if lateral else lot.width
+			pave(center+normal*(reach+4.),center-normal*reach,breadth+.5,-2)
 		var edge:=home_walk(lot)
 		var road:=Vector2(lot.entrance[0],lot.entrance[1])
 		var threshold:=Vector2.INF
@@ -379,4 +409,5 @@ func bind_surface(material:ShaderMaterial) -> void:
 	table.resize(TEXELS*lines)
 	var source:=Image.create_from_data(TEXELS,lines,false,Image.FORMAT_RGBAF,table.to_byte_array())
 	material.set_shader_parameter("zoning",ImageTexture.create_from_image(headers))
+	material.set_shader_parameter("city_cover",ImageTexture.create_from_image(cover))
 	material.set_shader_parameter("terrain",ImageTexture.create_from_image(source))

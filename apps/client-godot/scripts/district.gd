@@ -20,8 +20,13 @@ var http
 var interval := 0.0
 var pending := false
 
-static func address(cell: int) -> String:
-	return Town.address(cell)
+static func address(cell:int,entry:Dictionary={}) -> String:
+	var points:Array=entry.get("market",{}).get("cells",[])
+	var point:Dictionary=points[cell] if cell>=0 and cell<points.size() else {}
+	if not point.get("address"):
+		for shop:Dictionary in entry.get("sites",[]):
+			if int(shop.cell)==cell:return Town.address(cell,point,shop)
+	return Town.address(cell,point)
 
 static func first_free(entry: Dictionary) -> int:
 	var available:=Town.listings(entry)
@@ -101,12 +106,13 @@ func inspect(i: int) -> void:
 	if occupied.has(i):
 		var r: Dictionary=occupied[i]
 		town.select(i)
-		detail.text="%s    %s    ·    %s"%[address(i),r.name,"NPC" if r.npc else "Player"]
+		detail.text="%s    %s    ·    %s"%[address(i,data),r.name,"NPC" if r.npc else "Player"]
 		legend.text="\n".join(Town.shop_summary(town.cells[i]))
 		legend.tooltip_text=Town.VALUE_HINT+"\n"+Town.PRICE_HINT
 		legend.mouse_filter=Control.MOUSE_FILTER_STOP
 		owner_choice.disabled=true
 		owner_choice.text="Pick a site"
+		owner_choice.tooltip_text=""
 		return
 	if not is_listed(data,i):return
 	if placing and chosen!=i:
@@ -118,11 +124,12 @@ func inspect(i: int) -> void:
 	local.sort_custom(func(a,b):return _distance(a)<_distance(b))
 	opponents=local.slice(0,3)
 	var c: Dictionary=town.cells[i]
-	detail.text="%s   ·   %s   ·   %s"%[address(i),Town.feature(c,town.quotes).get("name","For sale"),Town.lot_summary(c,town.quotes)]
+	detail.text="%s   ·   %s   ·   %s"%[address(i,data),Town.feature(c,town.quotes).get("name","For sale"),Town.lot_summary(c,town.quotes)]
 	legend.text=Town.LOT_HINT
 	legend.tooltip_text=""
 	owner_choice.disabled=false
-	owner_choice.text="Select "+address(i)
+	owner_choice.text="Select location"
+	owner_choice.tooltip_text=address(i,data)
 
 func commit() -> void:
 	if buying and not owner_choice.disabled and is_listed(data,chosen):selected.emit(chosen)

@@ -1,6 +1,7 @@
 // Metric streets and banks use the same response, normals and wet-weather
 // reflections as the rest of the block. CitySurvey supplies local line lists.
 uniform bool atlas_ground = false;
+uniform sampler2D city_cover : filter_linear, repeat_disable;
 uniform float atlas_belt = 640.;
 uniform int atlas_court = 0;
 
@@ -68,6 +69,15 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 	float feature=survey_bank(pos,anchor,header.zw,coast);
 	kind=curb<6. ? 2 : curb<10. ? 1 : 0;
 	vec3 soil=land(pos,mix(.28,feature,smoothstep(9.92,10.08,curb)),curb,kind);
+	// Residual land inside a dense block is a paved service lane.
+	// Preserve the public walk, active approaches, shore and through roads.
+	if(kind==0 && coast<0. && textureLod(city_cover,pos/vec2(12000.,8960.),0.).r>.52){
+		vec2 joint=abs(mod(pos+vec2(1.5,1.),vec2(3.,2.))-vec2(1.5,1.));
+		float groove=stripe(min(joint.x,joint.y)-.018);
+		float variation=sin(dot(floor(pos/vec2(3.,2.)),vec2(17.8,7.1)));
+		soil=vec3(.516,.513,.494)*(1.-.19*groove+.032*variation);
+		kind=1;
+	}
 	float path=abs(coast-(atlas_belt-40.));
 	if(path<1.8 && kind==0 && feature<.48){
 		soil=mix(vec3(.82,.76,.65),soil,smoothstep(1.5,1.8,path));
@@ -114,6 +124,15 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 			axis/=max(.001,span);
 			vec2 q=vec2(cross_2d(axis,pos-link.xy),dot(axis,pos-link.xy));
 			float d=max(abs(q.x)-abs(radius),max(-q.y,q.y-span));
+			if(profile.y< -1.5){
+				if(d<=0. && curb>10. && kind<=1){
+					vec2 seam=abs(mod(pos+vec2(.6,.3),vec2(1.2,.6))-vec2(.6,.3));
+					float grout=stripe(min(seam.x,seam.y)-.009);
+					pigment=vec3(.68,.66,.62)*(1.-.24*grout);
+					kind=1;
+				}
+				continue;
+			}
 			if(profile.y<0.){
 				// Leave a mown approach around the porch, gate and garage.
 				// Broad swaths follow the field, fading into the existing

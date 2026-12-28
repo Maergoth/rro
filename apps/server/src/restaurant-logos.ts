@@ -1,5 +1,6 @@
 import {transaction} from "./database.js";
 import {businessLots,streetAddress} from "./district-lots.js";
+import {businessAddress} from "./city-world.js";
 import {ApiError,type Database} from "./types.js";
 
 // Only the office and Food app need these records. Don't attach the artwork
@@ -66,14 +67,14 @@ export function phoneFood(db:Database,me:string,input:Record<string,unknown>){
     else db.prepare("DELETE FROM favorite_restaurants WHERE character_id=? AND restaurant_id=?").run(me,id);
     return {id,favorite:input.favorite};
   }
-  const lots=businessLots(region,Number(city.capacity));
   const rows=db.prepare(`SELECT r.id,r.name,d.cell,r.rating,r.is_npc,l.layers,f.character_id IS NOT NULL AS favorite
     FROM district_sites d JOIN restaurants r ON r.id=d.restaurant_id
     LEFT JOIN restaurant_logos l ON l.restaurant_id=r.id
     LEFT JOIN favorite_restaurants f ON f.character_id=? AND f.restaurant_id=r.id
     WHERE d.region_id=? AND r.status='active' ORDER BY r.name COLLATE NOCASE,r.id`).all(me,region);
   return {restaurants:rows.map(row=>({
-    kind:"restaurant",id:row.id,name:row.name,regionId:region,cell:row.cell,address:streetAddress(lots[Number(row.cell)]!),
+    kind:"restaurant",id:row.id,name:row.name,regionId:region,cell:row.cell,
+    address:businessAddress(region,Number(row.cell))||streetAddress(businessLots(region,Number(city.capacity))[Number(row.cell)]!),
     rating:row.rating,isNpc:!!row.is_npc,logo:row.layers?JSON.parse(String(row.layers)):[],favorite:!!row.favorite
   }))};
 }

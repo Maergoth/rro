@@ -37,12 +37,18 @@ test("every surveyed address resolves on the right map, including all populated 
     assert.equal(project.lots.filter(p=>p.model==="manor").length,3);
     assert.equal(project.lots.filter(p=>p.model==="plot").length,3);
     assert.equal(project.trip.unit.model,"studio");
-    assert.equal(project.trip.unit.stories,4);
+    assert.equal(project.trip.unit,cityLot(id,project.trip.unit.lot));
+    assert.ok(project.trip.unit.tower?project.trip.unit.stories>=6:project.trip.unit.stories===4);
     const houses=project.ordinary.filter(p=>p.model==="house");
     const apartments=project.ordinary.filter(p=>p.model==="studio");
     assert.ok(houses.length>project.ordinary.length*.25,id+" is missing detached homes");
     assert.deepEqual(new Set(houses.map(p=>p.homePlan)),new Set(["terrace","cottage"]));
-    assert.deepEqual(new Set(apartments.map(p=>p.stories)),new Set([2,3,4]));
+    assert.deepEqual(new Set(apartments.filter(p=>!p.tower).map(p=>p.stories)),new Set([2,3,4]));
+    const towers=apartments.filter(p=>p.tower);
+    assert.ok(towers.length>0,id+" has no towers");
+    assert.ok(towers.every(p=>p.paved&&p.stories>=3&&p.stories<=20&&p.setback===4.5));
+    assert.ok(towers.some(p=>p.stories>=8),id+" has no high-rise buildings");
+    assert.ok(towers.some(p=>p.lateral&&p.stories<=7),id+" has no apartments on side streets");
     for(const home of project.ordinary){
       const along=home.lateral?-home.centerZ:home.centerX;
       const board=home.lateral?-home.sign[1]:home.sign[0];
@@ -52,7 +58,15 @@ test("every surveyed address resolves on the right map, including all populated 
       assert.ok(Math.abs(board-path)>=2.1,home.id+" sign blocks front path");
       const {x,z,width,depth,sign}=home;
       assert.ok(sign[0]>x&&sign[0]<x+width&&sign[1]>z&&sign[1]<z+depth,home.id+" sign outside deed");
-      if(home.lateral)assert.ok(home.model==="house"&&!home.hasGarage);
+      if(home.lateral)assert.ok((home.model==="house"||home.tower)&&!home.hasGarage);
+      if(home.tower){
+        const across=home.lateral?depth:width,along=home.lateral?width:depth;
+        assert.ok(across>=12&&along>=12);
+        const leading=home.lateral?home.centerX:home.centerZ;
+        const edge=(home.lateral?x:z)+(home.facing>0?along:0);
+        const setback=(edge-leading)*home.facing;
+        assert.ok(setback>3.73&&setback-3.73+9<=along);
+      }
       if(home.hasGarage){
         assert.ok(home.width>=21.1);
         assert.ok(Math.abs(home.sign[0]-(home.centerX+8*inward))>=3.1,home.id+" sign blocks driveway");

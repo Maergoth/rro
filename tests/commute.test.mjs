@@ -17,6 +17,7 @@ import {atSign} from "./property-walk.mjs";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute,towHome} from "../dist/server/commute.js";
+import {businessAddress} from "../dist/server/city-world.js";
 import {publicBay,checkedBay,towDueCars,curbOffset,guestParking,windowParking} from "../dist/server/street-parking.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
@@ -678,7 +679,8 @@ test("authored addresses map to distinct plots, all active NPC and player busine
       const venue=snapshot.places.find(place=>place.id===room.id);
       assert.equal(venue.shopShape,"block");
       assert.deepEqual([venue.buildWidth,venue.buildHeight],[room.build_width,room.build_height]);
-      assert.equal(venue.address,streetAddress(table[venue.cell]));
+      assert.ok(venue.address);
+      assert.equal(venue.address,businessAddress(regionId,venue.cell));
     }
     const shared=db.prepare("SELECT place_id FROM district_parking WHERE region_id=? AND place_id LIKE 'public-%'").all(regionId);
     assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),...shared.map(p=>p.place_id),

@@ -22,12 +22,19 @@ var site:String
 var stock:bool
 static var profiles:Dictionary={}
 var labeled:=false
+var first_flight:=0
+var end_flight:int
 
 func _init(place:Dictionary,threshold:Vector2) -> void:
 	origin=threshold
 	facing=place.facing
 	levels=maxi(2,int(place.apartmentStories))
 	unit=int(place.get("apartmentFloor",0))
+	end_flight=levels
+	if place.has("landing"):
+		var landing:int=place.landing
+		first_flight=maxi(0,landing-1)
+		end_flight=mini(levels,landing+2) if landing>0 else 0
 	site=place.id
 	stock=place.kind=="scenery"
 
@@ -87,7 +94,7 @@ func build(block,private_floors:int,occupied:Array=[]) -> void:
 func plaques(block) -> void:
 	if labeled:return
 	labeled=true
-	for floor_index in levels:
+	for floor_index in range(first_flight,end_flight):
 		var plate:=Label3D.new()
 		plate.position=Vector3(origin.x+.91*facing,floor_index*Facade.STOREY+1.51+Facade.FLOOR,origin.y+.14*facing)
 		plate.rotation.y=PI if facing<0 else 0.
@@ -105,8 +112,8 @@ func geometry(block,private_floors:int,occupied:Array) -> void:
 			var top:=levels*Facade.STOREY
 			part(block,s*HALF,top*.5,z,.125,top,.125,RAIL)
 			part(block,s*HALF,.11,z,.26,.25,.26,EDGE)
-	for floor_index in levels:
-		var y:=floor_index*Facade.STOREY
+	for floor_index in range(first_flight,end_flight):
+		var y:float=floor_index*Facade.STOREY
 		part(block,0.,y-.085,LAND*.5,HALF*2.,.17,LAND,STONE)
 		part(block,0.,y-.138,LAND-.02,HALF*2.,.085,.06,EDGE)
 		if floor_index:

@@ -9,6 +9,7 @@ import {garage} from "../dist/server/supplier.js";
 import {fishing,nearbyChests} from "../dist/server/fishing.js";
 import {newFight,fightStep,tickMs} from "../dist/server/fishing-fight.js";
 import {getCity} from "../dist/server/city-world.js";
+import {districtUtilities} from "../dist/server/district-lots.js";
 import {cityCarGround,cityWater} from "../dist/server/city-ground.js";
 import {cityPresence} from "../dist/server/city-presence.js";
 import {ensureCityPresence,readCar,saveCar,saveReturn} from "../dist/server/city-presence-store.js";
@@ -56,6 +57,9 @@ test("all service addresses sit on reserved land along a street with clear acces
     assert.equal(new Set(places.map(p=>[p.x,p.z].join())).size,8);
     const shops=cityDealers(db,regionId);
     assert.equal(shops.length,5);
+    const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity);
+    const directory=new Map(districtUtilities(db,regionId,capacity).sites.map(site=>[site.id,site.address]));
+    for(const p of [...shops,...places,...cityPiers(city)])assert.equal(directory.get(p.id),p.address,regionId+" "+p.id);
     for(const p of shops){
       const pad=city.pads.find(s=>p.x>=s.x&&p.x<s.x+s.width&&p.z>=s.z&&p.z<s.z+s.depth);
       assert.ok(pad && pad.padCm===Math.round(p.level*100),regionId+" "+p.name+" reserved");

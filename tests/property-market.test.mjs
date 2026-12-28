@@ -291,7 +291,9 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
       const entries=region.sites.filter(h=>h.cell===site);
       assert.equal(entries.length,1);
       assert.equal(entries[0].id,receipt.id);
-      assert.deepEqual(Object.keys(entries[0]).sort(),["cell","concept","id","location","name","npc","rating","serving"]);
+      assert.deepEqual(Object.keys(entries[0]).sort(),["address","cell","concept","id","location","name","npc","rating","serving"]);
+      assert.match(entries[0].address,/^[1-9]\d* \S.+$/u);
+      assert.equal(entries[0].address,snapshots[0].market.cells[site].address);
       assert.deepEqual(entries[0].location,region.market.cells[site]);
       assert.equal(entries[0].location.forSale,false);
     }

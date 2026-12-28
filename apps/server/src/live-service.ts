@@ -1,4 +1,5 @@
 import {prepareOnce} from "./statements.js";
+import {businessAddress} from "./city-world.js";
 import {iceJobs,takeIce} from "./bar-ice.js";
 import {looseTable,seatLooseGlass} from "./bar-service.js";
 import {hostVisits,welcome} from "./host-door.js";
@@ -392,6 +393,7 @@ function publicRestaurantRow(row: any, furnitureEffects: FurnitureEffectsSummary
   return {
     id: row.id,
     regionId: row.region_id,
+    address: row.cell==null?"":businessAddress(row.region_id,Number(row.cell)),
     name: row.name,
     concept: row.concept,
     style: row.style,
@@ -690,9 +692,10 @@ export class LiveService extends EventEmitter {
 
   getRestaurant(restaurantId: string): Record<string, unknown> {
     const row = this.db.prepare(`
-      SELECT r.*, rg.name AS region_name, c.name AS country_name,
+      SELECT r.*, site.cell, rg.name AS region_name, c.name AS country_name,
         s.id AS live_shift_id, s.state AS shift_state, COALESCE(s.dining_since,s.opened_at) AS shift_opened_at, s.closes_at AS shift_closes_at
       FROM restaurants r JOIN regions rg ON rg.id = r.region_id JOIN countries c ON c.id = rg.country_id
+      LEFT JOIN district_sites site ON site.restaurant_id = r.id
       LEFT JOIN service_shifts s ON s.restaurant_id = r.id AND s.state IN ('crew-call','open','closing')
       WHERE r.id = ? AND r.status = 'active'
     `).get(restaurantId) as any;

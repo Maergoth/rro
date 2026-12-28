@@ -251,7 +251,7 @@ func route_to(stop:Dictionary) -> void:
 		var vacant:bool=not walk.get("built",true)
 		if vacant and not service.owns(id):continue
 		var door:Array=walk.access.path[-1]
-		destination={"id":id,"name":walk.name,"kind":"restaurant","x":door[0],"z":door[1]}
+		destination={"id":id,"name":walk.name,"address":walk.get("address",""),"kind":"restaurant","x":door[0],"z":door[1]}
 		if vacant:
 			tell(Bindings.hint("Follow the route to %s and press B to build."%walk.name),5.)
 			return
@@ -263,16 +263,16 @@ func route_to(stop:Dictionary) -> void:
 		if id!=home.siteId and (not stop.get("ownerId") or stop.ownerId!=home.ownerId):continue
 		var parcel:Dictionary=parcels[int(home.lot)]
 		if parcel.width>100.:destination=directions.property_stop(district,parcel,home)
-		else:destination={"id":parcel.id,"x":parcel.sign[0],"z":parcel.sign[1],"name":home.address}
+		else:destination={"id":parcel.id,"x":parcel.sign[0],"z":parcel.sign[1],"name":"My home" if home.get("mine") else "Home","address":parcel.address}
 		return
 	for listing:Dictionary in commercial:
 		if id!=listing.id:continue
-		destination={"id":id,"x":listing.sign[0],"z":listing.sign[1],"name":listing.title}
+		destination={"id":id,"x":listing.sign[0],"z":listing.sign[1],"name":listing.title,"address":listing.address}
 		return
 	if stop.has("lot"):
 		var target:Dictionary=parcels.get(int(stop.lot),{})
 		if target and (not id or target.id==id) and stop.get("revision",revision)==revision:
-			destination={"id":target.id,"x":target.sign[0],"z":target.sign[1],"name":target.address}
+			destination={"id":target.id,"x":target.sign[0],"z":target.sign[1],"name":"Sale sign","address":target.address}
 			return
 	elif stop.has("x") and stop.has("z") and stop.get("kind") not in ["restaurant","work","dining","commercial"]:
 		destination=stop
@@ -636,7 +636,7 @@ func confirmed(ok:bool,data:Dictionary,_code:int,kind:String,exit:Vector2) -> vo
 		"inspect":
 			if nearest_sign().get("id")!=selected.id:return
 			var title:String={"studio":"Apartments","house":"House","manor":"Manor","plot":"Land"}.get(selected.model,"For sale")
-			var offer:=selected.merged({"listingId":"restaurant"}) if selected.model=="restaurant" else {"lot":selected.lot,"shape":selected.shape,"listingId":selected.model,"title":title,"revision":revision}
+			var offer:=selected.merged({"listingId":"restaurant"}) if selected.model=="restaurant" else {"lot":selected.lot,"shape":selected.shape,"listingId":selected.model,"title":title,"address":selected.address,"revision":revision}
 			if toured.get("lot")==selected.lot:offer.apartmentFloor=toured.floor
 			release()
 			game.read_local("sign",capture,offer,camera)
@@ -848,10 +848,11 @@ func update_hud(dt:float) -> void:
 	elif district.at_host(player,aim,tilt):
 		var apply_here:bool=service.visit.get("id")==district.trip.restaurantId and service.visit.get("kind")=="apply"
 		hint.text=Bindings.hint("E    Apply at the host stand" if apply_here else "E    Host stand        P    Phone")
-	elif nearest_sign():hint.text=Bindings.hint("E    Inspect the sign")
-	elif on_property():
-		hint.text=Bindings.hint("B    Build here")
-	else:hint.text=""
+	else:
+		var posted:=nearest_sign()
+		if posted:hint.text=Bindings.hint("E    Inspect the sign")+"    ·    "+posted.address
+		elif on_property():hint.text=Bindings.hint("B    Build here")
+		else:hint.text=""
 	if not on_property() and not furniture.active() and not stops.refuel.busy_hands() and service.owned_site():
 		if hint.text:hint.text+="        "
 		hint.text+=Bindings.hint("B    Build restaurant")

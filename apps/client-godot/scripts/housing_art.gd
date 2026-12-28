@@ -1,6 +1,9 @@
 extends Control
 ## Lightweight property illustrations. Browsing never opens an interior viewport.
+const Tower=preload("res://scripts/city_tower.gd")
 var kind:String
+var level_count:=0
+var scheme:Array=[]
 const GRASS:=Color("8bd286")
 const TRIM:=Color("fff5d3")
 const GLASS:=Color("377496")
@@ -8,7 +11,11 @@ const ROOF:=Color("39678a")
 
 static func place(parent:Control,bounds:Rect2,listing:Dictionary) -> void:
 	var art:=new()
-	art.kind=listing.get("listingId",listing.id)
+	art.kind=listing.get("listingId",listing.get("id",""))
+	var site=listing.get("parcel")
+	if site and site.get("tower",false):
+		art.level_count=int(site.get("stories",listing.get("stories",2)))
+		art.scheme=Tower.KEY[posmod(hash(site.id),Tower.KEY.size())]
 	art.mouse_filter=MOUSE_FILTER_IGNORE
 	parent.add_child(art)
 	art.position=bounds.position
@@ -71,8 +78,50 @@ func wing(x:float,z:float,w:float,d:float,floors:int,paint:Color,roof:Color,peak
 	draw_polyline([point(x-.38,z+d+.36,h+1),ridge,end],roof.darkened(.24),3,true)
 	draw_circle(point(x+w*.5,z+d+.36,h+6),2.6,GLASS,true,-1,true)
 
+# These are isometric listing illustrations. Match the actual tower's
+# palette, glazed stair core, upper windows and sheltered entrance.
+func tower_box(p:Vector2,left:Vector2,right:Vector2,h:float,paint:Color) -> void:
+	var lift:=Vector2.UP*h
+	face([p,p+left,p+left+lift,p+lift],paint)
+	face([p,p+right,p+right+lift,p+lift],paint.darkened(.22))
+	var top:=p+lift
+	face([top,top+left,top+left+right,top+right],paint.lightened(.18))
+
+func draw_tower() -> void:
+	var tile:=Color(scheme[0])
+	var metal:=Color(scheme[1])
+	var accent:=Color(scheme[2])
+	var p:=Vector2(94.,111.)
+	var w:=64.-level_count*1.55
+	var left:=Vector2(-w,-w*.38)
+	var right:=Vector2(w*.91,-w*.38)
+	var h:=100.+left.y*2.
+	var pitch:=h/level_count
+	tower_box(p-(left+right)*.12,left*1.24,right*1.24,4.,Color("c4c4b8"))
+	tower_box(p,left,right,h,tile)
+	for i in level_count:
+		var at:=p+Vector2.UP*(pitch*i)
+		var sill:=at+Vector2.UP*pitch*.22
+		var pane:=Vector2.UP*pitch*.59
+		for edge:Vector2 in [left,right]:
+			var tint:=metal if edge==left else metal.darkened(.24)
+			for j in 3:
+				var start:=sill+edge*(.064+j*.317)
+				var end:=start+edge*.237
+				var glass:=tint.lerp(Color("85d6db"),.21) if edge==left and j==1 else tint
+				draw_colored_polygon([start,end,end+pane,start+pane],glass)
+			draw_line(at,at+edge,tile.darkened(.26),.65,true)
+	# Rooftop plant, core cap and the accent-colour canopy.
+	var roof:=p+Vector2.UP*h
+	tower_box(roof-(left+right)*.02,left*1.04,right*1.04,1.9,metal)
+	tower_box(roof+left*.36+right*.26,left*.28,right*.36,6.,tile)
+	tower_box(p+left*.03-right*.082+Vector2.UP*pitch*.77,left*.31,right*.12,2.2,accent)
+
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO,0,size/Vector2(180,122))
+	if level_count>0:
+		draw_tower()
+		return
 	box(0,0,10,9,4,Color("57a883"),-5)
 	box(0,0,10,9,1,GRASS,-1)
 	tree(.85,2.3,9)

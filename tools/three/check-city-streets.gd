@@ -114,15 +114,30 @@ func sample(id:String,houses:Dictionary) -> void:
 	print(id," ",p," ",stock)
 	await capture("entrance",p-f*9.,p+f*6.+tangent*3.5,Neighborhood.EYE,3.)
 	await capture("street",p,p+tangent*30.+f*2.)
-	await capture("aerial",p,p+f*.1,215.,0.)
+	# Preserve both of the original Tokyo study poses while the local
+	# sign moves with the redeveloped address. Never use these for spawn.
+	var overhead:=Vector2(353.55,7820.83) if id=="jp-kanto" else p
+	await capture("aerial",overhead,overhead+Vector2.UP*.1,215.,0.)
+	if id=="jp-kanto":
+		await capture("comparison",Vector2(335.52,7802.261),Vector2(350.521,7799.267),Neighborhood.EYE,2.)
 	for site:Dictionary in project.sites:
 		var location:=Vector2(site.x,site.z)
 		var forward:=Vector2.UP.rotated(-site.yaw)
 		var along:=forward.orthogonal()
-		await capture(site.type,location,location+along*15.+forward*2.)
-		await capture(site.type+"-house",location-forward*7.,location+forward*8.+along*3.,Neighborhood.EYE,2.)
 		if site.type=="urban":
-			await capture("urban-gardens",location+forward*23.+along*6.,location+forward*13.+along*4.,5.,.3)
+			await capture(site.type,location-forward*4.,location+along*29.+forward*2.,Neighborhood.EYE,8.)
+			await capture("urban-house",location-forward*11.,location+forward*4.+along*3.,Neighborhood.EYE,6.)
+			await capture("urban-gardens",location-forward*16.,location+forward*45.+along*6.,72.,14.)
+		else:
+			await capture(site.type,location,location+along*15.+forward*2.)
+			await capture(site.type+"-house",location-forward*7.,location+forward*8.+along*3.,Neighborhood.EYE,2.)
+	var night:Dictionary=project.sites.front()
+	var eye:=Vector2(night.x,night.z)
+	var face:=Vector2.UP.rotated(-night.yaw)
+	var dusk:={"localTime":"18:28","weather":{"cloud":.24}}
+	district.daylight._sample(dusk)
+	district.ground.lighting.sync_sun()
+	await capture("night",eye-face*4.,eye+face.orthogonal()*29.+face*2.,Neighborhood.EYE,8.)
 	var file:=FileAccess.open(config.out.path_join(id+".json"),FileAccess.WRITE)
 	if not file:
 		failed=true

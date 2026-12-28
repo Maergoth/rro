@@ -129,6 +129,92 @@ func walk_apartment(city,lot:Dictionary) -> bool:
 		if not walk(city,p):return false
 	return true
 
+# --first-view jp-kanto. RRO_TEST_LATERAL=1 picks the shorter tower
+# with an east/west front door. Both routes start at the real listing.
+func tower_step(city,target:Vector2) -> bool:
+	if not walk(city,target):return false
+	var street=city.district
+	street.stream(city.player,false,true)
+	city.update_camera()
+	street.tick(city.player,.02,city.camera)
+	return absf(city.camera.position.y-street.gallery-street.EYE)<.01
+
+func tower_landing(city,id:String,landing:int) -> bool:
+	var street=city.district
+	var parcels=street.parcels
+	for frame in 240:
+		street.stream(city.player,false,true)
+		street.tick(city.player,.02,city.camera)
+		if parcels.landings.get(id)==landing:
+			# Only this landing and the neighbouring units need furniture.
+			var loaded:Array=parcels.tours[id]
+			return loaded.size()<=3 and id+"/"+str(landing) in loaded
+		await process_frame
+	print("Landing failed to stream ",id," ",landing," active ",parcels.landings.get(id)," ",parcels.tours.get(id))
+	return false
+
+func check_tower(city,market,lateral:bool) -> void:
+	var street=city.district
+	var lot:Dictionary=city.nearest_sign()
+	var floors:=int(lot.stories)
+	assert(lot.get("tower") and lot.get("lateral",false)==lateral)
+	assert(floors in [5,6,7] if lateral else floors==20)
+	assert(market.selected=="studio" and market.parcel.availableUnits.size()==floors-1)
+	assert(market.current_unit()==1)
+	market.controls.previous_unit.pressed.emit()
+	assert(market.current_unit()==floors-1)
+	market.controls.unit.pressed.emit()
+	assert(market.current_unit()==1)
+	market.controls.previous_unit.pressed.emit()
+	var label:="%d01"%floors
+	assert(market.current_unit()==floors-1 and label in market.controls.unit.text)
+	market.controls.tour.pressed.emit()
+	while game.directory_view:await process_frame
+	assert(city.toured.floor==floors-1 and city.toured.lot==lot.lot and street==city.district)
+	var stair=street.active[lot.id].apartments_by_id[lot.id]
+	assert(stair.levels==floors)
+	var point:=func(x:float,z:float)->Vector2:
+		var at:Vector2=stair.point(x,z)
+		return Vector2(at.y,-at.x) if lateral else at
+	var porch:Vector2=point.call(2.35,.85)
+	var corner:=Vector2(city.player.x,porch.y) if lateral else Vector2(porch.x,city.player.y)
+	var approach:=[city.player,corner,porch,point.call(0.,.85)]
+	var turn:float=stair.TURN+.62
+	var steps:=[point.call(0.,.85),point.call(-.78,.85),point.call(-.78,turn),
+		point.call(.78,turn),point.call(.78,.85),point.call(0.,.85)]
+	var start_level:float=street.active[lot.id].position.y
+	for p in approach:assert(tower_step(city,p))
+	for up in [true,false]:
+		for i in floors-1:
+			for p in steps:assert(tower_step(city,p))
+			var landing:=i+1 if up else floors-2-i
+			assert(absf(street.gallery-start_level-landing*stair.RISE*2.)<.02,str(landing))
+			if landing==floori((floors-1)*.5) or landing==floors-1:assert(await tower_landing(city,lot.id,landing))
+			await process_frame
+		if not up:break
+		# Let the actual door leaf swing, then cross the landing into the flat.
+		var top=street.tours[lot.id+"/"+str(floors-1)]
+		assert(top.door.distance_to(point.call(0.,0.))<1.)
+		for i in 20:street.tick(city.player,.02,city.camera)
+		assert(top.rooms[0].front_leaf.angle>.8)
+		var inward:Vector2=(Vector2.LEFT if lateral else Vector2.UP)*top.side
+		assert(tower_step(city,top.door+inward*.9))
+		assert(top.contains(city.player,street.gallery) and absf(street.gallery-start_level-(floors-1)*stair.RISE*2.)<.2)
+		if city.reporting:await city.received
+		city.report()
+		await city.received
+		assert(city.connected and top.contains(city.player,street.gallery))
+		assert(tower_step(city,steps[-1]))
+		steps.reverse()
+	approach.reverse()
+	for p in approach:assert(tower_step(city,p))
+	assert(city.nearest_sign().id==lot.id and not city.owned)
+	var back=await inspect(city,lot)
+	assert(back.current_unit()==floors-1)
+	back.back()
+	while game.directory_view:await process_frame
+	print("Tokyo tower complete: stairs up and down, unit ",label," and return to ",lot.address)
+
 func check_furniture(city) -> void:
 	var lot:Dictionary=city.district.trip.unit
 	assert(city.homes.size()==1 and city.homes[0].mine)
@@ -546,6 +632,33 @@ func check_host(city) -> void:
 	print("City host round trip complete")
 	await finish()
 
+# Use the actual compressed survey returned by city.start. The property,
+# restaurant, GPS street-only result and directions must share one address book.
+func check_addresses(city,atlas,parcel:Dictionary) -> void:
+	var survey:Dictionary=city.district.project
+	var street:String=parcel.address.split(" ",true,1)[1]
+	assert(street in survey.network.names,parcel.address)
+	atlas._results(street.to_lower())
+	assert(atlas.rows.get_child_count()>0,street)
+	var match_street:Button=atlas.rows.get_child(0)
+	assert(match_street.text==street+"\nStreet",match_street.text)
+	match_street.pressed.emit()
+	assert(atlas.chosen.kind=="street" and atlas.preview and not atlas.route.disabled,street)
+	var stop:=Vector2(atlas.chosen.x,atlas.chosen.z)
+	var hit:Dictionary=city.district.ground.nearest_road(stop)
+	assert(hit.distance>7. and city.directions.streets.name_at(hit.edge)==street)
+	for target:Dictionary in [parcel,survey.walks[0]]+city.commercial.slice(0,1):
+		assert(target.get("address"))
+		atlas._results(target.address.to_lower())
+		assert(atlas.rows.get_child_count()>0,target.address)
+		var row:Button=atlas.rows.get_child(0)
+		assert(target.address in row.text,row.text)
+		row.pressed.emit()
+		assert(atlas.chosen.address==target.address and target.address in atlas.host.notice.text)
+		if target.has("restaurantId"):assert(atlas.chosen.id==target.restaurantId)
+		else:assert(atlas.chosen.id==target.id or atlas.chosen.id==target.id+"/gate")
+	print("Checked property, restaurant and street search for ",parcel.address)
+
 func check_navigation(city,atlas) -> void:
 	var nav=city.directions
 	var ground=city.district.ground
@@ -918,15 +1031,43 @@ func run() -> void:
 	# Exercise the same entry as Play, with no phone detour.
 	game.load_bootstrap()
 	var first:=OS.get_environment("RRO_TEST_FIRST")
+	var first_region:=""
+	var tower:=false
+	var lateral:=OS.get_environment("RRO_TEST_LATERAL")=="1"
 	var selected:Dictionary={}
 	if first:
 		while not is_instance_valid(game.car_picker) or not game.car_picker.street:await process_frame
+		first_region=game.car_picker.region
+		tower=first_region=="jp-kanto" and first=="rent"
 		game.car_picker.board()
 		var chooser=game.home_picker
 		chooser.controls[first].pressed.emit()
-		while chooser.controls.confirm.disabled:await process_frame
-		assert(chooser.selected,chooser.controls.status.text)
+		if chooser.region.id!=first_region:
+			chooser.flags[first_region.get_slice("-",0)].pressed.emit()
+			if chooser.region.id!=first_region:chooser.controls.regions[first_region].pressed.emit()
+		while not chooser.rows and chooser.controls.confirm.disabled:await process_frame
+		assert(chooser.rows and not chooser.selected and chooser.controls.confirm.disabled,chooser.controls.status.text)
+		# Choosing a non-default address must survive checkout and reconnect.
+		var choices:Array=chooser.rows.keys()
+		var address:String=choices[-1]
+		if tower:
+			address=""
+			for listing:Dictionary in chooser.listings:
+				if listing.id!="studio" or not listing.parcel.get("tower"):continue
+				# This region's lateral towers have the shorter boundary along Z.
+				if lateral:
+					if int(listing.stories) not in [5,6,7] or listing.parcel.widthM<=listing.parcel.depthM:continue
+				elif listing.stories!=20:continue
+				address=listing.parcel.id
+				chooser.controls.search.text=listing.address
+				chooser.controls.search.text_changed.emit(listing.address)
+				assert(chooser.rows.has(address) and chooser.controls.confirm.disabled)
+				break
+			assert(address,"No Tokyo tower in first homes")
+		chooser.rows[address].pressed.emit()
+		assert(chooser.selected and not chooser.controls.confirm.disabled,chooser.controls.status.text)
 		selected=chooser.selected.parcel
+		assert(selected.id==address and selected.address in chooser.controls.status.text)
 		assert(selected.get("revision") and selected.get("sign"))
 		chooser.controls.confirm.pressed.emit()
 		while is_instance_valid(chooser) and chooser.busy:await process_frame
@@ -950,8 +1091,12 @@ func run() -> void:
 		await check_studio(city,OS.get_environment("RRO_TEST_STUDIO"))
 		return
 	if first:
+		assert(city.region==first_region)
 		var sign:=Vector2(selected.sign[0],selected.sign[1])
 		assert(city.player.distance_to(sign)<3.)
+		key(KEY_M)
+		check_addresses(city,game.directory_view.launcher.body,selected)
+		game.directory_view.close()
 		if first=="family":
 			assert(city.owned.id==selected.id and game.bootstrap.housing.tenure=="family")
 			assert(city.homes.any(func(h):return h.mine and h.layout.objects and not h.canBuild))
@@ -959,8 +1104,10 @@ func run() -> void:
 			assert(not city.owned and not game.bootstrap.housing and city.nearest_sign().id==selected.id)
 			var market=await inspect(city,selected)
 			assert(market.parcel.id==selected.id)
-			market.back()
-			while game.directory_view:await process_frame
+			if tower:await check_tower(city,market,lateral)
+			else:
+				market.back()
+				while game.directory_view:await process_frame
 		while city.reporting:await city.received
 		game.clear_screen()
 		for i in 12:await process_frame

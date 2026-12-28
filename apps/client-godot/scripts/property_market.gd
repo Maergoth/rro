@@ -174,9 +174,9 @@ func update_prompt() -> void:
 		prompt.text="This site is no longer for sale. Find another address in Maps."
 		return
 	var point: Dictionary=site_region.market.cells[site_index]
-	prompt.text="%s   ·   %s     Lot score  %d / 100     ·     %s"%[Town.city(site_region),District.address(site_index),int(point.get("lotScore",0)),Town.next_sale(site_region)]
+	prompt.text="%s   ·   %s     Lot score  %d / 100     ·     %s"%[Town.city(site_region),District.address(site_index,site_region),int(point.get("lotScore",0)),Town.next_sale(site_region)]
 	prompt.mouse_filter=Control.MOUSE_FILTER_STOP
-	prompt.tooltip_text=Town.LOT_HINT
+	prompt.tooltip_text=District.address(site_index,site_region)+"\n"+Town.LOT_HINT
 
 func area(key: String) -> void:
 	selected_area=key

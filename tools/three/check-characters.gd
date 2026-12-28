@@ -21,8 +21,8 @@ func fail(message: String) -> bool:
 	quit(1)
 	return false
 
-func wait_for(condition: Callable,stage: String) -> bool:
-	var until:=Time.get_ticks_msec()+12000
+func wait_for(condition: Callable,stage: String,timeout:=12000) -> bool:
+	var until:=Time.get_ticks_msec()+timeout
 	while not condition.call() and Time.get_ticks_msec()<until:await process_frame
 	if not condition.call():return fail("Roster timeout at "+stage)
 	return true
@@ -89,14 +89,16 @@ func check_garage(i: int) -> bool:
 	return true
 
 
+func city_ready() -> bool:
+	return is_instance_valid(game.city) and not game.city.pending and game.city.connected
+
 func at_home(i:int) -> bool:
-	if not await wait_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.housing_window) and is_instance_valid(game.career_view.housing_window.builder),"enter home for "+NAMES[i]):return false
-	var room=game.career_view.housing_window.builder
-	if room.owner_id!=ids[i] or room.family!=(i!=1) or room.building or not room.view.eye_view:
+	if not await wait_for(city_ready,"enter neighbourhood for "+NAMES[i],45000):return false
+	var city=game.city
+	if game.bootstrap.character.id!=ids[i] or city.owned.id!=game.bootstrap.housing.parcel.id or city.builder:
 		return fail("Wrong home or mode for "+NAMES[i])
-	if game.career_view.controls.has("destinations") or game.car_context:return fail("Trip menu opened before boarding")
-	room.close()
-	await process_frame
+	if not city.homes.any(func(h):return h.mine and h.canBuild==(i==1)):return fail("Wrong family or tenant permissions")
+	if game.directory_view or game.car_context:return fail("Trip menu opened before boarding")
 	return true
 
 func create(i: int) -> bool:
@@ -149,7 +151,7 @@ func create(i: int) -> bool:
 	if i==0:
 		train.device_button.pressed.emit()
 		train.picker.confirm.pressed.emit()
-		if train.device_id:return fail("Optional device could not be removed")
+		if train.device_id!="basic" or train.device_offer().price!=0:return fail("Could not return to the free phone")
 	else:
 		var charge:=int(train.device_offer().price)
 		if charge!=19502:return fail("Starter phone price did not follow Charisma")
@@ -162,7 +164,7 @@ func create(i: int) -> bool:
 	if not d.first_visit or d.menu_open() or d.ledger.cash!=budget or d.offers.size()!=6:return fail("Wrong first-visit lot, offers or cash")
 	if d.offer(0).priceCents!=40_000 or d.offer(1).priceCents!=50_000:return fail("Expected the budget cars in A1 and A2")
 	if game.bootstrap.character.training.starter or game.bootstrap.character.styleShop.pending:return fail("Character should already be saved")
-	if game.bootstrap.character.phoneModel!=("tide" if i else ""):return fail("Starter device missing from character")
+	if game.bootstrap.character.phoneModel!=("tide" if i else "basic"):return fail("Starter device missing from character")
 	spent+=fee
 	if not await roster_count(i+1):return false
 	# All three take the free bike so the account can afford a full roster.
@@ -180,22 +182,35 @@ func create(i: int) -> bool:
 	if homes.cash!=budget or len(homes.controls)!=5:return fail("Unexpected housing budget or choices")
 	if i==0:await capture("housing-options")
 	homes.controls.rent.pressed.emit()
-	if not homes.rows.has("studio") or homes.rows.has("plot"):return fail("Rental filter")
+	if not await wait_for(func():return not homes.rows.is_empty(),"rent listings"):return false
+	if not homes.listings.any(func(h):return h.id=="studio") or homes.listings.any(func(h):return h.id=="plot"):return fail("Rental filter")
 	if i==0:await capture("housing-map")
-	if i==1:
-		homes.rows.studio.pressed.emit()
-		budget-=homes.due()
-		spent+=homes.due()
-	else:
+	if i!=1:
 		await escape()
 		if not is_instance_valid(homes) or homes.mode!="":return fail("Escape skipped the home options")
 		homes.controls.family.pressed.emit()
+		if not await wait_for(func():return not homes.rows.is_empty(),"family listings"):return false
 	var region_id:String=homes.region.id
-	homes.controls.parcel.pressed.emit()
-	if not await wait_for(func():return not homes.picker.controls.confirm.disabled,"available homes"):return false
-	homes.picker.controls.confirm.pressed.emit()
+	var item:Dictionary=homes.listings.filter(func(h):return h.id==("studio" if i==1 else "house")).front()
+	homes.controls.search.text=item.address
+	homes.controls.search.text_changed.emit(item.address)
+	homes.rows[item.parcel.id].pressed.emit()
+	if homes.controls.confirm.disabled or homes.selected.parcel.id!=item.parcel.id:return fail("Location never selected")
 	homes.controls.confirm.pressed.emit()
-	if not await wait_for(func():return is_instance_valid(game.career_view) and game.bootstrap.housing!=null,"home entry"):return false
+	if not await wait_for(city_ready,"chosen address",45000):return false
+	if game.bootstrap.character.cashCents!=budget:return fail("Charged before signing")
+	if i==1:
+		if game.bootstrap.housing or game.city.nearest_sign().id!=item.parcel.id:return fail("Wrong rental viewing")
+		game.city.interact()
+		if not await wait_for(func():return game.directory_view and game.directory_view.market and not game.directory_view.market.loading,"rental sign"):return false
+		var market=game.directory_view.market
+		if market.parcel.id!=item.parcel.id:return fail("Rental sign changed address")
+		market.controls.rent.pressed.emit()
+		market.controls.confirm.pressed.emit()
+		if not await wait_for(func():return not game.directory_view and game.city.owned and game.bootstrap.housing!=null,"physical lease"):return false
+		budget-=int(item.rentCents)
+		spent+=int(item.rentCents)
+	if game.city.owned.id!=item.parcel.id:return fail("Wrong first address")
 	if game.bootstrap.character.cashCents!=budget:return fail("Unexpected address charge")
 	if not check_garage(i):return false
 	if game.bootstrap.character.homeRegionId!=region_id or game.bootstrap.housing.tenure!=("rent" if i==1 else "family"):

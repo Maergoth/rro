@@ -269,7 +269,7 @@ func comparison() -> void:
 		var row:Button=ui.button(stack,Rect2(),"",select.bind(listing),PALE,INK,17,"",20)
 		row.custom_minimum_size=Vector2(758,88)
 		rows[listing_key(listing)]=row
-		Art.place(row,Rect2(4,5,115,78),listing)
+		Art.place(row,Rect2(4,5,115,78),art_listing(listing))
 		ui.label(row,Rect2(122,9,211,36),listing.name,20,INK,850)
 		var detail:="%d × %d tiles"%[listing.width,listing.height]
 		if is_home(listing):detail+="   ·   "+("Owned" if state.home.tenure=="own" else "Renting")
@@ -341,6 +341,10 @@ func is_home(listing:Dictionary) -> bool:
 	if state.has("cityListings"):return listing.has("listingId")
 	return not parcel and state.home and state.home.listingId==listing.id and state.home.regionId==listing.regionId and state.home.get("area","suburb")==area
 
+func art_listing(listing:Dictionary) -> Dictionary:
+	if not street_offer or not parcel.get("tower"):return listing
+	return listing.merged({"parcel":parcel},true)
+
 func select(listing:Dictionary) -> void:
 	selected=listing_key(listing)
 	for key in rows:
@@ -350,12 +354,12 @@ func select(listing:Dictionary) -> void:
 	if is_instance_valid(details):
 		details.hide()
 		details.queue_free()
-	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour","route","unit"]:controls.erase(key)
+	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour","route","unit","previous_unit"]:controls.erase(key)
 	details=ui.panel(page,Rect2(872,115,689,704),WHITE,38,true)
 	var active:=is_home(listing)
 	if controls.has("mine"):controls.mine.visible=not active
 	var scene:Panel=ui.panel(details,Rect2(22,21,645,218),MINT if active else PALE,27)
-	Art.place(scene,Rect2(347,12,286,194),listing)
+	Art.place(scene,Rect2(347,12,286,194),art_listing(listing))
 	var badge:String=listing.regionName.to_upper()
 	if active:badge="YOUR RENTAL" if state.home.tenure=="rent" else "YOUR HOME"
 	if active and state.home.has("apartmentFloor"):badge+="   ·   UNIT %d01"%(int(state.home.apartmentFloor)+1)
@@ -363,6 +367,8 @@ func select(listing:Dictionary) -> void:
 	ui.label(scene,Rect2(22,47,329,50),listing.name,30,INK,860)
 	var description:String=listing.description
 	if active and state.home.get("address",""):description=state.home.address+"\n"+listing.regionName
+	elif street_offer and parcel.get("address"):
+		description=parcel.address+"\n"+parcel.get("name",listing.regionName)
 	elif state.has("cityListings"):
 		description=listing.address+"\n"+listing.parcel.name
 		if listing.parcel.get("availableUnits"):description+="  ·  %d units open"%listing.parcel.availableUnits.size()
@@ -382,16 +388,20 @@ func select(listing:Dictionary) -> void:
 func current_unit() -> int:
 	return unit_floor if street_offer and selected in ["studio","loft"] else 0
 
-func next_unit(listing:Dictionary) -> void:
+func step_unit(direction:int) -> void:
 	if busy or loading or is_instance_valid(prompt) or not current_unit():return
 	var available:=PackedInt32Array(parcel.availableUnits)
-	unit_floor=available[(available.find(unit_floor)+1)%available.size()]
-	select(listing)
+	var index:=posmod(available.find(unit_floor)+direction,available.size())
+	unit_floor=available[index]
+	controls.unit.text="Unit %d01   ·   %d / %d available    ›"%[unit_floor+1,index+1,available.size()]
 
 func terms(listing:Dictionary) -> void:
 	if current_unit() and parcel.availableUnits.size()>1:
-		controls.unit=ui.button(details,Rect2(39,341,373,45),"Unit %d01   ·   Next available  ›"%(current_unit()+1),next_unit.bind(listing),MINT,INK,18)
-		controls.unit.tooltip_text="Choose which apartment to tour, rent or buy."
+		controls.previous_unit=ui.button(details,Rect2(39,341,52,45),"‹",step_unit.bind(-1),MINT,INK,22)
+		controls.previous_unit.tooltip_text="Previous available apartment"
+		controls.unit=ui.button(details,Rect2(98,341,321,45),"",step_unit.bind(1),MINT,INK,17)
+		controls.unit.tooltip_text="Next available apartment"
+		step_unit(0)
 	else:
 		ui.label(details,Rect2(39,342,373,41),"Unit %d01"%(current_unit()+1) if current_unit() else "Living here",24,INK,830)
 	if street_offer and listing.id!="plot":
@@ -565,7 +575,7 @@ func choose_route(home:Dictionary,owner_id:String,direct:Callable) -> void:
 
 func city_route(listing:Dictionary) -> void:
 	var place:Dictionary=listing.parcel
-	var target:={"id":place.id,"lot":place.lot,"name":place.address,"x":place.sign[0],"z":place.sign[1],"revision":place.revision}
+	var target:={"id":place.id,"lot":place.lot,"name":"Sale sign","address":place.address,"x":place.sign[0],"z":place.sign[1],"revision":place.revision}
 	if remote_shop:route_requested.emit(target,listing.regionId)
 	else:game.open_city(listing.regionId,{"lot":int(place.lot)})
 

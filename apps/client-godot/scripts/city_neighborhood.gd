@@ -11,6 +11,9 @@ var observer
 var traffic
 var parcels=preload("res://scripts/city_properties.gd").new()
 var copses=preload("res://scripts/city_groves.gd").new()
+var skyline=preload("res://scripts/city_skyline.gd").new()
+var infill_cache:={}
+var blocks=preload("res://scripts/city_block_interiors.gd").new()
 var origins:={}
 var active:={}
 var focus:=Vector2.INF
@@ -91,6 +94,7 @@ func configure(data:Dictionary,itinerary:Dictionary,catalogue:Dictionary,terrain
 	ground.configure(data,trip,paint)
 	ground.install_sun(paint,daylight,sun)
 	for lot:Dictionary in project.ordinary:
+		if lot.get("tower",false):skyline.index(lot)
 		if lot.id==trip.unit.id:continue
 		var key:=Vector2i(floori(lot.x/160.),floori(lot.z/160.))
 		if not origins.has(key):origins[key]=[]
@@ -333,9 +337,10 @@ func floor_at(p:Vector2,previous:float) -> float:
 		return street_level+.045+solver.height_at(cell(p))
 	for block in active.values():
 		for stair in block.apartments_by_id.values():
-			var local:Vector2=stair.local(p)
+			var q_stair:=Vector2(-p.y,p.x) if block.basis.z.x>.5 else p
+			var local:Vector2=stair.local(q_stair)
 			if absf(local.x)<=stair.HALF and local.y>=0. and local.y<=stair.END:
-				return block.position.y+stair.height_at(p,previous-block.position.y)
+				return block.position.y+stair.height_at(q_stair,previous-block.position.y)
 	if not stairs:return ground.height_at(p)
 	var q:=stairs.local(p)
 	if absf(q.x)<=stairs.HALF and q.y>=0. and q.y<=stairs.END:
@@ -362,6 +367,8 @@ func stream(at:Vector2,riding:=false,incremental:=false) -> void:
 		var rolling:bool=riding or (car and car.driver)
 		ground.refresh(at,rolling or incremental)
 		parcels.stream(self,at,rolling,incremental)
+		skyline.stream(self,at,rolling or incremental)
+		blocks.stream(self,at,rolling or incremental)
 		copses.stream(self,at,rolling or incremental)
 		return
 	ground.refresh(at)

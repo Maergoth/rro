@@ -27,6 +27,9 @@ func check_access(survey:Terrain.Survey,lot:Dictionary) -> void:
 		var across:float=-lot.centerZ
 		var sign_offset:=1. if fposmod(across,40.)<20. else -1.
 		var door:=Vector2(lot.centerX,lot.centerZ-sign_offset*.8-side*.25)
+		# The public side entrance to an apartment is 2.35 m across
+		# from the front door and .85 m beyond the stair threshold.
+		if lot.model=="studio":door-=Vector2(.65,2.35)*side
 		check(route[0].distance_to(door)<.005 and route[-1].distance_to(Vector2(lot.road-side*10.,door.y))<.005,"Side-street approach "+lot.id)
 		check(route[0].distance_to(Vector2(stop.x,stop.z))<.005,"Wrong navigation stop "+lot.id)
 	var target:=survey.sidewalk(edge,8.25)

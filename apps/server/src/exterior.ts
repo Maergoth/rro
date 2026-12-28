@@ -17,13 +17,49 @@ const props=["maple","cypress","palm","cherry","topiary","hedge","lavender","ros
 const streetPaint=[
   ["cream","gable","pine"],["terracotta","hip","slate"],["sky","gable","ocean"],["white","hip","chestnut"],
   ["sand","gable","slate"],["sage","hip","pine"],["cream","hip","ocean"],["sand","gable","chestnut"],
-  ["sage","gable","slate"],["white","hip","slate"],["sky","hip","slate"],["cream","gable","chestnut"]
+  ["sage","gable","slate"],["white","hip","slate"],["sky","hip","slate"],["cream","gable","chestnut"],
+  ["white","gable","slate"],
+  ["cream","hip","slate"],
+  ["sand","shed","slate"],
+  ["terracotta","gable","slate"],
+  ["chestnut","gable","slate"],
+  ["sand","hip","slate"],
+  ["white","flat","slate"],
+  ["cream","mansard","slate"],
+  ["sand","mansard","slate"],
+  ["white","mansard","slate"],
+  ["cream","hip","terracotta"],
+  ["sand","hip","terracotta"],
+  ["cream","flat","terracotta"],
+  ["gold","flat","chestnut"],
+  ["terracotta","flat","cream"],
+  ["sky","flat","white"],
+  ["sage","flat","cream"],
+  ["chestnut","shed","pine"]
 ] as const;
+// Keep the same sequence as city_residence.gd. One colourway per deed,
+// independent of the owner, floor, furniture, visit and viewing distance.
+const regionalPaint:Record<string,readonly number[]>={
+  "jp-kanto":[9,12,13,4,14,9,18],
+  "jp-kansai":[12,4,3,13,8,14,9],
+  "gb-london":[15,4,16,15,17,9],
+  "gb-northwest":[15,16,1,15,4,16],
+  "fr-idf":[19,20,19,21,9],
+  "fr-provence":[22,3,23,7,11],
+  "mx-central":[24,23,25,22,26],
+  "mx-yucatan":[27,24,28,25,2,26],
+  "us-gulf-coast":[0,2,3,6,8,10,11],
+  "us-mid-atlantic":[15,16,4,11,8,9],
+  "us-pacific-northwest":[14,8,5,29,13,0],
+  "ca-british-columbia":[29,8,7,5,14,9],
+  "ca-great-lakes":[1,16,5,11,10,4]
+};
 export function modelFacade(model:unknown,site?:CityLot){
   if(site&&(site.model==="house"||site.model==="studio")){
     let h=0;
     for(const c of site.id)h=(31*h+c.charCodeAt(0))%65521;
-    const [wallColorId,styleId,colorId]=streetPaint[h%streetPaint.length]!;
+    const choices=regionalPaint[site.region];
+    const [wallColorId,styleId,colorId]=streetPaint[choices?choices[h%choices.length]!:h%12]!;
     return {wallColorId,roof:{styleId,colorId}};
   }
   if(model==="ranch")return {roof:{styleId:"hip",colorId:"pine"},wallColorId:"sand"};

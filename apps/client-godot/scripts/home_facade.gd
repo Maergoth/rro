@@ -187,7 +187,7 @@ func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,job
 		for i in (plan.levels.size() if flat_only else floors):
 			# Playable wall meshes carry the chosen indoor finish on both
 			# faces. Apply the matching street siding only outside the room.
-			if i<plan.levels.size() and kit.address.get("cityLot",false) and kit.address.get("walkAllFloors",false) and not custom(kit.address):
+			if i<plan.levels.size() and kit.address.get("cityLot",false) and kit.address.get("walkAllFloors",false) and not kit.address.get("tower",false) and not custom(kit.address):
 				jobs.append(street_finish.bind(i))
 			# A furnished city tour mounts each saved floor in this frame.
 			# Keep the roof and neighbouring apartments in the street shell.

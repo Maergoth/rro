@@ -1,5 +1,6 @@
 import {transaction} from "./database.js";
 import {stoppedOnRoad} from "./parking-ground.js";
+import {businessAddress} from "./city-world.js";
 import {vehicleAt} from "./vehicle-geometry.js";
 import {streetEntrance} from "./layout-service.js";
 import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,districtUtilities,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
@@ -264,7 +265,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       const p=location(lot),mine=b.owner_character_id===id;
       const crew=!!crewLeader&&b.owner_character_id===crewLeader&&!mine&&!b.role_id;
       const serving=b.state==="open"&&b.service_mode==="open"&&!seatingNow(b,now).lastSeatingReached;
-      return {id:String(b.id),kind:"restaurant",name:String(b.name),address:streetAddress(lot),...p,area:areaAt(p.x,p.z),cell:b.cell,
+      return {id:String(b.id),kind:"restaurant",name:String(b.name),address:businessAddress(region,Number(b.cell))||streetAddress(lot),...p,area:areaAt(p.x,p.z),cell:b.cell,
         shopShape:shape,buildWidth:Number(b.build_width),buildHeight:Number(b.build_height),
         entrance:streetEntrance(db,String(b.id),Number(b.build_height),Number(b.build_width))??{x:2.5,y:.5,edge:"north"},
         style:seed(String(b.concept))%10,stories:1,lit:!!b.shift_id||!!b.is_npc,mine,exterior:b.design?JSON.parse(String(b.design)):{},

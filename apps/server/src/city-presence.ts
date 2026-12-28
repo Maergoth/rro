@@ -6,7 +6,7 @@ import {cityDeck,cityServices} from "./city-services.js";
 import {handles,visibleStop} from "./forecourt.js";
 import {energyState,recordMeters} from "./vehicle-energy.js";
 import {cityCourt,cityGuestBodies} from "./city-guest-parking.js";
-import {ensureCityPresence,nearbyCars,readCar,readReturn,resumeCity,saveCar,saveReturn} from "./city-presence-store.js";
+import {ensureCityPresence,latestCity,nearbyCars,readCar,readReturn,resumeCity,saveCar,saveReturn} from "./city-presence-store.js";
 import {vehicle} from "./commute.js";
 import {overlaps,vehicleAt,type Body} from "./vehicle-geometry.js";
 import {characterLook} from "./character-look.js";
@@ -211,7 +211,7 @@ export function doorstep(site:CityLot){
   return {x:x+Math.sin(yaw)*1.6,z:z+Math.cos(yaw)*1.6,y:site.padCm*.01,yaw,ground:true};
 }
 
-function arrival(db:Database,id:string,city:City,data:Input,now:number){
+function arrival(db:Database,id:string,city:City,data:Input,now:number,home?:CityLot){
   if(data.bed===true){
     const address=sleepAddress(db,id,now);
     if(address?.regionId===city.region){
@@ -227,10 +227,7 @@ function arrival(db:Database,id:string,city:City,data:Input,now:number){
       }
     }
   }
-  if(data.home===true){
-    const lot=db.prepare("SELECT lot FROM residential_sites WHERE character_id=? AND region_id=?").get(id,city.region)?.lot;
-    if(isCityLot(lot))return doorstep(cityLot(city.region,lot));
-  }
+  if(data.home===true&&home)return doorstep(home);
   if(typeof data.restaurantId==="string"&&data.restaurantId&&db.prepare(`SELECT 1 FROM shift_presences p
       JOIN service_shifts s ON s.id=p.service_shift_id WHERE p.character_id=? AND s.restaurant_id=? AND p.left_at BETWEEN ? AND ?`)
       .get(id,data.restaurantId,now-120000,now)){
@@ -240,7 +237,9 @@ function arrival(db:Database,id:string,city:City,data:Input,now:number){
   }
   const last=readReturn(db).get(id,city.region,city.revision) as Pose|undefined;
   if(last&&(!cityWater(city,last)||cityDeck(city,last)))return {...last,ground:false};
-  return doorstep(city.trip.unit);
+  // An invalidated street checkpoint must never move a resident to a
+  // stranger's apartment. Only visitors without a local deed use the hub.
+  return doorstep(home??city.trip.unit);
 }
 
 function blocked(db:Database,id:string,city:City,car:Body,now:number){
@@ -297,11 +296,15 @@ function ownCar(db:Database,id:string,city:City,now:number,firstAddress?:Positio
 function begin(db:Database,id:string,session:string,city:City,data:Input,now:number){
   if(data.journey!==undefined&&(typeof data.journey!=="string"||!data.journey||data.journey.length>80))
     throw new ApiError(400,"Choose a valid trip.");
-  const who=db.prepare("SELECT * FROM characters WHERE id=? AND retired_period IS NULL").get(id);
+  const who=db.prepare(`SELECT c.*,s.lot AS residence_lot FROM characters c
+    LEFT JOIN residential_sites s ON s.character_id=c.id AND s.region_id=?
+    WHERE c.id=? AND c.retired_period IS NULL`).get(city.region,id);
   if(!who)throw new ApiError(403,"Choose an active character.");
   leaveCity(db,id);
-  const spawn={...arrival(db,id,city,data,now),mode:"foot" as const};
-  const selected=ownCar(db,id,city,now,data.home===true?spawn:undefined);
+  const home=isCityLot(who.residence_lot)?cityLot(city.region,who.residence_lot):undefined;
+  const spawn={...arrival(db,id,city,data,now,home),mode:"foot" as const};
+  const atAddress=data.home===true||home!==undefined||latestCity(db,id,city.revision)===city.region;
+  const selected=ownCar(db,id,city,now,atAddress?spawn:undefined);
   if(!clearOfCars(db,id,city,spawn,now,selected)){
     // The kerb may have filled while this character was away.
     for(const angle of [0,Math.PI/2,Math.PI,-Math.PI/2]){

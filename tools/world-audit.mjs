@@ -1,9 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {resolve} from "node:path";
 import {statSync} from "node:fs";
-import {verifyCurrentWorld} from "../dist/server/database.js";
-import {loadContent} from "../dist/server/content.js";
-import {catalogSkills,MAX_SKILL_RANK} from "../dist/server/mastery.js";
+import {verifyCurrentWorld} from "../dist/server/world-revisions.js";
 import {auditFile} from "../dist/server/world-audit.js";
 import {historyFor} from "../dist/server/world-journal.js";
 
@@ -16,6 +14,8 @@ async function inspect(args){
   const path=resolve(file);
   if(!statSync(path).isFile())throw Error("Expected an existing SQLite world file.");
   if(!kind){
+    const {loadContent}=await import("../dist/server/content.js");
+    const {catalogSkills,MAX_SKILL_RANK}=await import("../dist/server/mastery.js");
     const report=await auditFile(path,catalogSkills(loadContent()),MAX_SKILL_RANK);
     console.log(JSON.stringify(report));
     if(report.issues.length)process.exitCode=1;

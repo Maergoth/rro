@@ -6,7 +6,7 @@ import { characterAttributes, roleFit } from "./attributes.js";
 import {webEffects} from "./web-talents.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
-import {CITY_REVISION,cityHouses,cityRestaurant,cityBusinesses,getCity} from "./city-world.js";
+import {CITY_REVISION,businessAddress,cityHouses,cityRestaurant,cityBusinesses,getCity} from "./city-world.js";
 import {cityGuestParking} from "./city-guest-parking.js";
 import {cityDealers,cityPiers,cityServices} from "./city-services.js";
 import {cityPlayer,cityPresence,leaveCity} from "./city-presence.js";
@@ -467,15 +467,18 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return sendHome(req,res,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
           url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined,
           url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined,
-          url.searchParams.has("apartmentFloor")?Number(url.searchParams.get("apartmentFloor")||NaN):undefined,url.searchParams.get("city")==="true"));
+          url.searchParams.has("apartmentFloor")?Number(url.searchParams.get("apartmentFloor")||NaN):undefined,
+          url.searchParams.get("city")==="true",url.searchParams.get("starting")==="true"));
       if (method==="POST" && url.pathname==="/v1/housing"){
         const body=await readBody(req,MAX_HOME_BYTES);
         return sendHome(req,res,housingCheckout(db,account.characterId,sessionId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
-        const ownedRestaurants = db.prepare(`SELECT id,name,region_id AS regionId,rating,sanitation,treasury_cents AS treasuryCents,
+        const ownedRestaurants = db.prepare(`SELECT r.id,r.name,r.region_id AS regionId,r.rating,r.sanitation,r.treasury_cents AS treasuryCents,d.cell,
           NOT EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state<>'crew-call') AS supplierAvailable
-          FROM restaurants r WHERE owner_character_id=? AND status='active'`).all(account.characterId);
+          FROM restaurants r LEFT JOIN district_sites d ON d.restaurant_id=r.id
+          WHERE r.owner_character_id=? AND r.status='active'`).all(account.characterId)
+          .map(({cell,...row})=>({...row,id:String(row.id),address:cell==null?"":businessAddress(String(row.regionId),Number(cell))}));
         const employment = employmentDetails(db,account.characterId);
         const offers=lootOffers(db,registry,account.characterId);
         const furnitureRewards=furnitureProgress(db,account.characterId);

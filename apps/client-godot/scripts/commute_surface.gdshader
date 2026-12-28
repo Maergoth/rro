@@ -56,6 +56,17 @@ void vertex() {
 	saved_floor=vec3(INSTANCE_CUSTOM.xy+VERTEX.xz*vec2(INSTANCE_CUSTOM.z,.5),INSTANCE_CUSTOM.w);
 	// These unoccupied facades use local metres for panes and standing seams.
 	if(COLOR.a>232.5/255. && COLOR.a<242.5/255.)saved_floor=VERTEX;
+	// A facade stays a single instanced volume. Work in local bays so
+	// joints end at real corners and do not slide on a sloping street.
+	if(COLOR.a>217.5/255. && COLOR.a<222.5/255.){
+		bool along=abs(NORMAL.z)>.5;
+		float w=along ? length(MODEL_MATRIX[0].xyz) : length(MODEL_MATRIX[2].xyz);
+		float h=length(MODEL_MATRIX[1].xyz);
+		float bays=max(1.,floor(w/1.54+.5));
+		float levels=max(1.,floor(h/3.05+.5));
+		saved_floor=vec3(((along ? VERTEX.x : VERTEX.z)+.5)*bays,(VERTEX.y+.5)*levels,
+			dot(MODEL_MATRIX[3].xz,vec2(.071,.31)));
+	}
 }
 
 // A single batch per visible home. Match the room's board pitches, joint
@@ -157,7 +168,8 @@ void fragment() {
 	int skin=ground ? 0 : int(round(COLOR.a*255.));
 	bool equipment=(skin>=209 && skin<=213) || skin==217;
 	bool sash=skin==233 || skin==234 || skin==241 || skin==242;
-	bool house_pane=skin==214 || skin==215 || sash;
+	bool city_pane=skin>=218 && skin<=222 && abs(n.y)<.5;
+	bool house_pane=skin==214 || skin==215 || sash || city_pane;
 	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
 	if(skin==236)kind=6; // sawn sandstone
 	if(skin==237)kind=9; // folded zinc
@@ -469,6 +481,30 @@ void fragment() {
 			vec2 pane=skin>=241?saved_floor.xy*vec2(1.19*sign(n.z),1.527):saved_floor.xy;
 			lit=sash_glass(world,pane,n,eye,day,skin==234 || skin==242,reflection,base);
 			direct*=.071;
+		}else if(city_pane){
+			vec2 uv=fract(saved_floor.xy);
+			vec2 bay=floor(saved_floor.xy);
+			float id=fract(sin(dot(bay,vec2(12.93,71.17))+floor(saved_floor.z*16.+.5))*3189.12);
+			float occupied=step(.58,id);
+			vec2 aa=clamp(fwidth(saved_floor.xy),vec2(.003),vec2(.38));
+			vec2 edge=min(uv,1.-uv);
+			float pier=skin==218?.13:skin==219?.062:.024;
+			float beam=skin==218?.207:skin==219?.12:.036;
+			vec2 inset=vec2(pier,beam);
+			vec2 aperture=smoothstep(inset-aa,inset+aa,edge);
+			float glass_area=aperture.x*aperture.y;
+			float recess=1.-.48*(1.-smoothstep(beam,beam+.125,1.-uv.y));
+			float blind=step(.49,id)*smoothstep(1.32-id-.055,1.32-id,uv.y);
+			float shade=1.-.14*(1.-smoothstep(.003,.023,abs(uv.y-.65)));
+			float glow=(1.-smoothstep(.08,.8,day))*(.062+occupied*.92);
+			vec3 inside=mix(vec3(.108,.16,.209),vec3(.555,.509,.411),blind)*(.55+.6*day);
+			inside+=glow*mix(vec3(.94,.66,.39),vec3(.68,.815,.87),id*id);
+			float stripe_reflect=.5+.5*sin(reflected.x*11.+reflected.z*17.+saved_floor.z);
+			vec3 skyline=mix(vec3(.19,.29,.39),vec3(.66,.81,.92),smoothstep(-.15,.69,reflected.y));
+			vec3 coat_color=mix(skyline*(.68+.32*stripe_reflect)*(.21+.79*day),reflection,.45);
+			vec3 pane=mix(inside,coat_color,clamp(.29+grazing*.52+.19*day,.18,.94))*recess*shade;
+			lit=mix(lit,pane,glass_area);
+			direct*=1.-.94*glass_area;
 		}else if(house_pane){
 			vec3 glass=mix(base*.57,reflection,clamp(.21+grazing*.63+reflected.y*.26,0.,.91))*(.22+.78*day);
 			float lamp=(skin==215 ? 1. : 0.)*(1.-smoothstep(.13,.83,day));

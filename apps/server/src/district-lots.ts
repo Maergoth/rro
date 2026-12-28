@@ -5,7 +5,7 @@ import {coastlines,frontages,roadEdges,roadNames,samples,waterways} from "./dist
 import {bankRoads} from "./fishing-bank.js";
 import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
-import {cityLot,isCityLot} from "./city-world.js";
+import {cityLot,isCityLot,serviceAddress} from "./city-world.js";
 
 // One lot per 20 m square. Roads straddle alternate seams. The 12 x 9 km
 // market map fits into a shorter drive without changing its axes or addresses.
@@ -39,8 +39,11 @@ function streetNames(region:string):Streets{
   }
   return namedRoads.get(region)!;
 }
-export function streetAddress(lot:number,region?:string) {
+export function streetAddress(lot:number,region?:string,saved?:unknown) {
+  // Atlas deeds follow the current survey. Only the older compact map
+  // used a street name fixed at purchase time.
   if(region&&isCityLot(lot))return cityLot(region,lot).address;
+  if(typeof saved==="string")return saved;
   const {x,z,facing}=location(lot);
   const street=(z+facing*10)/40;
   const n=101+2*Math.floor(x/20)+Number(facing>0);
@@ -75,7 +78,8 @@ export function parcelAt(lot:number,shape:unknown,address?:unknown,region?:strin
   if(region&&isCityLot(lot)){
     const site=cityLot(region,lot);
     if(shape!==site.shape)throw new ApiError(400,"Use the surveyed boundary on the sale sign.");
-    return {...size,lot,address:typeof address==="string"?address:site.address,id:site.id,revision:site.revision,
+    return {...size,lot,address:site.address,id:site.id,revision:site.revision,
+      ...(site.tower?{tower:true,stories:site.stories}:{}),...(site.paved?{paved:true}:{}),
       name:Math.round(site.width*100)/100+" × "+site.depth+" m",sign:site.sign,
       widthM:site.width,depthM:site.depth,acres:Math.round(site.width*site.depth/4046.8564224*100)/100};
   }
@@ -175,7 +179,7 @@ export function apartmentVacancies(db:Database,region:string,lot?:number){
     const address=Number(row.lot);
     let site=sites.get(address);
     if(!site){
-      site={model:String(row.listing_id),address:String(row.address??streetAddress(address,region)),occupied:new Set()};
+      site={model:String(row.listing_id),address:streetAddress(address,region,row.address),occupied:new Set()};
       sites.set(address,site);
     }
     site.occupied.add(Number(row.unit_floor));
@@ -442,7 +446,7 @@ function serviceSites(db:Database,region:string,capacity:number|undefined,clinic
     const branchName=(clinic?["Central","Southeast","Northwest"]:["Central","Northwest","Northeast","Southwest","Southeast"])[branch]!;
     const kind=clinic?"clinic":"fuel";
     return {id:kind+"-"+branch,kind,firstLot,branchName,name:(clinic?"Clinic · ":"Fuel & charge · ")+branchName,
-      address:streetAddress(firstLot),x:p.x+10,z:p.z,facing:-1,
+      address:serviceAddress(region,kind,branch)||streetAddress(firstLot),x:p.x+10,z:p.z,facing:-1,
       area:areaAt(p.x+10,p.z),accessible:true,lit:true,mine:false,style:2,stories:1};
   });
 }
@@ -512,7 +516,11 @@ const activeSites=prepareOnce("SELECT cell FROM district_sites WHERE region_id=?
 export function districtUtilities(db:Database,region:string,capacity:number){
   const dealers=dealerSites(db,region,capacity),piers=fishingSites(db,region,capacity);
   const services=[...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)];
-  const utilities=[...dealers.map(carShop),...piers.map(fishingPier),...services];
+  function named<T extends {kind:string;address:string}>(place:T,branch:number){
+    place.address=serviceAddress(region,place.kind,branch)||place.address;
+    return place;
+  }
+  const utilities=[...dealers.map(carShop).map(named),...piers.map(fishingPier).map(named),...services];
   const occupied=new Set([...dealers,...piers,...services.map(p=>p.firstLot)].flatMap(dealerBlock));
   const saved=new Map<string,number>();
   const publicSites:ReturnType<typeof cityParking>[]=[];

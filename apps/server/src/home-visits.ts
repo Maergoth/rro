@@ -62,7 +62,7 @@ export function accessibleHomes(db:Database,id:string,now=Date.now()){
     ORDER BY a.invite_until DESC,c.name,a.owner_id`).all(id,now).map(row=>({
       ownerId:String(row.owner_id),ownerName:String(row.owner_name),name:homeModel(String(row.listing_id)).name,
       regionId:String(row.region_id),regionName:String(row.region_name),siteId:String(row.site_id??""),canMove:Boolean(row.can_move),
-      address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot),String(row.region_id))),
+      address:row.lot==null?"":streetAddress(Number(row.lot),String(row.region_id),row.address),
       ...(isCityLot(row.lot)?{cityLot:true,parcel:parcelAt(row.lot,"single",row.address,String(row.region_id)),
         ...(row.unit_floor?{apartmentFloor:Number(row.unit_floor)}:{})}:{}),
       ...(row.resident?{resident:true}:{}),access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
@@ -322,7 +322,7 @@ function visitorView(db:Database,owner:string){
   const apartment=layout.buildSite?undefined:apartmentUnit(id,row.area,String(row.region_id),Number(row.lot),floorCount,Number(row.unit_floor));
   return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
       ...("parents" in model?{parents:model.parents}:{}),
-      regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot),String(row.region_id))),
+      regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":streetAddress(Number(row.lot),String(row.region_id),row.address),
       ...(isCityLot(row.lot)?{cityLot:true,parcel:parcelAt(row.lot,"single",row.address,String(row.region_id))}:{}),
       area:row.area,tenure:"visit",layout,floorCount,...apartment},
     preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};

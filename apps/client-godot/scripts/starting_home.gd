@@ -12,6 +12,7 @@ const ICE:=Color("e6f3f7")
 const MINT:=Color("d7f7ee")
 const LIME:=Color("beef69")
 const CORAL:=Color("a23e25")
+const PAGE_SIZE:=16
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 const MODES:={
@@ -38,6 +39,9 @@ var details:Panel
 var flags:Dictionary
 var controls:Dictionary
 var rows:Dictionary
+var listings:Array=[]
+var filtered:Array=[]
+var page_start:=0
 var busy:=false
 
 func setup(host) -> void:
@@ -115,7 +119,7 @@ func show_options() -> void:
 		var info:=UI.text(card,Rect2(301,149,384,83),spec[2],20,MID,580)
 		info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		info.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-		UI.text(card,Rect2(301,241,313,51),"Choose a region" if action=="family" else "View on map",20,INK,790)
+		UI.text(card,Rect2(301,241,313,51),"Choose an address" if action=="family" else "View on map",20,INK,790)
 		UI.mark(card,"right",653,253,28,SEA)
 		index+=1
 	controls[previous if previous else "family"].grab_focus()
@@ -182,8 +186,35 @@ func rebuild() -> void:
 		controls.regions[choice.id]=tab
 	rows.clear()
 	selected={}
-	var caption:="Move in with your parents. They handle the decorating." if mode=="family" else "Visit the sale sign to inspect the property before you decide."
-	UI.text(details,Rect2(29,139,653,37),caption,18,MID,630,CENTER)
+	listings.clear()
+	filtered.clear()
+	var search:=LineEdit.new()
+	search.placeholder_text="Street, home type or floor count"
+	search.clear_button_enabled=true
+	search.editable=false
+	search.add_theme_font_override("font",UI.font(610))
+	search.add_theme_font_size_override("font_size",17)
+	search.add_theme_color_override("font_color",INK)
+	search.add_theme_color_override("font_placeholder_color",MID)
+	search.add_theme_color_override("caret_color",INK)
+	search.add_theme_color_override("clear_button_color",MID)
+	search.add_theme_color_override("clear_button_color_pressed",SEA)
+	var field:=UI.box(ICE,Color.TRANSPARENT,16)
+	field.content_margin_left=15
+	field.content_margin_right=12
+	for style in ["normal","read_only"]:search.add_theme_stylebox_override(style,field)
+	search.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,16,2))
+	UI.place(details,search,Rect2(29,135,403,43))
+	search.text_changed.connect(search_listings)
+	controls.search=search
+	controls.earlier=button(details,Rect2(444,135,47,43),"‹",change_page.bind(-1),ICE,24)
+	controls.earlier.tooltip_text="Previous addresses"
+	controls.count=UI.text(details,Rect2(492,135,142,43),"",16,MID,740,CENTER)
+	controls.later=button(details,Rect2(635,135,47,43),"›",change_page.bind(1),ICE,24)
+	controls.later.tooltip_text="More addresses"
+	for arrow:Button in [controls.earlier,controls.later]:
+		arrow.add_theme_color_override("font_disabled_color",Color("a6bbc6"))
+		arrow.disabled=true
 	scroll=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
@@ -196,7 +227,7 @@ func rebuild() -> void:
 	controls.status=UI.text(details,Rect2(31,564,649,65),"",18,MID,660,CENTER)
 	controls.status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	request+=1
-	game.api.get_json("/v1/housing?regionId="+region.id.uri_encode()+"&city=true",received.bind(request))
+	game.api.get_json("/v1/housing?regionId="+region.id.uri_encode()+"&city=true&starting=true",received.bind(request))
 
 func received(ok:bool,data:Dictionary,_status:int,serial:int) -> void:
 	if serial!=request or not is_inside_tree() or is_queued_for_deletion():return
@@ -204,21 +235,63 @@ func received(ok:bool,data:Dictionary,_status:int,serial:int) -> void:
 		failed(data.get("error",{}).get("message","Couldn’t load addresses."))
 		return
 	for offer:Dictionary in data.get("cityListings",[]):
-		if not matches(offer,mode):continue
-		if not selected:selected=offer
-		add_listing(offer)
-	if selected:select(selected)
-	else:failed("No matching addresses here. Try another region.")
+		if matches(offer,mode):listings.append(offer)
+	if not listings:
+		failed("No matching addresses here. Try another region.")
+		return
+	controls.search.editable=true
+	search_listings("")
+
+static func floors(item:Dictionary) -> String:
+	var count:=int(item.get("stories",0))
+	return "%d floors"%count if count>1 else "1 floor" if count==1 else ""
+
+# A dense region may have hundreds of addresses. Search all of them
+# locally, with illustrations and buttons only for the current page.
+func search_listings(input:String) -> void:
+	if busy:return
+	var term:=input.strip_edges()
+	filtered.clear()
+	for item:Dictionary in listings:
+		var line:String=item.address+" "+item.name+" "+item.parcel.name+" "+floors(item)
+		if not term or line.findn(term)>=0:filtered.append(item)
+	page_start=0
+	change_page(0)
+
+func change_page(step:int) -> void:
+	if busy:return
+	page_start=clampi(page_start+step*PAGE_SIZE,0,maxi(0,filtered.size()-1))
+	var end:=mini(page_start+PAGE_SIZE,filtered.size())
+	for child in stack.get_children():
+		stack.remove_child(child)
+		child.queue_free()
+	rows.clear()
+	selected={}
+	scroll.scroll_vertical=0
+	for i in range(page_start,end):add_listing(filtered[i])
+	controls.count.text="%d–%d of %d"%[page_start+1,end,filtered.size()] if end else "No matches"
+	if filtered.size()==1:controls.count.text="1 match"
+	controls.earlier.disabled=page_start==0
+	controls.later.disabled=end==filtered.size()
+	controls.confirm.disabled=true
+	controls.confirm.text="Select an address"
+	controls.status.text="Start at the family home you choose." if mode=="family" else "Visit an address for free before signing."
+	if not filtered:controls.status.text="Try a different address or clear the search."
+	controls.status.tooltip_text=""
 
 func add_listing(item:Dictionary) -> void:
 	var site:Dictionary=item.parcel
 	var row:=button(stack,Rect2(),"",select.bind(item),ICE)
-	row.custom_minimum_size=Vector2(631,73)
+	row.custom_minimum_size=Vector2(631,70)
+	row.tooltip_text=item.address
 	Art.place(row,Rect2(4,4,93,62),item)
 	var title:=UI.text(row,Rect2(107,3,307,34),item.address,19,INK,780)
 	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var size_note:String=site.name if item.id!="studio" else "Shared stairwell"
+	var size_note:String=site.name
+	if item.id=="studio":
+		size_note=floors(item)+"   ·   Shared stairs" if item.get("stories") else "Shared stairs"
 	var desc:String="Family home" if mode=="family" else item.name
+	if item.id=="house" and item.get("stories"):desc+="   ·   "+floors(item)
 	UI.text(row,Rect2(107,35,496,28),desc+"   ·   "+size_note,16,MID,630)
 	var price:=family_rate if mode=="family" else UI.money(item.rentCents)+" / week" if mode=="rent" else UI.money(item.priceCents)
 	UI.text(row,Rect2(410,3,205,34),price,18,SEA,790,RIGHT)
@@ -226,8 +299,10 @@ func add_listing(item:Dictionary) -> void:
 
 func select(item:Dictionary) -> void:
 	if busy:return
+	var previous:String=selected.parcel.id if selected else ""
 	selected=item
-	for id in rows:
+	for id in [previous,item.parcel.id]:
+		if not rows.has(id):continue
 		var active:bool=id==item.parcel.id
 		UI.skin(rows[id],MINT if active else ICE,SEA if active else Color.TRANSPARENT,Color("caedea"),18)
 		rows[id].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,18,3))
@@ -236,6 +311,8 @@ func select(item:Dictionary) -> void:
 	if mode=="family":controls.status.text="No upfront cost. Move out whenever you’re ready."
 	elif mode=="rent":controls.status.text="Rent starts when you sign the lease. You can look around for free."
 	else:controls.status.text="Financing from "+UI.money(item.terms.downCents)+" down. Visiting is free."
+	controls.status.text=item.address+"\n"+controls.status.text
+	controls.status.tooltip_text=controls.status.text
 
 func confirm() -> void:
 	if busy or controls.confirm.disabled:return
@@ -244,6 +321,9 @@ func confirm() -> void:
 		return
 	var site:Dictionary=selected.parcel
 	busy=true
+	controls.search.editable=false
+	controls.earlier.disabled=true
+	controls.later.disabled=true
 	controls.confirm.disabled=true
 	controls.status.text="Moving in…" if mode=="family" else "Checking the address…"
 	game.car_picker.move_in({"action":"family" if mode=="family" else "visit","regionId":region.id,"area":selected.area,
@@ -252,6 +332,7 @@ func confirm() -> void:
 func failed(message:String) -> void:
 	busy=false
 	selected={}
+	for row:Button in rows.values():row.disabled=true
 	controls.confirm.disabled=false
 	controls.confirm.text="Refresh addresses"
 	controls.status.add_theme_color_override("font_color",CORAL)

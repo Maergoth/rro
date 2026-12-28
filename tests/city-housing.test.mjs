@@ -6,7 +6,10 @@ import test from "node:test";
 import {authenticateSession,signup} from "../dist/server/auth.js";
 import {cityPresence} from "../dist/server/city-presence.js";
 import {cityRoomPoint,cityWakePoint} from "../dist/server/city-home-frame.js";
-import {cityHome,getCity,localLandFactor} from "../dist/server/city-world.js";
+import {cityBusinesses,cityHome,getCity,localLandFactor} from "../dist/server/city-world.js";
+import {LiveService} from "../dist/server/live-service.js";
+import {phoneFood} from "../dist/server/restaurant-logos.js";
+import {employmentDetails} from "../dist/server/npc-jobs.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {homeVisit,visitDirectory} from "../dist/server/home-visits.js";
@@ -53,6 +56,99 @@ function walk(db,p,site,now,point=site.sign){
 const act=(db,p,body,now)=>housingCheckout(db,p.id,p.sessionId,body,now);
 const visit=(db,p,body,now)=>homeVisit(db,p.id,p.sessionId,body,now);
 
+test("the same numbered street address follows a restaurant from the property market to the job and Food apps",t=>{
+  const {db,player}=fixture(t),worker=player("Carmen");
+  const live=LiveService.career(db,reg);
+  t.after(()=>live.stop());
+  const city=getCity(region);
+  const map=live.listWorld().countries.flatMap(c=>c.regions).find(r=>r.id===region);
+  const rows=live.listRestaurants(region);
+  const food=phoneFood(db,worker.id,{regionId:region}).restaurants;
+  const {commercial,walks}=cityBusinesses(db,region);
+  assert.ok(commercial.length&&walks.length);
+  for(const site of commercial)assert.equal(site.address,map.market.cells[site.cell].address);
+  for(const walk of walks){
+    const id=walk.restaurantId,cell=walk.venue.cell,address=city.venues[cell].address;
+    assert.ok(address);
+    assert.equal(walk.address,address);
+    assert.equal(map.market.cells[cell].address,address);
+    assert.equal(map.sites.find(r=>r.id===id).address,address);
+    assert.equal(rows.find(r=>r.id===id).address,address);
+    assert.equal(food.find(r=>r.id===id).address,address);
+  }
+  const target=walks.find(w=>w.built);
+  assert.equal(live.getRestaurant(target.restaurantId).address,target.address);
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+    .run("regional-job",worker.id,target.restaurantId,region,Date.now());
+  assert.equal(employmentDetails(db,worker.id).address,target.address);
+});
+
+test("a family's first arrival and invited visitors follow the selected address when a street label changes",t=>{
+  const {db,player}=fixture(t),owner=player("Val"),visitor=player("Emory");
+  const listings=()=>housing(db,owner.id,region,undefined,undefined,undefined,undefined,undefined,true,true).cityListings;
+  const offers=listings().filter(p=>p.id==="house");
+  assert.ok(offers.some(p=>p.parcel.widthM<=16));
+  assert.ok(offers.some(p=>p.parcel.widthM>=55));
+  assert.deepEqual(offers,listings().filter(p=>p.id==="house"));
+  const distance=p=>Math.hypot(p.parcel.sign[0]-getCity(region).trip.unit.sign[0],p.parcel.sign[1]-getCity(region).trip.unit.sign[1]);
+  const chosen=offers.find(p=>distance(p)>2000&&p.parcel.widthM<=16);
+  assert.ok(chosen);
+  chooseStartingHome(db,owner.id,{regionId:region,action:"family",area:chosen.area,parcel:chosen.parcel});
+  const arrival=()=>cityPresence(db,owner.id,owner.sessionId,{regionId:region,action:"start"}).spawn;
+  const [x,z]=chosen.parcel.sign;
+  let spawn=arrival();
+  assert.ok(Math.hypot(spawn.x-x,spawn.z-z)<3);
+  db.prepare("UPDATE residential_sites SET address='Older surveyed street' WHERE character_id=?").run(owner.id);
+  db.prepare("UPDATE city_returns SET revision='old' WHERE character_id=?").run(owner.id);
+  spawn=arrival();
+  assert.ok(Math.hypot(spawn.x-x,spawn.z-z)<3);
+  const deed=housingSummary(db,owner.id);
+  assert.equal(deed.address,chosen.address);
+  assert.equal(deed.parcel.address,chosen.address);
+  const now=Date.now();
+  visit(db,owner,{action:"grant",code:visitDirectory(db,visitor.id,now).code,access:"key"},now);
+  const friend=visitDirectory(db,visitor.id,now).homes.find(h=>h.ownerId===owner.id);
+  assert.equal(friend.address,chosen.address);
+  assert.equal(friend.parcel.address,chosen.address);
+  assert.equal(cityResidences(db,region,visitor.id,now)[0].address,chosen.address);
+});
+
+test("Tokyo apartments offer and reserve the 19th landing above a public lobby",t=>{
+  const {db,player}=fixture(t),owner=player("Kei"),now=Date.now();
+  const regionId="jp-kanto",city=getCity(regionId);
+  const site=city.ordinary.find(s=>s.model==="studio"&&s.stories===20&&s.tower&&s.paved);
+  assert.ok(site);
+  const quote=()=>housing(db,owner.id,regionId,undefined,undefined,site.shape,site.lot);
+  const offer=quote();
+  assert.equal(offer.streetParcel.tower,true);
+  assert.equal(offer.streetParcel.paved,true);
+  assert.equal(offer.streetParcel.stories,20);
+  assert.deepEqual(offer.streetParcel.availableUnits,Array.from({length:19},(_,i)=>i+1));
+  const preview=housing(db,owner.id,regionId,site.model,site.area,site.shape,site.lot,19);
+  assert.equal(preview.tourSite.apartmentStories,20);
+  assert.equal(preview.tourSite.tower,true);
+  assert.equal(preview.tourSite.paved,true);
+  assert.equal(preview.tourSite.apartmentFloor,19);
+  chooseStartingHome(db,owner.id,{regionId,action:"visit",area:site.area,parcel:offer.streetParcel},now);
+  const send=data=>cityPresence(db,owner.id,owner.sessionId,{regionId,revision:city.revision,...data},now);
+  const {spawn}=send({action:"start"});
+  assert.ok(Math.hypot(spawn.x-site.sign[0],spawn.z-site.sign[1])<3);
+  send({action:"presence",...spawn});
+  const lease={regionId,action:"rent",listingId:site.model,area:site.area,version:offer.version,
+    expectedCents:-offer.listings[0].rentCents,parcel:offer.streetParcel,move:true};
+  assert.throws(()=>act(db,owner,{...lease,apartmentFloor:20},now),{status:409});
+  const saved=act(db,owner,{...lease,apartmentFloor:19},now);
+  assert.equal(saved.home.apartmentFloor,19);
+  assert.equal(saved.home.address,site.address);
+  const [home]=JSON.parse(JSON.stringify(cityResidences(db,regionId,owner.id,now)));
+  assert.equal(home.apartmentStories,20);
+  assert.equal(home.tower,true);
+  assert.equal(home.paved,true);
+  assert.deepEqual(home.exterior,preview.tourSite.exterior);
+  assert.equal(quote().streetParcel.stories,20);
+  assert.deepEqual(quote().streetParcel.availableUnits,Array.from({length:18},(_,i)=>i+1));
+});
+
 test("the thirteen city arrival addresses have furnished units and real leases at their signs",t=>{
   const {db,player}=fixture(t);
   const buyer=player("Yarrow");
@@ -62,10 +158,10 @@ test("the thirteen city arrival addresses have furnished units and real leases a
     const site=getCity(id).trip.unit,now=Date.now();
     const order=quote(db,buyer,site,1,"rent");
     const preview=housing(db,buyer.id,id,site.model,site.area,site.shape,site.lot,1);
-    assert.deepEqual(preview.streetParcel.availableUnits,[1,2,3]);
+    assert.deepEqual(preview.streetParcel.availableUnits,Array.from({length:site.stories-1},(_,i)=>i+1));
     assert.equal(preview.home.width,10);
     assert.equal(preview.home.height,8);
-    assert.equal(preview.home.apartmentStories,4);
+    assert.equal(preview.home.apartmentStories,site.stories);
     assert.equal(preview.tourSite.x,site.centerX);
     assert.equal(preview.tourSite.z,site.centerZ);
     assert.deepEqual(preview.tourSite.snapshot,{...cityHome(site).snapshot,cityLot:true});
@@ -130,9 +226,10 @@ test("Homes on the phone compares real signs, prices and remaining apartment flo
     assert.equal(market.listings[0].priceCents,listing.priceCents);
     assert.equal(market.listings[0].rentCents,listing.rentCents);
   }
-  for(const floor of [1,2,3]){
+  const apartments=Array.from({length:site.stories-1},(_,i)=>i+1);
+  for(const floor of apartments){
     const tenant=player("Tenant"+floor);
-    assert.deepEqual(offers("city")[0].parcel.availableUnits,[1,2,3].slice(floor-1));
+    assert.deepEqual(offers("city")[0].parcel.availableUnits,apartments.slice(floor-1));
     walk(db,tenant,site,now);
     act(db,tenant,quote(db,tenant,site,floor,"rent"),now);
   }
@@ -514,6 +611,8 @@ test("cottages and terraces, all three manor plans and a custom garage use the r
     assert.equal(bought.outside.z,site.centerZ);
     assert.equal(bought.outside.yard.parcel.widthM,site.width);
     assert.equal(bought.outside.hasGarage,site!==narrow);
+    assert.equal(bought.outside.exterior.wallColorId,tour.tourSite.exterior.wallColorId);
+    assert.deepEqual(bought.outside.exterior.roof,tour.tourSite.exterior.roof);
     assert.throws(()=>quote(db,buyer,site),{status:409});
     if(site.model==="house"){
       const opened=act(db,buyer,{action:"save",expandLot:true,regionId:region,version:bought.version},now);

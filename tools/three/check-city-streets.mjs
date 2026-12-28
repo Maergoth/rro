@@ -19,25 +19,26 @@ const {values:{render,preset,all},positionals}=parseArgs({allowPositionals:true,
 assert(["Performance","Balanced","High","Ultra"].includes(preset),"Unknown street preset");
 assert(!all||!positionals.length,"Use --all or a list of region IDs");
 
-// Sample actual addresses. A compact side street, a house with a driveway
-// and a wide parcel show three different setbacks and approach geometries.
+// Choose the urban street from the permanent market catchment and
+// building height. The comparison cameras are independent of new players.
 function sampleSites(city,spawn){
-  const candidates=city.ordinary.filter(l=>l.model==="house");
+  const candidates=city.ordinary.filter(l=>l.model==="house"||l.tower);
   const distance=l=>Math.hypot(l.centerX-spawn.x,l.centerZ-spawn.z);
   const types={
-    urban:l=>l.lateral&&l.depth<14,
+    urban:l=>l.tower&&l.paved,
     suburban:l=>l.hasGarage&&l.width<40,
-    rural:l=>l.width>=55
+    rural:l=>l.width>=55&&!l.paved
   };
   return Object.entries(types).map(([type,accept])=>{
     let home,best=Infinity;
     for(const lot of candidates){
       if(!accept(lot))continue;
       const r=distance(lot);
-      if(r>20&&r<best){best=r;home=lot;}
+      const score=r-(type==="urban"?lot.stories*4:0);
+      if(r>20&&score<best){best=score;home=lot;}
     }
     assert(home,city.region+" missing "+type+" street sample");
-    return {...doorstep(home),type,id:home.id,address:home.address};
+    return {...doorstep(home),type,id:home.id,address:home.address,stories:home.stories};
   });
 }
 

@@ -67,37 +67,92 @@ func unregister(id:int,keys:Array) -> void:
 		if sources[key].is_empty():sources.erase(key)
 		pending[key]=true
 
-func update(at:Vector2) -> void:
+# Only immutable reflector groups and raw pixel buffers cross to the worker.
+# A full square covers each wrapping texture slot exactly once. Empty slots
+# evict stale pages as part of the same transaction as newly painted roofs.
+class Repaint:
+	var task:=-1
+	var center:Vector2i
+	var groups:={}
+	var raster:=Radiance.new()
+	var heights:Image
+	var color_bytes:PackedByteArray
+	var height_bytes:PackedByteArray
+
+	func run() -> void:
+		raster.map=Image.create_from_data(Radiance.SIZE,Radiance.SIZE,true,Image.FORMAT_RGBA8,color_bytes)
+		heights=Image.create_from_data(Radiance.SIZE,Radiance.SIZE,false,Image.FORMAT_RF,height_bytes)
+		for key:Vector2i in groups:
+			if not groups[key]:
+				var origin:=Radiance.offset(key)
+				raster.pages.erase(origin)
+				var page:=Rect2i(origin,Vector2i.ONE*Radiance.PAGE)
+				raster.map.fill_rect(page,Radiance.EMPTY)
+				heights.fill_rect(page,Color.BLACK)
+				continue
+			var rows:=[]
+			for group in groups[key]:rows.append_array(group)
+			raster.paint_page(key,rows,heights)
+		raster.map.generate_mipmaps()
+
+const Retirement=preload("res://scripts/worker_retirement.gd")
+var batch:Repaint
+
+func cancel_jobs() -> void:
+	if not batch:return
+	for key in batch.groups:pending[key]=true
+	Retirement.submit(batch,batch.task)
+	batch=null
+
+func publish() -> void:
+	var field:=light.field
+	field.map=batch.raster.map
+	field.pages=batch.raster.pages
+	field.texture.update(field.map)
+	levels=batch.heights
+	heights.update(levels)
+	field.last_upload=Time.get_ticks_msec()
+	focus=batch.center
+	batch=null
+
+func update(at:Vector2,rolling:=false) -> void:
 	if not light.key:return
 	var sky:=light.weather
 	if last_sun!=sky.sun or last_weather!=Vector3(sky.daylight,sky.cloud,sky.rain) or light.last_quality!=Video.values.get("shadows",2) or light.last_lighting!=Video.values.get("lighting",2):
 		sync_sun()
 	var center:=Vector2i((at/Radiance.SPAN).floor())
 	var field:Radiance=light.field
+	if batch:
+		if not rolling or center.distance_squared_to(batch.center)>=9:
+			cancel_jobs()
+		elif WorkerThreadPool.is_task_completed(batch.task):
+			WorkerThreadPool.wait_for_task_completion(batch.task)
+			publish()
+		else:return
 	if center==focus and not pending:return
-	var now:=Time.get_ticks_msec()
-	if field.last_upload and now-field.last_upload<180 and center.distance_squared_to(focus)<9:return
-	var active:={}
+	if field.last_upload and Time.get_ticks_msec()-field.last_upload<180 and center.distance_squared_to(focus)<9:return
+	var changes:={}
 	for j in Radiance.GRID:
 		for i in Radiance.GRID:
 			var key:=center+Vector2i(i,j)-Vector2i.ONE*5
 			var origin:=Radiance.offset(key)
 			if not sources.has(key):
-				if field.pages.has(origin):
-					field.pages.erase(origin)
-					var page:=Rect2i(origin,Vector2i.ONE*Radiance.PAGE)
-					field.map.fill_rect(page,Radiance.EMPTY)
-					levels.fill_rect(page,Color.BLACK)
-					field.dirty=true
-				continue
-			active[key]=true
-			if field.pages.get(origin)==key and not pending.has(key):continue
-			var rows:=[]
-			for group in sources[key].values():rows.append_array(group)
-			field.paint_page(key,rows,levels)
-	if field.dirty:
-		field.last_upload=0
-		field.upload(now,active)
-		heights.update(levels)
+				if field.pages.has(origin):changes[key]=[]
+			elif field.pages.get(origin)!=key or pending.has(key):
+				changes[key]=sources[key].values()
+	# Subsequent registrations and removals stay pending during this batch.
 	pending.clear()
-	focus=center
+	if not changes:
+		focus=center
+		return
+	batch=Repaint.new()
+	batch.center=center
+	batch.groups=changes
+	batch.raster.pages=field.pages.duplicate()
+	batch.color_bytes=field.map.get_data()
+	batch.height_bytes=levels.get_data()
+	if rolling:
+		batch.task=WorkerThreadPool.add_task(batch.run,false,"City indirect light")
+	else:
+		batch.run()
+		publish()

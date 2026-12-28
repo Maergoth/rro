@@ -2,6 +2,7 @@ extends RefCounted
 ## Small groups of trees on residual land. Never assign an address or
 ## reclaim a vacant property. Pad and road tests use the actual survey.
 const Grove=preload("res://scripts/street_grove.gd")
+const Infill=preload("res://scripts/city_infill.gd")
 const SPAN:=80.
 const RANGE:=3
 var focus:=Vector2i(99999,99999)
@@ -34,7 +35,7 @@ static func clear_ground(ground,p:Vector2) -> bool:
 	for pad:Dictionary in ground.pads.get(ground.tile_at(p),[]):
 		if pad.box.grow(4.).has_point(p):return false
 	var survey=ground.survey
-	if survey.inside_road(p,12.) or survey.water_at(p):return false
+	if survey.hardscape(p) or survey.inside_road(p,12.) or survey.water_at(p):return false
 	# The last section of an angled walk can run beyond the deed.
 	for i:int in survey.aprons.get(survey.page(p),[]):
 		var line:Vector4=survey.paving[i]
@@ -52,7 +53,7 @@ func plant(city,key:Vector2i):
 	var centers:=PackedVector2Array()
 	for attempt in 8:
 		var center:=base+Vector2(rng.randf_range(13.,67.),rng.randf_range(13.,67.))
-		if not clear_ground(city.ground,center):continue
+		if not clear_ground(city.ground,center) or Infill.covered(center,city,4.):continue
 		var separate:=true
 		for other in centers:
 			if center.distance_squared_to(other)<18.*18.:separate=false
@@ -62,7 +63,7 @@ func plant(city,key:Vector2i):
 		for i in 6:
 			var size:=rng.randf_range(1.19,2.23)
 			var p:=center+Vector2.from_angle(angle+i*2.4)*sqrt(float(i))*4.42
-			if i and not clear_ground(city.ground,p):continue
+			if i and (not clear_ground(city.ground,p) or Infill.covered(p,city,4.)):continue
 			if not block:
 				block=city.make_block(0.,"trees/"+str(key))
 				block.city_bounds=Rect2(base,Vector2.ONE*SPAN)

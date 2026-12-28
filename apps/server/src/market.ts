@@ -4,6 +4,7 @@ import type {ContentRegistry} from "./content.js";
 import {getFurnitureEffects} from "./layout-service.js";
 import {impact,property} from "./plots.js";
 import {district} from "./opponents.js";
+import {businessAddress} from "./city-world.js";
 import {mealTraffic,menuProfile} from "./meal-periods.js";
 import {regionalTime,waveBudget} from "./regional-time.js";
 import {inspectionDraw} from "./sanitation.js";
@@ -33,7 +34,7 @@ export function districtOverview(db:Database,reg:ContentRegistry,row:Record<stri
     const area=neighborhood(terms,cell);
     const lot=lotProfile(streets,cell),shop=byCell.get(cell);
     const competition=pressure(area,rivals);
-    const point={...area,competition,forSale:listed.has(cell),lotScore:lot.lotScore};
+    const point={...area,address:businessAddress(terms.id,cell),competition,forSale:listed.has(cell),lotScore:lot.lotScore};
     if(!shop)return {...point,featuredPlot:lot.featuredPlot};
     const value=values.get(String(shop.id))!;
     const traffic=mealTraffic(value.profile,area);
@@ -42,7 +43,10 @@ export function districtOverview(db:Database,reg:ContentRegistry,row:Record<stri
       propertyValueCents:estimatedBuyoutCents(value,lot,Number(shop.rating)),priceCents:value.profile.priceCents};
   });
   return {...terms,capacity,service:regionalTime(terms.id,now),market:{hub:marketHub(terms.id),widthKm,heightKm,radiusKm,cells,refreshAt},
-    sites:roster.map(r=>({...r,location:cells[Number(r.cell)]!}))};
+    sites:roster.map(r=>{
+      const location=cells[Number(r.cell)]!;
+      return {...r,address:location.address,location};
+    })};
 }
 
 // One regional wave per five real minutes. Each quiet NPC restaurant needs

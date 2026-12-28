@@ -287,7 +287,7 @@ export function cityResidences(db:Database,region:string,viewer:string,now=Date.
 // The server always checks access before constructing a changed response.
 export function cityResidenceUpdate(db:Database,region:string,viewer:string,now:number,known:unknown){
   const sites=cityResidenceRows(db,region,viewer,now);
-  const stamp=sites.map(r=>[r.site_id,r.lot,r.unit_floor,r.address,r.version,r.listing_id,r.tenure,
+  const stamp=sites.map(r=>[r.site_id,r.lot,r.unit_floor,cityLot(region,Number(r.lot)).address,r.version,r.listing_id,r.tenure,
     r.garden,r.character_id,r.visitor_id!=null,r.visit_id!=null]);
   const homesRevision=createHash("sha256").update(JSON.stringify([region,viewer,stamp])).digest("base64url");
   return known===homesRevision?{homesRevision}:{homesRevision,homes:describeResidences(sites,region,viewer)};
@@ -303,7 +303,8 @@ function describeResidences(sites:ReturnType<typeof cityResidenceRows>,region:st
     const features=plan.buildSite?{buildSite:true,planWidth:plan.width,planHeight:plan.height,hasGarage:!!plan.garage,
       ...(plan.garage?{garage:plan.garage}:{})}:
       residentialFeatures(row.listing_id,site.area,region,lot,snapshot.levels.length,Number(row.unit_floor));
-    return {lot,cityLot:true,siteId:String(row.site_id),address:String(row.address),listingId:String(row.listing_id),
+    return {lot,cityLot:true,siteId:String(row.site_id),address:site.address,listingId:String(row.listing_id),
+      ...(site.tower?{tower:true}:{}),...(site.paved?{paved:true}:{}),
       version:Number(row.version),mine,accessible,ownerId:accessible?String(row.character_id):"",canBuild:mine&&row.tenure==="own",
       ...residencePoint(region,lot),area:site.area,stories:snapshot.levels.length,snapshot,...features,
       ...(plan.buildSite?{foundation:{x:site.x+site.width/2,z:site.z+site.depth/2}}:{}),
@@ -323,15 +324,19 @@ function tourAt(parcel:ReturnType<typeof inspectParcel>,offer:ReturnType<typeof 
   return {tour:true,id:"tour-"+lot,kind:"home",residential:true,mine:false,accessible:true,ownerId:"",
     ...residencePoint(offer.regionId,lot),address,area,parcelShape:shape,name:offer.name,style:seed(offer.id)%10,lit:hour<6||hour>=18,
     stories,snapshot,...city,exterior:modelFacade(offer.id,isCityLot(lot)?cityLot(offer.regionId,lot):undefined)??{},
+    ...("tower" in parcel?{tower:true}:{}),...("paved" in parcel?{paved:true}:{}),
     ...residentialFeatures(offer.id,area,offer.regionId,lot,stories,floor),
     ...(plan.buildSite?{customLot:true,buildSite:true,planWidth:plan.width,planHeight:plan.height}:{})};
 }
 
 // The phone compares the nearest actual address of each model and land
 // size. It can route to a sign, but only the sign can start a purchase.
-function cityListings(db:Database,viewer:string,region:string,area?:string){
+function cityListings(db:Database,viewer:string,region:string,area?:string,starting=false){
   const city=getCity(region),player=cityPlayer(db,viewer);
   const [x,z]=player?.regionId===region?[player.x,player.z]:city.trip.unit.sign;
+  // Before a player has moved in there is no meaningful nearest address.
+  // Keep a stable sample per character from every part of this region.
+  const selection=starting?seed(viewer+"/"+region):0;
   const occupied=new Map<number,Set<number>>();
   for(const row of db.prepare("SELECT lot,unit_floor FROM residential_sites WHERE region_id=? AND lot>=100000").all(region)){
     const key=Number(row.lot),units=occupied.get(key)??new Set<number>();
@@ -343,17 +348,19 @@ function cityListings(db:Database,viewer:string,region:string,area?:string){
     if(area!==undefined&&site.area!==area)continue;
     const units=occupied.get(site.lot);
     if(units&&(units.has(0)||units.size>=site.stories-1))continue;
-    const key=[site.model,site.homePlan,site.width,site.depth].join("/");
-    const distance=(site.sign[0]-x)**2+(site.sign[1]-z)**2;
+    const key=starting?[site.model,site.homePlan,site.stories,site.area,
+      Math.floor(site.centerX/4000),Math.floor(site.centerZ/3000),site.width*site.depth<300?"compact":"wide"].join("/"):
+      [site.model,site.homePlan,site.stories,site.width,site.depth].join("/");
+    const distance=starting?seed(String(selection^site.lot)):(site.sign[0]-x)**2+(site.sign[1]-z)**2;
     if(distance<(nearest.get(key)?.distance??Infinity))nearest.set(key,{site,distance});
   }
   return [...nearest.values()].sort((a,b)=>a.distance-b.distance).map(({site})=>{
     const parcel=inspectParcel(db,region,site.lot,site.shape);
-    return {...listings(db,region,site.area,site.shape,site)[0]!,parcel,address:parcel.address};
+    return {...listings(db,region,site.area,site.shape,site)[0]!,parcel,address:parcel.address,stories:site.stories};
   });
 }
 
-export function housing(db:Database,id:string,regionId?:string,preview?:string,area?:string,shape?:string,streetLot?:number,requestedFloor?:number,cityMarket=false){
+export function housing(db:Database,id:string,regionId?:string,preview?:string,area?:string,shape?:string,streetLot?:number,requestedFloor?:number,cityMarket=false,starting=false){
   const row=read(db,id);
   const region=regionId||row?.region_id||String(db.prepare("SELECT home_region_id FROM characters WHERE id=?").get(id)?.home_region_id??"us-mid-atlantic");
   const currentArea=residenceArea(db,id);
@@ -386,7 +393,7 @@ export function housing(db:Database,id:string,regionId?:string,preview?:string,a
     FROM housing_receipts WHERE character_id=? ORDER BY version DESC LIMIT 12`).all(id);
   return {version:row?.version??0,area:offers[0]!.area,...(parcel?{streetParcel:parcel}:{}),regionId:region,cashCents:wallet(db,id).cashCents,listings:offers,home,parcelSizes,
     ...(cityMarket&&!parcel&&!tour&&!home&&db.prepare("SELECT 1 FROM characters WHERE id=? AND home_region_id=?").get(id,region)?{familyRate:family.incomePercent}:{}),
-    ...(cityMarket&&!parcel&&!tour?{cityListings:cityListings(db,id,region,area)}:{}),
+    ...(cityMarket&&!parcel&&!tour?{cityListings:cityListings(db,id,region,area,starting)}:{}),
     preview:!!tour,...(tourSite?{tourSite}:{}),...(outside?{outside}:{}),furniture:furnishings,construction,storageLimit,inventory:row&&!tour?storage(row):[],
     wardrobe:wardrobeSummary(db,id,plan?{owner:id,layout:plan}:undefined),
     ...(plan?houseShares(db,id):{bonuses:{} as Record<string,number>}),
@@ -437,21 +444,23 @@ export function chooseStartingHome(db:Database,id:string,choice:Record<string,un
   const {action,regionId,area}=choice;
   if(typeof regionId!=="string"||!regionId)throw new ApiError(400,"Choose a home region.");
   if(read(db,id)?.tenure)throw new ApiError(409,"You already have a home.");
+  let site:CityLot;
   if(action==="family"){
     ensureResidence(db,id,now,regionId,area,choice.parcel);
+    site=cityLot(regionId,Number(read(db,id)!.lot));
   }else if(action==="visit"){
     // Selecting a first address buys nothing. Persist only the public
     // pavement so even a disconnect before the first frame returns here.
     const parcel=requestedParcel(choice.parcel,regionId);
     if(!parcel||!isCityLot(parcel.lot))throw new ApiError(400,"Choose a listed address.");
-    const site=cityLot(regionId,parcel.lot);
+    site=cityLot(regionId,parcel.lot);
     if(site.area!==area)throw new ApiError(409,"Refresh the address on your map.");
     inspectParcel(db,regionId,site.lot,site.shape);
-    const {x,y,z,yaw}=doorstep(site);
-    ensureCityPresence(db);
-    saveReturn(db).run(id,regionId,site.revision,x,y,z,yaw);
-    resumeCity(db).run(id,regionId);
   }else throw new ApiError(409,"Visit the sale sign to buy or rent a home.");
+  const {x,y,z,yaw}=doorstep(site);
+  ensureCityPresence(db);
+  saveReturn(db).run(id,regionId,site.revision,x,y,z,yaw);
+  resumeCity(db).run(id,regionId);
   db.prepare("UPDATE characters SET home_region_id=?,home_country_id=(SELECT country_id FROM regions WHERE id=?) WHERE id=?")
     .run(regionId,regionId,id);
 }

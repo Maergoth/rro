@@ -81,7 +81,7 @@ func setup(directory) -> void:
 	reset=host.action(self,Rect2(),"Full map",_step.bind(0.),false,16)
 	for b in [minus,plus,reset]:b.disabled=true
 	add_child(filter)
-	filter.placeholder_text="Search stops and addresses"
+	filter.placeholder_text="Search streets, stops and addresses"
 	filter.add_theme_font_size_override("font_size",19)
 	filter.clear_button_enabled=true
 	filter.text_changed.connect(_results)
@@ -130,9 +130,9 @@ func _city_map() -> void:
 	for walk:Dictionary in survey.project.walks:
 		if not walk.get("restaurantId") or not walk.access.path:continue
 		var p:Array=walk.access.path[-1]
-		var title:String=walk.get("name","Restaurant "+str(int(walk.venue.cell)))
+		var title:String=walk.get("name","Restaurant")
 		if survey.trip.get("room") and walk.restaurantId==survey.trip.restaurantId:title=survey.trip.room.restaurant.name
-		places.append({"id":walk.restaurantId,"name":title,"kind":"restaurant","x":p[0],"z":p[1]})
+		places.append({"id":walk.restaurantId,"name":title,"address":walk.get("address",""),"kind":"restaurant","x":p[0],"z":p[1]})
 	if city.car and not city.driving():
 		places.push_front({"id":"car","kind":"car","name":"My car","x":city.car.center.x,"z":city.car.center.y})
 	for lot:Dictionary in city.commercial:
@@ -154,6 +154,12 @@ func _city_map() -> void:
 			places.push_front(item.merged({"name":"My home","kind":"home"},true))
 		if available and kind=="manor":places.append(city.directions.property_stop(survey,parcel))
 		if available:city_parcels.append(item)
+		elif city.owned.get("id")!=parcel.id:
+			# Search private addresses without advertising them as sale sites,
+			# naming the homeowner, or routing a stranger through the door.
+			item.private_address=true
+			if kind=="plot":item.name="Private property"
+			city_parcels.append(item)
 	city_parcels.sort_custom(func(a,b):return Vector2(a.x,a.z).distance_squared_to(source)<Vector2(b.x,b.z).distance_squared_to(source))
 	places.append_array(city_parcels)
 	_index_stops()
@@ -192,18 +198,28 @@ func _results(query:String) -> void:
 		child.queue_free()
 	scroll.scroll_vertical=0
 	var term:=query.strip_edges().to_lower()
+	if city:
+		for road:Dictionary in city.directions.street_results(term,source):_result(road)
+	var number:=not term.is_empty() and term.left(1).is_valid_int()
 	for p in places:
 		if city and rows.get_child_count()>=48:break
+		if not term and p.get("private_address",false):continue
+		if number and not p.get("address","").to_lower().begins_with(term):continue
 		var label:String=p.name+" "+p.get("address","")
 		if p.kind=="fuel":label+=" relay gas station fuel petrol ev electric charging battery snacks"
 		elif p.kind=="clinic":label+=" doctor health medical care treatment"
 		elif p.kind=="fishing":label+=" fishing pier shore railing tackle bait"
 		elif p.kind=="dealer":label+=" car dealership repair garage service auto motors trade"
-		if not label.to_lower().contains(term):continue
-		var b:Button=host.action(rows,Rect2(),p.name+("\n"+p.address if p.get("address","") else ""),_select.bind(p),false,18)
-		b.custom_minimum_size.y=68
-		b.clip_text=true
+		if term and label.findn(term)<0:continue
+		_result(p)
 	host.phone.refresh()
+
+func _result(p:Dictionary) -> void:
+	var address:String="Street" if p.kind=="street" else p.get("address","")
+	var b:Button=host.action(rows,Rect2(),p.name+("\n"+address if address else ""),_select.bind(p),false,18)
+	b.custom_minimum_size.y=68
+	b.clip_text=true
+	b.tooltip_text=b.text
 
 func _scale() -> float:
 	return minf(chart.size.x/extent.x,chart.size.y/extent.y)*zoom
@@ -215,6 +231,7 @@ func _index_stops() -> void:
 	landmarks.clear()
 	plot_cells.clear()
 	for place:Dictionary in places:
+		if place.get("private_address",false):continue
 		if place.kind not in ["studio","house","plot"]:
 			landmarks.append(place)
 			continue

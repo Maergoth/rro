@@ -18,7 +18,7 @@ function shore(city:City){
     const blend=(a:number,b:number,t:number)=>a+(b-a)*t*t*(3-2*t);
     const line=(n:number)=>blend(heights[n]!,heights[n+1]!,u-i);
     const level=blend(line(k),line(k+76),v-j)*.01;
-    return {id:"pier-"+pier,kind:"fishing",pier,x,z,dx,dz,level,address:"Shore Walk",
+    return {id:"pier-"+pier,kind:"fishing",pier,x,z,dx,dz,level,address:city.pierAddresses[pier]!,
       name:["Tide & Timber · Tackle","Heron Quay","Lantern Basin"][pier]!};
   });
 }

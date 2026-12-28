@@ -12,6 +12,16 @@ var response:Dictionary
 var next_step:=""
 var api
 var pending:Array[Callable]=[]
+var entering_career:=false
+var force_residence:=true
+var reloaded:=false
+
+func post_json(path:String,payload:Dictionary,callback:Callable) -> void:
+	assert(path=="/v1/character/starting-home" and payload.parcel.id==response.parcel.id and payload.revision=="sample")
+	callback.call(true,{},200)
+
+func load_bootstrap() -> void:
+	reloaded=true
 
 func _initialize() -> void:
 	car_picker=self
@@ -19,10 +29,10 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func get_json(path:String,callback:Callable) -> void:
-	assert(path.begins_with("/v1/housing?regionId=") and path.ends_with("&city=true") and not "area=" in path)
+	assert(path.begins_with("/v1/housing?regionId=") and path.ends_with("&city=true&starting=true") and not "area=" in path)
 	pending.append(callback)
 
-func answer() -> void:
+func answer(extra:=0) -> void:
 	var types:=["studio","house","house","manor","plot","plot"]
 	var locations:=["city","suburb","country","suburb","suburb","country"]
 	var offers:=[]
@@ -31,6 +41,14 @@ func answer() -> void:
 		var site:={"name":"20 × 70 m","lot":100000+i,"id":"street/"+str(i),"shape":"single","revision":"test"}
 		offers.append({"id":sku,"area":locations[i],"parcel":site,"address":"%d Violet Street"%(11+i),"name":sku,
 			"terms":{"downCents":1400000},"priceCents":7000000,"rentCents":30000 if sku!="plot" else 0})
+	for i in extra:
+		var flat:Dictionary=offers[0].duplicate(true)
+		flat.parcel.id="tower/"+str(i)
+		flat.parcel.tower=true
+		flat.name="Studio apartment"
+		flat.address="%d Cedar Avenue"%(101+i)
+		flat.stories=20 if i==extra-1 else 6
+		offers.append(flat)
 	pending.pop_front().call(true,{"cityListings":offers},200)
 
 func check_grounds() -> void:
@@ -93,6 +111,26 @@ func run() -> void:
 		assert(next_step=="housing" and picker.cash==cash)
 		if action=="family":
 			await capture("choices")
+			picker.controls.rent.pressed.emit()
+			answer(300)
+			assert(picker.listings.size()==304 and picker.rows.size()==Picker.PAGE_SIZE)
+			picker.rows["street/0"].pressed.emit()
+			picker.controls.later.pressed.emit()
+			assert(not picker.selected and picker.controls.confirm.disabled)
+			assert(not picker.rows.has("street/0") and not picker.controls.earlier.disabled)
+			await capture("dense")
+			picker.controls.earlier.pressed.emit()
+			assert(picker.rows.has("street/0"))
+			picker.controls.search.text="20 floors"
+			picker.controls.search.text_changed.emit("20 floors")
+			assert(picker.rows.keys()==["tower/299"] and picker.controls.later.disabled)
+			picker.rows["tower/299"].pressed.emit()
+			await capture("tower")
+			picker.controls.search.text_changed.emit("no such address")
+			assert(not picker.rows and not picker.selected and picker.controls.confirm.disabled)
+			picker.controls.search.text_changed.emit("400 cEdAr")
+			assert(picker.rows.keys()==["tower/299"])
+			picker.back()
 			picker.controls.buy.pressed.emit()
 			assert(picker.controls.confirm.disabled)
 			picker.back()
@@ -111,18 +149,23 @@ func run() -> void:
 		picker.controls.confirm.pressed.emit()
 		answer()
 		assert(not picker.controls.has("areas") and pending.is_empty())
+		assert(picker.controls.confirm.disabled and picker.selected.is_empty())
+		picker.confirm()
+		assert(not picker.busy,"Never choose an address automatically")
 		if action=="family":
-			assert(picker.rows.size()==2 and picker.selected.id=="house")
+			assert(picker.rows.size()==2)
 			picker.rows["street/2"].pressed.emit()
 			assert(picker.selected.parcel.lot==100002 and picker.selected.area=="country")
 		elif action=="rent":
-			assert(picker.rows.size()==4 and picker.selected.id=="studio")
+			assert(picker.rows.size()==4)
+			picker.rows["street/0"].pressed.emit()
+			assert(picker.selected.id=="studio")
 		elif action=="buy":
-			assert(picker.rows.size()==4 and picker.selected.id=="studio")
+			assert(picker.rows.size()==4)
 			picker.rows["street/3"].pressed.emit()
 			assert(picker.selected.id=="manor")
 		else:
-			assert(picker.rows.size()==2 and picker.selected.id=="plot")
+			assert(picker.rows.size()==2)
 			picker.rows["street/5"].pressed.emit()
 			assert(picker.selected.area=="country")
 		assert(pending.is_empty())
@@ -138,7 +181,15 @@ func run() -> void:
 		assert(not picker.busy and picker.controls.status.text=="Address taken.")
 		picker.controls.confirm.pressed.emit()
 		answer()
-		assert(not picker.controls.confirm.disabled)
+		assert(picker.controls.confirm.disabled and picker.selected.is_empty())
+		var seller:=preload("res://scripts/starting_car.gd").new()
+		seller.game=self
+		force_residence=true
+		reloaded=false
+		entering_career=false
+		seller.move_in(response.duplicate(true))
+		assert(reloaded and entering_career and not force_residence,"Preserve the chosen doorstep on first load")
+		seller.free()
 		picker.free()
 	check_grounds()
 	print("PASS starting homes, region-wide listings, surveyed addresses, stale replies, retry, landscaping, collision bounds and RNG")

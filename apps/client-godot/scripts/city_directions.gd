@@ -18,6 +18,7 @@ var caption:String
 var region:String
 var chart:ImageTexture
 var estates:={}
+var named_edges:={}
 
 func setup(terrain:Terrain,project:Dictionary) -> void:
 	ground=terrain
@@ -31,6 +32,7 @@ func setup(terrain:Terrain,project:Dictionary) -> void:
 	caption=""
 	estates.clear()
 	doorways.clear()
+	named_edges.clear()
 	for lot:Dictionary in project.lots+project.belt.lots+project.ordinary:
 		if lot.has("sign"):doorways[Vector2(lot.sign[0],lot.sign[1])]=Vector2(lot.entrance[0],lot.entrance[1])
 		var rect:=Terrain.lot_rect(lot)
@@ -108,6 +110,48 @@ func street_name(a:Vector2,b:Vector2) -> String:
 	var hit:Dictionary=ground.nearest_road(a.lerp(b,.5))
 	if not hit or hit.distance>1.:return ""
 	return streets.name_at(hit.edge)
+
+# Index only on the first street query. The phone also accepts roads with
+# no lots or public services, and sends the driver to the nearest sidewalk.
+func street_results(term:String,source:Vector2,limit:=4) -> Array:
+	if term.length()<2:return []
+	if named_edges.is_empty():
+		for i in streets.edges.size():
+			var name:=streets.name_at(i)
+			if not name:continue
+			if not named_edges.has(name):named_edges[name]=[]
+			named_edges[name].append(i)
+	var matches:=[]
+	for name:String in named_edges:
+		if name.findn(term)<0:continue
+		if name.nocasecmp_to(term)==0:
+			matches=[name]
+			break
+		if matches.size()<limit:matches.append(name)
+	var stops:=[]
+	for name:String in matches:
+		var best:=INF
+		var stop:={}
+		for i:int in named_edges[name]:
+			var edge:Array=streets.edges[i]
+			var a:=streets.nodes[edge[0]]
+			var b:=streets.nodes[edge[1]]
+			var tangent:=a.direction_to(b)
+			var inset:=minf(13.,a.distance_to(b)*.5)
+			var nearest:=a.lerp(b,.5)
+			if inset==13. and a.distance_squared_to(b)>676.:
+				nearest=Geometry2D.get_closest_point_to_segment(source,a+tangent*inset,b-tangent*inset)
+			for p:Vector2 in [nearest,a.lerp(b,.5)]:
+				for side:float in [-8.,8.]:
+					var q:=p+side*tangent.orthogonal()
+					var d:=source.distance_squared_to(q)
+					if d>=best or ground.survey.inside_road(q,7.) or ground.water_at(q):continue
+					var hit:=ground.nearest_road(q)
+					if streets.name_at(hit.edge)!=name:continue
+					best=d
+					stop={"id":"street/"+str(i),"kind":"street","name":name,"x":q.x,"z":q.y}
+		if stop:stops.append(stop)
+	return stops
 
 func _dry(a:Vector2,b:Vector2) -> bool:
 	var n:=maxi(1,ceili(a.distance_to(b)/2.))

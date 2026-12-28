@@ -2,14 +2,15 @@ import {businessLots,location} from "./district-lots.js";
 import {freeAddress} from "./opponents.js";
 import {streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
-import {cityBusinesses,cityLot,isCityLot} from "./city-world.js";
+import {businessAddress,cityBusinesses,cityLot,isCityLot} from "./city-world.js";
 import {cityPlayer,requireCitySign} from "./city-presence.js";
 
 export function businessParcel(db:Database,region:string,cell:unknown){
   if(typeof cell!=="number"||!Number.isSafeInteger(cell)||cell<0)throw new ApiError(400,"Select a listed restaurant address.");
   const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
   if(!city)throw new ApiError(404,"Unknown district.");
-  return {lot:businessLots(region,Number(city.capacity))[freeAddress(db,region,cell)]!};
+  const selected=freeAddress(db,region,cell);
+  return {lot:businessLots(region,Number(city.capacity))[selected]!,address:businessAddress(region,selected)};
 }
 
 // Identical to StreetRealty.sign_at. Never accept a point from the checkout
