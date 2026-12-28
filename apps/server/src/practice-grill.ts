@@ -4,6 +4,22 @@ import {panFailure,panHeat,panRotation,panScale} from "./pans.js";
 import {ApiError,type Database} from "./types.js";
 import {judgeStep,type Challenge} from "./visual-tasks.js";
 import {matchPercent} from "./work-assessment.js";
+import {panFinish,type PanFinish} from "./grill-cooking.js";
+
+// A linked drill continues the previous successful cut. An isolated baste
+// lesson has no predecessor and uses the cooked example from cookPlan.
+export function resumeBaste(db:Database,seat:string,key:string,c:Challenge){
+  if(c.recipe?.action!=="baste")return;
+  const prior=db.prepare(`SELECT d.result_json FROM practice_pans p JOIN practice_drills d ON d.example=p.example
+    WHERE p.training_id=? AND p.next_step=? ORDER BY p.rowid DESC LIMIT 1`).get(seat,key);
+  if(!prior?.result_json)return;
+  const carry=JSON.parse(String(prior.result_json)).grillCarry as PanFinish|undefined;
+  if(!carry)return;
+  c.startTempF=carry.temperatureF;
+  c.targetTempF=carry.targetTempF;
+  c.recipe.searedLevel=carry.level;
+  c.recipe.searedMarks=carry.marks;
+}
 
 export function practiceCapacity(db:Database,reg:ContentRegistry,restaurant:string){
   return Math.min(3,kitchenCapacity(db,reg,restaurant).capacity || 3);
@@ -63,5 +79,7 @@ export function finishCooking(db:Database,example:string,challenge:Challenge,rep
     const goal=method==="baste"?"Sweep the butter three times.":"Stir the onions through half a turn.";
     return {...verdict,success:false,modifier:Math.min(-1,verdict.modifier),outcome:goal,matchPercent:match};
   }
-  return {...verdict,matchPercent:match};
+  const grillCarry=challenge.recipe?.heat[challenge.recipe.phase+1]==="baste"?
+    panFinish(challenge,inputs[0]!,Number(inputs[2]),motion):undefined;
+  return {...verdict,matchPercent:match,...(grillCarry?{grillCarry}:{})};
 }

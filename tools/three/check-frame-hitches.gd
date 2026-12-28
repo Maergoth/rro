@@ -3,6 +3,9 @@ const Hitches:=preload("res://scripts/frame_hitches.gd")
 const Room:=preload("res://scripts/iso_room.gd")
 
 class Street extends Node:
+	var stage:=SubViewport.new()
+	func _ready() -> void:
+		add_child(stage)
 	func street_stats() -> Dictionary:
 		return {"zone":"street","driving":true,"speed_mps":18.}
 

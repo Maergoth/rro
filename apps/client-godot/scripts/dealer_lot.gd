@@ -1,6 +1,7 @@
 extends Node3D
 ## The north entrance faces the curb. Walking south, A is on the left.
 ## The directory, guidance, collision and displays all use these same bays.
+const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const UI=preload("res://scripts/atlas_ui.gd")
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 const Art=preload("res://scripts/vehicle_art.gd")
@@ -8,8 +9,8 @@ const DARK="142e40"
 const AQUA="32cdc1"
 const GOLD="ffb45b"
 const MILK="fff4dc"
-const TARMAC="324459"
-const LAMP="ffda81"
+const TARMAC="324459"+Tag.ASPHALT
+const LAMP="ffda81"+Tag.LAMP
 const STEP:=4.08
 const LOT_DEPTH:=27.
 const POST_X:=6.14
@@ -160,8 +161,8 @@ func repair_garage(block,x:float,z:float) -> void:
 	var front:=z+23.6
 	var rear:=z+33.
 	var track:=z+REPAIR_Z
-	var steel:="263c46"
-	var enamel:="bf6043"
+	var steel:="263c46"+Tag.METAL
+	var enamel:="bf6043"+Tag.ENAMEL
 	block._box(x,3.26,front+4.81,8.26,.19,9.65,steel)
 	block._box(x,3.37,front+4.81,8.16,.055,9.65,"a1b4bd")
 	block._box(x,2.82,rear+.12,8.16,.6,.22,steel)
@@ -173,10 +174,10 @@ func repair_garage(block,x:float,z:float) -> void:
 	block._box(x,1.54,rear-.18,4.24,.99,.038,"0c2333")
 	service_sign=label_3d(self,Vector3(x,1.54,rear-.21),PI,"DRIVE IN",AQUA,.51,3.99)
 	# Recessed alignment deck with painted approach arrows and low runways.
-	block._box(x,.026,track,5.86,.01,7.42,"545d67")
+	block._box(x,.026,track,5.86,.01,7.42,"545d67"+Tag.ASPHALT)
 	block._box(x,.034,track,3.16,.009,7.22,steel)
 	for j in 4:
-		block._box(x,3.076,front+1.05+j*2.35,8.13,.16,.14,"405066")
+		block._box(x,3.076,front+1.05+j*2.35,8.13,.16,.14,"405066"+Tag.METAL)
 	for s:float in [-1.,1.]:
 		var post:=x+4.52*s
 		block._box(post,1.36,front,.23,2.72,.26,steel)
@@ -195,7 +196,7 @@ func repair_garage(block,x:float,z:float) -> void:
 		block._box(x+s*2.27,2.97,track,.26,.09,7.83,steel)
 		block._box(x+s*2.27,2.913,track,.15,.04,7.62,LAMP)
 		block._box(x+s*1.5,.044,track,.119,.013,7.14,GOLD)
-		block._box(x+s*.92,.047,track,.57,.02,6.53,"405066")
+		block._box(x+s*.92,.047,track,.57,.02,6.53,"405066"+Tag.METAL)
 		for i in 6:
 			block._box(x+s*.92,.06,track+(i-2.5)*1.2,.5,.012,.05,"87969c")
 		# Fitted rear tool drawers, handles and a high task light.

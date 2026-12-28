@@ -31,6 +31,14 @@ func run() -> void:
 	assert(not sound.library.fish_caught.loop and absf(sound.library.fish_caught.get_length()-2.2)<.05)
 	assert(not sound.library.has("step"))
 	for name in Audio.EFFECTS:assert(sound.library[name].get_length()>.03)
+	assert(sound.library.bottle_pour!=sound.library.soda_pour)
+	for key in ["bottle_pour","soda_pour","soda_pour"]:
+		assert(sound.library[key].get_length()>=5.)
+		var stream=sound.voices[sound.voice]
+		sound.play_effect(key)
+		assert(stream.playing and stream.stream==sound.library[key])
+		sound.end_pour()
+		assert(not stream.playing)
 	assert(sound.library.fall.get_length()>1.)
 	var crash:={"impact":{"until":3010,"fall":true,"wet":false},"dropped":"tray"}
 	sound.receipt(crash)
@@ -111,7 +119,9 @@ func run() -> void:
 	for node in sound.room_sources:
 		node.stop()
 		node.free()
-	for node in sound.voices:node.stop()
+	for node in sound.voices:
+		node.stop()
+		node.stream=null
 	sound._process(.2)
 	assert(sound.room_sources.is_empty())
 	sound.settings.muted=false
@@ -135,6 +145,9 @@ func run() -> void:
 	assert(not sound.last_fx.has("room/panel_slide"))
 	sound.room_sources[0].stop()
 	view.queue_free()
-	await create_timer(.15).timeout
+	# Let the dummy mixer release the stopped Ogg playbacks after the last
+	# room and player leave the tree.
+	await process_frame
+	await create_timer(.25).timeout
 	print("Verified all ",Audio.EFFECTS.size()," effects, falls, bystander priority, tray drops, ticket printer, sliding doors, no replay, distance, ducking, mute and cleanup.")
 	quit()

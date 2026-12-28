@@ -58,7 +58,7 @@ func verify(horizon) -> int:
 		var source:PackedFloat32Array=page.source
 		for offset in range(0,source.size(),16):
 			var k:=Vector2i(floori(source[offset+3]/40.),floori(source[offset+11]/40.))
-			if horizon.mask.get_pixelv(k).r>.5:saved+=1
+			if source[offset+15]>0 and horizon.mask.get_pixelv(k).r>.5:saved+=1
 			else:kept.append_array(source.slice(offset,offset+16))
 		if page.visible_rows()!=kept:correct=false
 		var n:int=page.batch.multimesh.visible_instance_count
@@ -68,25 +68,58 @@ func verify(horizon) -> int:
 	return saved
 
 func verify_crown(horizon) -> void:
-	var sphere:=SphereMesh.new()
-	sphere.radial_segments=7
-	sphere.rings=4
-	var src:=sphere.get_mesh_arrays()
+	var src:=Street.Block.Grove.Arbor.new()
+	src.silhouette()
+	check(src.distant.size()==216,"All five lobes and trunk in 72 distant triangles")
 	var dst:Array=horizon.tree_mesh().surface_get_arrays(0)
-	var indices:PackedInt32Array=src[Mesh.ARRAY_INDEX]
-	var compact:PackedInt32Array=dst[Mesh.ARRAY_INDEX]
-	var vertices:PackedVector3Array=src[Mesh.ARRAY_VERTEX]
-	var offset:=0
-	for i in range(0,indices.size(),3):
-		var a:=vertices[indices[i]]
-		var b:=vertices[indices[i+1]]
-		var c:=vertices[indices[i+2]]
-		if a==b or b==c or c==a:continue
-		for corner in 3:
-			for attribute in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL]:
-				check(src[attribute][indices[i+corner]]==dst[attribute][compact[offset]],"Crown changed a visible triangle")
-			offset+=1
-	check(offset==compact.size() and offset==168 and dst[Mesh.ARRAY_VERTEX].size()==30,"Expected 30 vertices and 56 visible triangles")
+	var vertices:PackedVector3Array=dst[Mesh.ARRAY_VERTEX]
+	var faces:PackedInt32Array=dst[Mesh.ARRAY_INDEX]
+	var normals:PackedVector3Array=dst[Mesh.ARRAY_NORMAL]
+	check(vertices.size()==226 and faces.size()==1008,"Horizon tree fits 336 triangles including its trunk")
+	var top:=0.
+	var roots:=0
+	for v in vertices:
+		top=maxf(top,v.y)
+		if v.y==-.5 and Vector2(v.x,v.z).length()<.05:roots+=1
+	check(roots==6 and is_equal_approx(top,.5),"Trunk anchored at ground below the offset leader")
+	for i in range(0,faces.size(),3):
+		var a:=vertices[faces[i]]
+		var b:=vertices[faces[i+1]]
+		var c:=vertices[faces[i+2]]
+		var n:=normals[faces[i]]+normals[faces[i+1]]+normals[faces[i+2]]
+		var cross:=(c-a).cross(b-a)
+		check(cross.length_squared()>1e-12,"Horizon tree degenerate triangle")
+		if cross.dot(n)<0.:
+			var reverse:=i+3 if i%6==0 else i-3
+			check(faces[i]==faces[reverse] and faces[i+1]==faces[reverse+2] and faces[i+2]==faces[reverse+1],"Horizon tree winding")
+
+func verify_planting() -> void:
+	var plants:=[]
+	var grove:=Street.Block.Grove.Survey.new(func(pos,span,tint,form):plants.append([pos,span,tint,form]))
+	for district in ["us-gulf-coast","jp-east","ca-west"]:
+		plants.clear()
+		var active:=Street.Block.new()
+		for b in [active,grove]:
+			b._rng.seed=hash([Vector2(160.,160.),district])
+			for x in [173.,187.]:
+				for z in [172.,188.]:Street.Block.Grove.green_space(b,Vector2(x,z),district)
+			Street.Block.Grove.avenues(b,Vector2(160.,160.),[],district,15,true,null)
+		check(active._rng.state==grove._rng.state,"Same lot variation on both sides of the fade")
+		check(plants.size()==12 and active.solids.size()==plants.size(),"Two trees per vacant parcel plus pruned avenue trees")
+		for i in plants.size():
+			var pos:Vector2=plants[i][0]
+			var size:Vector3=plants[i][1]
+			check(active.solids[i].get_center().is_equal_approx(pos),"Distant trunk matches its street collider")
+			var found:=false
+			var peak:=0.
+			for row in active._foliage:
+				var t:Transform3D=row[0]
+				if Vector2(t.origin.x,t.origin.z).distance_to(pos)>2.8:continue
+				if Color(row[1])==plants[i][2]:found=true
+				peak=maxf(peak,t.origin.y+t.basis.y.length()*.34)
+			check(found,"Regional crown pigment occurs in the actual tree")
+			check(absf(peak-size.y)<1.15,"Skyline tree height tracks the leader")
+		active.free()
 
 func verify_weather(b) -> void:
 	var h=b.horizon
@@ -113,6 +146,7 @@ func verify_weather(b) -> void:
 func exercise(b) -> void:
 	var h=b.horizon
 	verify_crown(h)
+	verify_planting()
 	verify_weather(b)
 	var count:=0
 	var cubes:={}
@@ -136,7 +170,7 @@ func exercise(b) -> void:
 	var removed:=verify(h)
 	for kind in 2:
 		var page=h.tiles.get(Vector3i(0,0,kind))
-		if page:check(not page.batch.visible,"Full pages should leave the draw list")
+		if page:check(page.batch.visible==bool(kind),"Keep trees in the fade band and cull covered buildings")
 	for x in 8:
 		for y in 8:
 			var k:=Vector2i(x,y)

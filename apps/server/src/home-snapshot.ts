@@ -1,8 +1,18 @@
 import {furnitureById as catalog,homeFloors,readHomePlan,type HomeLayout} from "./home-layout.js";
-import {chunkSize,location,width,depth} from "./district-lots.js";
+import {chunkSize,isApartment,location,width,depth} from "./district-lots.js";
 import type {Database} from "./types.js";
 
 const sides=["north","east","south","west"];
+
+// Older flats opened at street level and could have side doors. Keep their
+// finish and sightlines, but only the original door leads to the landing.
+// Normalize on read, including the plan used to price the next ordinary save.
+export function readResidencePlan(json:string,tenure:unknown,model:unknown,area:unknown){
+  const plan=readHomePlan(json,tenure);
+  if(!plan.buildSite&&isApartment(model,area))
+    for(const wall of plan.walls)if(exteriorDoor(plan,wall))wall.openingType="window";
+  return plan;
+}
 
 // Additional ground-floor entrances use the same side and tile numbering
 // as windows. The fixed front door is implicit, including on legacy plans.
@@ -11,7 +21,7 @@ export function exteriorDoor(plan:HomeLayout,wall:HomeLayout["walls"][number]){
   const {x,y,edge}=wall;
   if(edge==="north"&&y===0)return [0,x] as const;
   if(edge==="east"&&x===plan.width-1)return [1,y] as const;
-  if(edge==="south"&&y===plan.height-1&&x!==Math.floor(plan.width/2))return [2,x] as const;
+  if(edge==="south"&&y===plan.height-1&&(plan.sparse||x!==Math.floor(plan.width/2)))return [2,x] as const;
   if(edge==="west"&&x===0)return [3,y] as const;
 }
 
@@ -64,10 +74,27 @@ function envelope(level:ReturnType<typeof homeFloors>[number]){
       }
     }
   }
-  return {cover,exposed:(wall:HomeLayout["walls"][number])=>{
+  return {cover,yard,exposed:(wall:HomeLayout["walls"][number])=>{
     const cell=wall.y*width+wall.x;
     return yard[cell]||yard[cell+(wall.edge==="south"?width:1)];
   }};
+}
+
+// For doors inset from the surveyed boundary the negative index identifies
+// the occupied-side tile. Resolve both sides against the actual saved walls
+// and flood fill. A partition between rooms can never be a street entrance.
+export function insetDoor(plan:HomeLayout,side:unknown,index:unknown){
+  if(!plan.buildSite||typeof index!=="number"||!Number.isInteger(index)||index>=0||
+     typeof side!=="number"||!Number.isInteger(side)||side<0||side>3)return;
+  const {width,height}=plan,cell=-1-index;
+  if(cell>=width*height)return;
+  const x=cell%width,y=Math.floor(cell/width);
+  const nx=x+Number(side===1)-Number(side===3),ny=y+Number(side===2)-Number(side===0);
+  if(nx<0||ny<0||nx>=width||ny>=height)return;
+  const edge=side%2?"east":"south";
+  if(!plan.walls.some(w=>w.openingType==="door"&&w.edge===edge&&w.x===Math.min(x,nx)&&w.y===Math.min(y,ny)))return;
+  const {yard}=envelope(plan);
+  if(!yard[cell]&&yard[ny*width+nx])return {x,y,yard};
 }
 
 // The four elevations are public. Only residents and people with access see
@@ -204,7 +231,7 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
     LEFT JOIN home_access a ON a.owner_id=s.character_id AND a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     WHERE s.region_id=? AND s.lot BETWEEN ? AND ? AND (s.lot % ?) BETWEEN ? AND ?`).all(visitor,visitor,now,region,
       (cz-1)*span*columns,(cz+2)*span*columns-1,columns,(cx-1)*span,(cx+2)*span-1);
-  const read=db.prepare(`SELECT h.layout_json,h.tenure FROM residential_sites s
+  const read=db.prepare(`SELECT h.layout_json,h.tenure,h.listing_id,s.area FROM residential_sites s
     JOIN player_housing h ON h.character_id=s.character_id WHERE s.site_id=?`);
   const garden=db.prepare("SELECT design FROM property_exteriors WHERE home_id=?");
   for(const row of sites){
@@ -220,7 +247,7 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
     const access=row.allowed?"inside":"outside";
     if(!cached[access]){
       const home=read.get(site)!;
-      cached[access]=homeSnapshot(readHomePlan(String(home.layout_json),home.tenure),!!row.allowed);
+      cached[access]=homeSnapshot(readResidencePlan(String(home.layout_json),home.tenure,home.listing_id,home.area),!!row.allowed);
     }
     if(row.garden&&cached.garden!==row.garden){
       cached.garden=Number(row.garden);

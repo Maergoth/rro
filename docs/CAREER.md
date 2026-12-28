@@ -128,7 +128,7 @@ The mouse lets you look around independently while driving or cycling. Use the f
 | Sit on a public bench | Face either seat from the front and press **E**. Press **E** again or start walking to stand up. |
 | Return | **Esc** closes the map or goes back one choice. Closing **Where to?** keeps you seated and preserves an existing route. |
 
-Walk through the front door to step outside. You can also face the door and click or press **F**. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
+Walk through the front door to step outside. You can also face the door and click or press **F**. To end a shift, walk up to the host stand, face it and hold **F**. Releasing the key or looking away cancels clock-out. Press **E** for normal host work. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
 
 **Alt+Tab** releases steering and throttle. A manually driven vehicle coasts to a stop and can still hit obstacles or enter water. Stop somewhere safe before switching away. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
 
@@ -191,44 +191,29 @@ Collisions can dent the bodywork. The repair restores the bodywork and clears da
 
 ## Find and furnish a home
 
-**Your first home.** Board your first car or bike, then pick **Live with parents**, **Rent**, **Buy** or **Build**. The map shows regions with available addresses. Select a country, region and neighborhood to compare matching listings. Rental prices on the map are monthly equivalents of the weekly charge. The first address sets your career region.
+**Your first home.** Board your first car or bike, then pick **Live with parents**, **Rent**, **Buy** or **Build**. Select a country and region to compare available addresses. The first address sets your career region. Choosing a paid listing brings you to the street for a free look. No money changes hands until you accept terms at the sign.
 
-**Live with parents** costs nothing up front. You contribute 2% of your own shift income. You can talk to your parents and use the furniture. They handle the decorating. Moving into another home ends the contribution.
+**Live with parents** costs nothing up front. You contribute 2% of your own shift income and your parents handle the decorating. Moving into another home ends the contribution.
 
-**House hunting later.** Choose a region under **World** and select **Shop homes**, or choose **Manage → Homes** or **My home**. Pick **City**, **Suburbs** or **Country** and tour an empty listing for free. Use the top-left **Back** button to return to the selected region. Moving later leaves your career region and job unchanged.
+**House hunting later.** Open **Homes** on the phone. Compare the nearest listings by size or filter them by property type. Use **Maps** for other addresses. A region is one continuous stretch of streets, homes and open land. You can walk or drive from an apartment block to a country estate without switching modes.
 
-**Choose your address.** Select a green square on the street map or use **Previous lot** and **Next lot**. That square is the front door. Check the street address, highlighted grounds, price and building dimensions before choosing **Use this lot**. Someone else can still take it until you finish the move. If that happens, pick another address. Your previous home and money stay intact.
+**Visit before buying.** Follow directions to the **For Sale** sign. Step out of the vehicle, inspect the sign and select **Tour home**. Walk through the front door to see the actual rooms. A tour leaves the property available to other buyers. Return to the sign on foot to rent or buy. The server checks the address, availability and price again before you pay.
 
-Your lot includes the house, yard and any garage up to the marked boundary. The sidewalk stays public. One Standard square covers 0.77 acres on the regional map. Wide adds one square beside it and Deep adds one behind it, for 1.55 acres each. L-shaped includes both additional squares for 2.32 acres, leaving the opposite corner available to another household. Full block includes all four squares for 3.10 acres. The street compresses distances for travel. Use **Build** and **Floor plan** to see the rooms, yard and garage together. The family home uses a standard lot.
+**Apartments.** If several units are open, use **Next available** to choose one. Climb the shared stairs and check the number on the landing. Unit 201 is one flight above the lobby. Each of the three upper landings can have a different resident. Keys, rent, furniture and edits belong to the unit. Giving someone a key leaves the other doors locked.
 
-**Street listings.** Vacant residential land remains available. About a quarter of eligible built homes rotate onto the market each day at midnight UTC. Eligible homes on the same city block go on sale together, so you can buy the full block when all four lots are available. A sign shows the current offer. The server checks the address again before you pay. City apartments have a private ground-floor entrance beneath neighboring units. A studio has 258 sq ft and a loft has 339 sq ft. Apartments, other lofts and custom lots use curb parking.
+**Build on your land.** Press **B** on your own plot to start where you’re standing. Empty land starts bare. You can also open a detached house or manor for expansion. Place floors, walls and entrances on the half-meter grid anywhere within the deed. A house, a separate workshop and a garage can share the same land. The sidewalk stays public. Apartment residents can edit their unit from inside.
 
-**Custom lots.** Choose **Custom Build** for a larger floor plan. A larger lot also gives an existing house design more garden space. Existing layouts keep their original dimensions. Each indoor tile is half a meter wide. The largest country plan gives you 28 × 22 meters of building space per floor. All floors and storage share one allowance of 1,000 pieces.
+| Property | Land available |
+| --- | --- |
+| Ordinary frontage | 14, 20, 35 or 70 m wide and 70 m deep |
+| Manor or large vacant estate | 500 × 500 m |
+| Outer plots | Up to 500 × 500 m |
 
-| Custom Build | City or suburbs | Country |
-| --- | ---: | ---: |
-| Standard | 22 × 18 tiles | 36 × 28 tiles |
-| Wide | 44 × 18 tiles | 56 × 28 tiles |
-| Deep | 22 × 34 tiles | 36 × 44 tiles |
-| L-shaped or Full block | 44 × 34 tiles | 56 × 44 tiles |
+Use **Fit** to see the full property. The current builder supports one designated garage bay and one stairwell per deed. Allow at least four meters of width and seven meters of depth for the garage and keep the approach clear. Review the price before saving.
 
-Use **Fit** to check the entire property. On a large lot, **Garden → Landscape grounds → Open lawn** lets you place items and paving across the extra land. Look for the reserved paths around doors and the garage.
+**Costs.** Each character can rent or own one home and can also live with someone else. Purchases and rent use the shared account balance. Quotes reflect the region, the number of homes on nearby streets and the size of the land. Private deeds include the first 3,136 m² in the base price. Apartments share their ground and have no extra land charge. The phone shows weekly rent and purchase prices.
 
-Each character can rent or own one home and can also live with someone else. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
-
-| Home | Floor area | Bonuses per type | Weekly rent | Buy |
-| --- | ---: | ---: | ---: | ---: |
-| Market Studio | 20 m² | 1 | $28 | $12,500 |
-| Foundry Loft | 35 m² | 1 | $37 | $18,500 |
-| Garden Cottage | 56 m² | 2 | $46 | $26,500 |
-| Terrace House | 2 × 72 m² | 3 | $58 | $38,500 |
-| Juniper Ranch | 126 m² | 3 | $67 | $45,000 |
-| Hillcrest Estate | 2 × 120 m² | 5 | $96 | $74,000 |
-| Harbor Gallery | 2 × 165 m² | 5 | $114 | $89,500 |
-| Linden Manor | 2 × 252 m² | 6 | $159 | $128,000 |
-| Custom Build | 99 m² of land to build on | 4 | Purchase only | $49,100 lot |
-
-**At home.** As you approach your own home, the client prepares the ground floor in the street. Walk straight at a door or press **E** to open it. Permission is checked at the handle. A locked door stays shut and a successful opening carries you through in one step. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
+**At home.** Walk through the door to host friends. A visitor needs a key or an invitation. Approach a wardrobe to hang, pack or wear clothing. Use a bed to set your wake-up point and move to stand up. Reconnecting brings you back beside that bed while you still have access.
 
 ### Use your phone
 
@@ -269,7 +254,9 @@ Scroll or use the arrow keys at a wardrobe to browse. **Tab** switches between t
 
 **Upstairs.** In an owned home, open **Build → Walls & doors** and choose **Stairs to** the next floor. Each $250 flight unlocks one unfinished level, up to 20 floors. You can add several flights in one draft. Each new floor has the same footprint as the one below. Existing rooms and stairs stay in place. Renters can use the floors the home came with.
 
-In Build mode or during a tour, use **Page Up**, **Page Down** or the floor buttons. Pick up furniture before changing floors to take it with you. Finish the tiles under it before placing it. Each property has one furniture allowance across all its floors. While walking, face the stairs and click or press **F** or **E**. At an intermediate landing, aim up to climb or down to descend. The street exit is on the ground floor.
+Walk onto the spiral staircase from its open side. Hold forward to follow the curve, release to stop, or walk backward to retrace your steps. At an intermediate landing, take the right side to go up or the left side to go down. Step off into the room before turning to take the next flight. The street exit is on the ground floor.
+
+In Build mode, use **Page Up**, **Page Down** or the floor buttons. Pick up furniture before changing floors to take it with you. Finish the tiles under it before placing it. Each property has one furniture allowance across all its floors.
 
 Owners can drag the spiral staircase in the floor plan or choose **Build → Walls & doors → Move stairs**. All flights, openings and landings move together at no charge. A red preview identifies a conflict, including furniture, doors, switches or a blocked path on any floor. Right-click to cancel or use **Ctrl + Z** to undo the move.
 
@@ -352,7 +339,7 @@ If you’re idle for ten seconds, a free NPC manager can ask you to run food fro
 
 **Pace the room.** NPC hosts count guests seated in the last 15 minutes, including groups on their way to a table. Longer recipes, fewer cooks and broken burners lower the target. If orders stall in prep, on the line or at the pass, hosts wait for the kitchen to catch up. As Host you can still take the next party yourself. The crew counts those guests when planning the next seating.
 
-**NPC employment.** Each [NPC shop](../artwork/review/career-district-details.png) posts one or two jobs from Server, Host / Busser, Cook and Dishwasher. Restaurants with bars also recruit Bartenders. Hiring takes the posting and quitting reopens it. Employees can cover any ticket. Earn 200 role XP on real matching tickets while clocked in to that job here and average at least 80% quality on the latest ten, or all if fewer. A promotion permanently unlocks other available employee duties here, including Chef and Manager. Quitting and returning keeps your record. Another NPC employer keeps its own. These restrictions never apply to a player-owned house.
+**NPC employment.** Each [NPC shop](../artwork/review/career-district-details.png) posts one or two jobs from Server, Host / Busser, Cook and Dishwasher. Restaurants with bars also recruit Bartenders. You can take an uncontested opening immediately. For a filled role, join the waitlist in **Jobs**. When the role opens, the highest average score for that duty over the preceding 30 days wins. Scored applicants rank ahead of unrated applicants. Earlier applications win ties. The current employee keeps their job until they leave. You can check your position or withdraw in **Jobs**. Employees can cover any ticket. Earn 200 role XP on real matching tickets while clocked in to that job here and average at least 80% quality on the latest ten, or all if fewer. A promotion permanently unlocks other available employee duties here, including Chef and Manager. Quitting and returning keeps your record. Another NPC employer keeps its own. These restrictions never apply to a player-owned house.
 
 **When your employer closes.** An NPC restaurant can go out of business between shifts if its rating falls below 2.1, sanitation falls below 18 or the treasury runs more than $2,500 short. Your work card shows the reason. You keep your earned progress and can go straight to **Find work**. A replacement operator hires separately and has its own promotion record.
 
@@ -902,7 +889,7 @@ Add the combined stat bonus, [limited edition effects](#limited-editions), quali
 
 **Ask again.** After the guest finishes speaking, click their face or **Ask again** to repeat the request. Each repeat costs 2 satisfaction. Your selections stay in place. Reopening a heard request skips the speech. If a guest jokes, click **Laugh** or press **Space** when the punchline lands. A repeat gives you neither another joke cue nor more time.
 
-**Pour and serve.** Aim at a fountain nozzle or a button on the bar soda gun. Hover to check the flavor, hold to fill the glass, then pick a free numbered spot. You can pour before the order arrives. Use **Empty** to start over. Specialty drinks have their own mixing or brewing steps. Pick up a round or combine staged rounds on a tray. The drinks station carries small trays for four glasses or two plates. The pass carries large trays for eight glasses or four plates. Balance the tray and visit the tables in either order. Only delivered drinks earn credit. See [bartending](design/BARTENDER.md) for mixed drinks and alcohol.
+**Pour and serve.** Hold a fountain nozzle to pour. At the bar, click the soda gun to set a glass. Grab a flavor button and drag the gun over the rim. Hold the right mouse button to pour and watch the level. Make a drink before an order arrives, drag the finished glass to your hand or a numbered spot, or empty it in the bar sink. Specialty drinks have their own mixing or brewing steps. Pick up a round or combine staged rounds on a tray. The drinks station carries small trays for four glasses or two plates. The pass carries large trays for eight glasses or four plates. Balance the tray and visit the tables in either order. Only delivered drinks earn credit. See [bartending](design/BARTENDER.md) for mixed drinks and alcohol.
 
 **Hand out a tray.** You can look down at a carried tray. It stays level as you move your head. At the table, drag each item to its guest. If a guest passes a glass to the correct seat, that seat gets credit once. If the guest refuses it, try again from your tray. You have a minute from the first handoff to finish a split round without a split-delivery penalty. The original order clock keeps running. On a tray with several items, **Continue** lets you step away after the first handoff and return with the rest. The last item submits automatically. For a food ticket with a mistyped table number, you can go straight to the correct party. Trying the wrong table costs 5 satisfaction and redirects the tray. The check stays with the original party.
 
@@ -1001,7 +988,9 @@ The six pairs below are active abilities. Bartender skills apply passively. Use 
 
 ## Keep the room clean
 
-**Read the floor.** Click a dirty spot or press **Tab → Find cleanup jobs** to check for spills, dirty surfaces and broken equipment in view within 2.5 metres. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt still on each surface. The remainder carries over. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
+**Restrooms.** Aim at the soap pump to check soap, paper towels and toilet paper. Press **E** to replace what’s missing. Aim at the lower cabinet for cleaning or the tap to wash your hands. The next shift inherits the supplies and cleanliness left by the last crew.
+
+**Read the floor.** Look around for spills, dirty surfaces and broken equipment. Marks appear within 2.5 metres when the mess is in view. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt still on each surface. The remainder carries over. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
 
 **Tables and chairs.** Clearing the meal removes the tableware and crumbs from the top. Resetting the table makes it available again. [Seats](../artwork/review/career-chairs.png) accumulate dirt separately by table. An occupied table is unavailable for wiping. A wipe in progress holds the table until completed or released. Choosing to seat another party first risks a complaint.
 
@@ -1050,7 +1039,7 @@ Buying a property makes you its owner. Keep your character’s profession and ch
 
 **Make room for the next load.** Choose **Pick up clean dishes** and carry the stack to the pass, or to Drinks if there is no pass. Choose **Store clean dishes** and sort the pieces to free those slots. If you washed a skillet, look for its handle and place it in **Pans**. A full clean rack blocks new washes. Dirty dishes, waste, spills and equipment faults can cost Cooks and Chefs up to 18 points per step. [Check capacities and penalties](ACTIVITIES.md#cleanup-and-operating-costs).
 
-Lock the doors to stop admitting guests. Finish seated parties and close the store. Each minute of closing costs $2 for the facility plus the actual wages of workers still clocked in. Clock out when finished. Relief charges $1.50 per unfinished load at the final exit. Live walking shifts settle immediately. Timed simulations allow 36 seconds per load for up to three minutes.
+Lock the doors to stop admitting guests. Finish seated parties and close the store. Each minute of closing costs $2 for the facility plus the actual wages of workers still clocked in. Hold **F** at the host stand to clock out when finished. Relief charges $1.50 per unfinished load at the final exit. Live walking shifts settle immediately. Timed simulations allow 36 seconds per load for up to three minutes.
 
 **Closing test.** Have a Server at $15/hour stay for one minute after service. Finish cleanup and clock out. Expect $2 for the facility and $0.25 in wages. Repeat with one unfinished load and everyone leaving immediately. Expect $1.50 in relief. Verify one settlement on restart.
 

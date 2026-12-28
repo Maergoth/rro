@@ -47,8 +47,18 @@ try{
   assert.ok(rounds.some(p=>p.round));
   assert.ok(rounds.some(p=>!prep.layout.crewPositions.some(q=>q.id===p.id&&q.x===p.x&&q.y===p.y)));
   for(let i=1;i<=12;i++)active.layout.crewPositions=frame(active,i*1000);
-  const file=join(scratch,"staff.json");
+  const output=process.argv.indexOf("--snapshot");
+  const file=output<0?join(scratch,"staff.json"):process.argv[output+1];
   writeFileSync(file,JSON.stringify({prep,active,rounds,runner:runner.id}));
+  if(output<0)replay(file);
+}finally{
+  live.stop();
+  db.close();
+  mock.timers.reset();
+  rmSync(scratch,{recursive:true,force:true});
+}
+
+function replay(file){
   const render=process.argv.includes("--render");
   const scale=process.argv.includes("--scale"),hud=process.argv.includes("--hud"),bar=process.argv.includes("--bar");
   const interiors=process.argv.includes("--interiors");
@@ -65,9 +75,4 @@ try{
   assert.equal(game.status,0,log.slice(0,1800));
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(log,interiors?/Verified interiors/:bar?/Verified shift bar/:hud?/Verified floor HUD/:scale?/Verified room scale/:/Verified coworkers/);
-}finally{
-  live.stop();
-  db.close();
-  mock.timers.reset();
-  rmSync(scratch,{recursive:true,force:true});
 }

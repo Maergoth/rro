@@ -2,6 +2,7 @@ extends MeshInstance3D
 ## The tuner only reads the snapshots already on this client. No polling,
 ## off-camera video rendering or secondary 3D world for a room full of sets.
 const UI=preload("res://scripts/atlas_ui.gd")
+const REGIONS=preload("res://scripts/neighborhood.gd").CITIES
 const NAVY:=Color("103142")
 const PAPER:=Color("fff3d7")
 const GOLD:=Color("ffc45a")
@@ -20,6 +21,10 @@ var seconds:=0.
 var until_frame:=0.
 var unseen:=0.
 var connected:=false
+var surveyed:=false
+var roads:=preload("res://scripts/city_map_layers.gd").new()
+var guide_index:=-1
+var guide_roads:Array=[]
 var bold:=UI.font(800)
 var display:=UI.font(830,true)
 
@@ -40,11 +45,31 @@ func connect_channels() -> void:
 	channels=[]
 	spots.clear()
 	connected=is_instance_valid(host.district)
+	surveyed=connected and host.district.get("project") is Dictionary
+	guide_index=-1
 	if connected:
 		channels.append("Weather")
-		for place in host.district.places:
-			if place.id==host.builder.draft.state.home.siteId:center=Vector2(place.x,place.z)
-			elif place.kind=="restaurant":spots.append(place)
+		if surveyed:
+			var district=host.district
+			var here:=global_position
+			center=Vector2(here.x,here.z)
+			if not host.regional:
+				var parcel:Dictionary=host.builder.draft.state.home.get("parcel",{})
+				var lot:Dictionary=district.parcels.parcels.get(int(parcel.get("lot",-1)),{})
+				if lot:center=Vector2(lot.sign[0],lot.sign[1])
+			for walk:Dictionary in district.project.walks:
+				if walk.get("restaurantId") and walk.get("built",true) and walk.access.path:
+					var at:Array=walk.access.path[-1]
+					spots.append({"id":walk.restaurantId,"name":walk.name,"x":at[0],"z":at[1]})
+			# A single-venue itinerary may provide its room separately.
+			var trip:Dictionary=district.trip
+			if trip.get("restaurantId") and trip.get("room") and trip.access.path and not spots.any(func(p):return p.id==trip.restaurantId):
+				var at:Array=trip.access.path[-1]
+				spots.append({"id":trip.restaurantId,"name":trip.room.restaurant.name,"x":at[0],"z":at[1]})
+		else:
+			for place in host.district.places:
+				if place.id==host.builder.draft.state.home.siteId:center=Vector2(place.x,place.z)
+				elif place.kind=="restaurant":spots.append(place)
 		spots.sort_custom(func(a,b):return offset(a).length_squared()<offset(b).length_squared())
 		spots.resize(mini(12,spots.size()))
 		if spots:channels.append("Dining")
@@ -77,11 +102,12 @@ func open_feed() -> void:
 
 func in_view() -> bool:
 	if not host.view.eye_view or not host.builder.is_visible_in_tree() or not get_parent().is_visible_in_tree():return false
-	var eye:Camera3D=host.view.lens
+	var eye:Camera3D=host.builder.camera if host.regional else host.view.lens
 	var ray:=global_position-eye.global_position
 	if ray.length_squared()>64. or global_basis.z.dot(ray)>=0. or not eye.is_position_in_frustum(global_position):return false
-	var local:Vector3=host.view.room.to_local(global_position)-eye.position
-	return host.view._obstruction(eye.position,local.normalized())>local.length()
+	var origin:Vector3=host.view.room.to_local(eye.global_position)
+	var local:Vector3=host.view.room.to_local(global_position)-origin
+	return host.view._obstruction(origin,local.normalized())>local.length()
 
 func _process(dt:float) -> void:
 	seconds+=dt
@@ -123,10 +149,12 @@ func render() -> void:
 		canvas.draw_rect(Rect2(0,0,768,62),NAVY)
 		title("CH %02d"%[station+1],28,42,26,GOLD)
 		title(channels[station].to_upper(),136,42,25,PAPER)
-		if connected:title(host.district.hud.region,480,42,25,GREEN,256.)
+		if connected:
+			var region:String=REGIONS.get(host.district.region,"") if surveyed else host.district.hud.region
+			title(region,480,42,25,GREEN,256.)
 
 func weather() -> void:
-	var sky:ShaderMaterial=host.district.lens.environment.sky.sky_material
+	var sky:ShaderMaterial=host.district.exterior.sky.sky_material if surveyed else host.district.lens.environment.sky.sky_material
 	var day:float=sky.get_shader_parameter("daylight")
 	var cloud:float=sky.get_shader_parameter("cloud")
 	var rain:float=sky.get_shader_parameter("rain")
@@ -152,8 +180,10 @@ func weather() -> void:
 	var forecast:="Rain" if rain>.015 else "Overcast" if cloud>.8 else "Partly cloudy" if cloud>.17 else "Clear skies"
 	title(forecast,28,388,54,PAPER,424.,true)
 	title("%d%% cloud cover"%roundi(cloud*100.),492,358,26,GREEN,255.)
-	var hour:float=host.district.activity.hour
-	title("As of %02d:%02d"%[int(hour),int(hour*60.)%60],492,397,23,PAPER)
+	if surveyed:title("As of "+str(host.district.clock.localTime),492,397,23,PAPER)
+	else:
+		var hour:float=host.district.activity.hour
+		title("As of %02d:%02d"%[int(hour),int(hour*60.)%60],492,397,23,PAPER)
 
 func dining(index:int) -> void:
 	var site:Dictionary=spots[index]
@@ -163,21 +193,34 @@ func dining(index:int) -> void:
 	var scale_factor:=minf(1.,94./maxf(1.,delta.length()))
 	var a:=focus-delta*scale_factor
 	var b:=focus+delta*scale_factor
-	# The street grid passes through multiples of 40 m. Draw only major
-	# roads as the camera pulls back for a restaurant across the district.
-	var pitch:=80.*scale_factor
-	while pitch<36.:pitch*=2.
-	var origin:=a-center*(2.*scale_factor)
-	var extent:Vector2=host.district.extent*(2.*scale_factor)
-	var clip:=Rect2(origin,extent).intersection(Rect2(0,62,768,238))
-	var x:=clip.position.x+fposmod(origin.x-clip.position.x,pitch)
-	var y:=clip.position.y+fposmod(origin.y-clip.position.y,pitch)
-	while x<clip.end.x:
-		canvas.draw_line(Vector2(x,clip.position.y),Vector2(x,clip.end.y),NAVY,6.)
-		x+=pitch
-	while y<clip.end.y:
-		canvas.draw_line(Vector2(clip.position.x,y),Vector2(clip.end.x,y),NAVY,6.)
-		y+=pitch
+	if surveyed:
+		# The guide shares the phone's real road segments. Query once per
+		# six-second slide without allocating a second full terrain map.
+		if guide_index!=index:
+			guide_index=index
+			var ground=host.district.ground
+			guide_roads=roads.visible_roads({"ground":ground,"streets":ground.survey},center+delta*.5,204./scale_factor)
+		canvas.draw_set_transform(a-center*2.*scale_factor,0.,Vector2.ONE*2.*scale_factor)
+		for layer in guide_roads.size():
+			if guide_roads[layer]:
+				canvas.draw_multiline(guide_roads[layer],Color("487782") if layer==0 else Color("8bb2b2"),(1. if layer==0 else 2.)/scale_factor)
+		canvas.draw_set_transform(Vector2.ZERO)
+	else:
+		# The street grid passes through multiples of 40 m. Draw only major
+		# roads as the camera pulls back for a restaurant across the district.
+		var pitch:=80.*scale_factor
+		while pitch<36.:pitch*=2.
+		var origin:=a-center*(2.*scale_factor)
+		var extent:Vector2=host.district.extent*(2.*scale_factor)
+		var clip:=Rect2(origin,extent).intersection(Rect2(0,62,768,238))
+		var x:=clip.position.x+fposmod(origin.x-clip.position.x,pitch)
+		var y:=clip.position.y+fposmod(origin.y-clip.position.y,pitch)
+		while x<clip.end.x:
+			canvas.draw_line(Vector2(x,clip.position.y),Vector2(x,clip.end.y),NAVY,6.)
+			x+=pitch
+		while y<clip.end.y:
+			canvas.draw_line(Vector2(clip.position.x,y),Vector2(clip.end.x,y),NAVY,6.)
+			y+=pitch
 	canvas.draw_dashed_line(a,b,Color("fed489"),4.,10.)
 	for place in spots:
 		var pt:=a+offset(place)*(scale_factor*2.)

@@ -36,7 +36,7 @@ func _initialize() -> void:
 		check(in_palette(swatches,"bbc1c5"),"No stainless steel on "+key)
 		if key=="F012":check(in_palette(swatches,"d5e4ed"),"Missing polished tap")
 		if key=="F033":check(in_palette(swatches,"cc8b3c"),"Missing mixed brass and steel surface")
-	for mesh:ArrayMesh in [Bar.new()._counter(),Warmer.new().counter()]:
+	for mesh:ArrayMesh in [Bar.new()._counter(false),Bar.new()._counter(true),Warmer.new().counter()]:
 		var count:=library.relief._meshes.size()
 		library.finish_counter(mesh)
 		library.finish_counter(mesh)

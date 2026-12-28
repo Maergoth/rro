@@ -136,7 +136,8 @@ func test_market(game: Demo) -> void:
 	game.add_child(board)
 	board.open_board(game.api,game.current_restaurant_id)
 	while board.busy and Time.get_ticks_msec()<deadline:await process_frame
-	if board.grid.get_child_count()<33 or not board.grid.get_child(8).text.contains("River"):fail("Crew or rival missing");return
+	while board.pending and Time.get_ticks_msec()<deadline:await process_frame
+	if board.grid.get_child_count()<33 or not board.grid.get_child(8).get_children().any(func(b):return b.tooltip_text.contains("River")):fail("Crew or rival missing");return
 	await shot("crew")
 	if not board.goal.visible or board.position.y+board.size.y>root.get_visible_rect().size.y:
 		fail("Crew goal or back button out of view")

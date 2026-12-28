@@ -134,6 +134,9 @@ test("the chosen bar recipe uses an isolated training well and follows equipment
     const sample=start(slot);
     assert.equal(sample.drink.well.id,slot==="berry"?"banana-shake":slot);
     assert.throws(()=>keep(sample,[{inputs:sample.challenge.sequence,elapsedMs:3000}]),/drink first/);
+    const mix=practicePour(sample);
+    if(mix.iceScoops)assert.throws(()=>keep(sample,{...mix,iceScoops:0}),/ice on the ticket/);
+    if(mix.shakeStrokes)assert.throws(()=>keep(sample,{...mix,shakeStrokes:0}),/Finish shaking/);
     assert.throws(()=>keep(sample),/Finish the pour/);
     t.mock.timers.tick(18000);
     assert.equal(keep(sample).matchPercent,100);

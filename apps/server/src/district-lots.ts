@@ -5,6 +5,7 @@ import {coastlines,frontages,roadEdges,roadNames,samples,waterways} from "./dist
 import {bankRoads} from "./fishing-bank.js";
 import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
+import {cityLot,isCityLot} from "./city-world.js";
 
 // One lot per 20 m square. Roads straddle alternate seams. The 12 x 9 km
 // market map fits into a shorter drive without changing its axes or addresses.
@@ -13,6 +14,13 @@ const cols=width/20,rows=depth/20,count=cols*rows;
 export function location(lot:number) {
   const x=10+20*(lot%cols),z=10+20*Math.floor(lot/cols);
   return {x,z,facing:z%40===10?-1:1};
+}
+// The old compressed map and the full-scale survey use different origins.
+// A numeric deed alone never identifies its building on the fresh atlas.
+export function residencePoint(region:string,lot:number) {
+  if(!isCityLot(lot))return location(lot);
+  const place=cityLot(region,lot);
+  return {x:place.centerX,z:place.centerZ,facing:place.facing};
 }
 // Homes face the nearest east/west street. Each block has two front lots
 // per side, with odd numbers along the south sidewalk. Never number by
@@ -32,6 +40,7 @@ function streetNames(region:string):Streets{
   return namedRoads.get(region)!;
 }
 export function streetAddress(lot:number,region?:string) {
+  if(region&&isCityLot(lot))return cityLot(region,lot).address;
   const {x,z,facing}=location(lot);
   const street=(z+facing*10)/40;
   const n=101+2*Math.floor(x/20)+Number(facing>0);
@@ -61,17 +70,29 @@ export function parcelSize(shape:unknown){
   if(!size)throw new ApiError(400,"Select a listed lot size.");
   return size;
 }
-export function parcelAt(lot:number,shape:unknown,address?:unknown){
+export function parcelAt(lot:number,shape:unknown,address?:unknown,region?:string){
   const size=parcelSize(shape);
+  if(region&&isCityLot(lot)){
+    const site=cityLot(region,lot);
+    if(shape!==site.shape)throw new ApiError(400,"Use the surveyed boundary on the sale sign.");
+    return {...size,lot,address:typeof address==="string"?address:site.address,id:site.id,revision:site.revision,
+      name:Math.round(site.width*100)/100+" × "+site.depth+" m",sign:site.sign,
+      widthM:site.width,depthM:site.depth,acres:Math.round(site.width*site.depth/4046.8564224*100)/100};
+  }
   if(!Number.isInteger(lot)||lot<0||lot>=count)throw new ApiError(400,"Choose a valid street address.");
   return {...size,lot,address:typeof address==="string"?address:streetAddress(lot)};
 }
-export function requestedParcel(raw:unknown){
+export function requestedParcel(raw:unknown,region?:unknown){
   if(raw===undefined)return undefined;
   if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new ApiError(400,"Choose a vacant lot on the map.");
-  const {lot,shape}=raw as Record<string,unknown>;
+  const {lot,shape,revision,id}=raw as Record<string,unknown>;
   if(typeof lot!=="number")throw new ApiError(400,"Choose a valid street address.");
-  return parcelAt(lot,shape);
+  const parcel=parcelAt(lot,shape,undefined,typeof region==="string"?region:undefined);
+  if("revision" in parcel){
+    if(revision!==parcel.revision||(id!==undefined&&id!==parcel.id))
+      throw new ApiError(409,"This regional plan changed. Check the sale sign again.");
+  }else if(revision!==undefined)throw new ApiError(409,"Choose a current street address.");
+  return parcel;
 }
 // Grow inwards from any corner. Every cell shares a road-bounded block,
 // including when the selected address is at the edge of the district.
@@ -85,7 +106,7 @@ export function parcelLots(lot:number,shape:unknown){
 }
 export function occupiedHomes(db:Database,region:string,taken:Set<number>){
   for(const row of db.prepare(`SELECT s.lot,p.shape FROM residential_sites s
-    LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE s.region_id=?`).all(region)){
+    LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE s.region_id=? AND s.lot<?`).all(region,count)){
     for(const lot of parcelLots(Number(row.lot),row.shape))taken.add(lot);
   }
 }
@@ -117,10 +138,53 @@ function listingPhase(region:string,lot:number){
   const stagger=districts[lot]==="city"?0:seed("side/"+lot)%2;
   return (4-(seed(region+"/homes/"+block)+stagger)%4)%4;
 }
-export function residentialFeatures(model:unknown,area:unknown,region:string,lot:number){
-  const apartment=area==="city"&&(model==="studio"||model==="loft");
-  return {hasGarage:!apartment&&model!=="plot"&&model!=="loft",
-    ...(apartment?{apartmentStories:buildingAt(region,lot)?.[2]??3}:{})};
+export function isApartment(model:unknown,area:unknown){
+  return area==="city"&&(model==="studio"||model==="loft");
+}
+// The public lobby is floor zero. The door belongs to the address, not the
+// resident: listing, lease, sale and subsequent edits must agree on its landing.
+export function apartmentUnit(model:unknown,area:unknown,region:string,lot:number,levels=1,savedFloor=0){
+  if(!isApartment(model,area))return;
+  if(isCityLot(lot))return {apartmentFloor:savedFloor||1,apartmentStories:cityLot(region,lot).stories};
+  const shell=Math.max(3,buildingAt(region,lot)?.[2]??3);
+  const apartmentFloor=savedFloor||1+seed(region+"/landing/"+lot)%(shell-1);
+  // Existing plans may extend above the original roof. Keep their own floor
+  // numbers relative to the private entrance, including beds and visitors.
+  return {apartmentFloor,apartmentStories:Math.max(shell,apartmentFloor+levels)};
+}
+export function residentialFeatures(model:unknown,area:unknown,region:string,lot:number,levels=1,savedFloor=0){
+  const apartment=apartmentUnit(model,area,region,lot,levels,savedFloor);
+  return {hasGarage:!apartment&&model!=="plot"&&model!=="loft",...apartment};
+}
+
+// The lobby is public. Every other landing can hold one separate lease
+// or deed. Offer the traditional seeded flat first on an empty address.
+function unitFloors(region:string,lot:number,occupied:ReadonlySet<number>){
+  const first=apartmentUnit("studio","city",region,lot)!;
+  const floors=Array.from({length:first.apartmentStories-1},(_,i)=>i+1);
+  return [first.apartmentFloor,...floors.filter(n=>n!==first.apartmentFloor)].filter(n=>!occupied.has(n));
+}
+
+export function apartmentVacancies(db:Database,region:string,lot?:number){
+  const sites=new Map<number,{model:string;address:string;occupied:Set<number>}>();
+  const where=lot===undefined?" AND s.lot<"+count:" AND s.lot=?";
+  const read=db.prepare(`SELECT s.lot,s.address,s.unit_floor,h.listing_id FROM residential_sites s
+    JOIN player_housing h USING(character_id) WHERE s.region_id=? AND s.unit_floor>0${where}`);
+  for(const row of lot===undefined?read.all(region):read.all(region,lot)){
+    const address=Number(row.lot);
+    let site=sites.get(address);
+    if(!site){
+      site={model:String(row.listing_id),address:String(row.address??streetAddress(address,region)),occupied:new Set()};
+      sites.set(address,site);
+    }
+    site.occupied.add(Number(row.unit_floor));
+  }
+  const available=new Map<number,{model:string;address:string;floors:number[]}>();
+  for(const [address,site] of sites){
+    const floors=unitFloors(region,address,site.occupied);
+    if(floors.length)available.set(address,{model:site.model,address:site.address,floors});
+  }
+  return available;
 }
 const reserved=new Map<string,number[]>();
 export function businessLots(region:string,capacity:number){
@@ -242,7 +306,20 @@ export function openWater(region:string,x:number,z:number){
 export function streetNetwork(region:string,fronts:ReadonlyMap<number,number>){
   return bankRoads(bridgeMask(region),width/40,fronts);
 }
-function exposedWater(region:string,x:number,z:number,shore?:(base:Buffer)=>Buffer){
+
+// A flooded car needs two wet samples on the current map. A driveway or
+// protected foundation may have covered the surveyed water since launch.
+export function floodedRoad(region:string,x:number,z:number,entryX:number,entryZ:number,fronts:ReadonlyMap<number,number>){
+  let roads:Buffer|undefined;
+  const network=(base:Buffer)=>roads??=bankRoads(base,width/40,fronts);
+  const protectedLot=(u:number,v:number)=>u>=0&&u<width&&v>=0&&v<depth&&fronts.has(Math.floor(u/40)+Math.floor(v/40)*(width/40));
+  if(protectedLot(x,z)||protectedLot(entryX,entryZ)||!exposedWater(region,x,z,network))return false;
+  // Pre-upgrade builds sampled a float32 Vector2. Permit that exact old
+  // rounding only at the first wet point. Never widen the water boundary
+  // at the car itself or alter any bridge/road distance.
+  return exposedWater(region,entryX,entryZ,network)||exposedWater(region,entryX,entryZ,network,true);
+}
+function exposedWater(region:string,x:number,z:number,shore?:(base:Buffer)=>Buffer,vectorSample=false){
   if(!coastlines[region]||!roadEdges[region]||!Number.isFinite(x)||!Number.isFinite(z)||
       x< -16||z< -16||x>width+16||z>depth+16)return false;
   // Keep the entire perimeter road and pavement dry. Beyond that a driver
@@ -250,7 +327,8 @@ function exposedWater(region:string,x:number,z:number,shore?:(base:Buffer)=>Buff
   const outside=Math.max(-x,-z,x-width,z-depth);
   if(outside>0)return outside>6.36;
   const scale=samples/40;
-  const sample=(n:number,size:number)=>Math.max(0,Math.min(size*scale-1,Math.floor(n*scale)));
+  const sample=(n:number,size:number)=>Math.max(0,Math.min(size*scale-1,
+    Math.floor(vectorSample?Math.fround(Math.fround(n)*Math.fround(scale)):n*scale)));
   const i=sample(x,width)+sample(z,depth)*width*scale;
   if(!(bankMask(region)[i>>3]!&(1<<(i%8))))return false;
   const edges=shore?shore(bridgeMask(region)):bridgeMask(region);
@@ -490,6 +568,7 @@ export function streetFrontages(db:Database,region:string,capacity:number){
   }
   for(const home of bankHomes(db).all(region)){
     const lot=Number(home.lot);
+    if(isCityLot(lot))continue;
     add(location(lot));
     for(const part of parcelLots(lot,home.shape??"single"))occupied.add(part);
   }
@@ -593,11 +672,32 @@ export function streetOffers(region:string,cx:number,cz:number,taken:ReadonlySet
 }
 
 export function inspectParcel(db:Database,region:string,lot:number,shape:string){
-  const parcel=parcelAt(lot,shape);
+  const parcel=parcelAt(lot,shape,undefined,region);
+  if(isCityLot(lot)){
+    const site=cityLot(region,lot);
+    const occupied=new Set(db.prepare("SELECT unit_floor FROM residential_sites WHERE region_id=? AND lot=?")
+      .all(region,lot).map(row=>Number(row.unit_floor)));
+    const flats=isApartment(site.model,site.area);
+    const floors=flats?unitFloors(region,lot,occupied):[];
+    if(occupied.has(0)||(flats?!floors.length:occupied.size>0))
+      throw new ApiError(409,"This property is no longer available. Check another sale sign.");
+    return {...parcel,area:site.area,sharedModel:site.model,...(flats?{availableUnits:floors}:{})};
+  }
   const area=districts[lot]!;
-  if(!streetFront(region,lot)||!free(lot,shape,unavailable(db,region),area))
+  const flats=shape==="single"&&area==="city";
+  const existing=flats?apartmentVacancies(db,region,lot).get(lot):undefined;
+  if(!streetFront(region,lot)||(!existing&&!free(lot,shape,unavailable(db,region),area)))
     throw new ApiError(409,"This lot is no longer for sale. Return to the street to see current listings.");
-  return {...parcel,area,address:streetAddress(lot,region)};
+  return {...parcel,area,address:existing?.address??streetAddress(lot,region),
+    ...(flats?{availableUnits:existing?.floors??unitFloors(region,lot,new Set())}:{}),
+    ...(existing?{sharedModel:existing.model}:{})};
+}
+
+export function selectUnit(parcel:ReturnType<typeof inspectParcel>,model:unknown,floor:unknown){
+  if((parcel.sharedModel&&(model!==parcel.sharedModel||parcel.availableUnits&&floor===undefined))||
+      (floor!==undefined&&(!isApartment(model,parcel.area)||typeof floor!=="number"||!parcel.availableUnits?.includes(floor))))
+    throw new ApiError(409,"This apartment is unavailable. Check the sign for open units.");
+  return typeof floor==="number"?floor:0;
 }
 
 // Send overrides only for visible named frontages. Unnamed streets keep
@@ -611,21 +711,37 @@ export function vacancyMap(db:Database,region:string,area:string,shape:string){
     const edge=frontEdge(lot);
     if(names[edge])frontLabels[edge]=names[edge];
   }
-  return {cols,rows,vacant,frontLabels,rowAddresses:Array.from({length:rows},(_,row)=>streetAddress(row*cols))};
+  // Occupied foundations stay off the vacant-land list. Only an apartment
+  // search should route to a spare flat in an existing building.
+  const apartments=area==="city"&&shape==="single"?[...apartmentVacancies(db,region)].map(([lot,v])=>
+    ({lot,address:v.address,model:v.model,available:v.floors.length})):undefined;
+  return {cols,rows,vacant,frontLabels,...(apartments?.length?{apartments}:{}),rowAddresses:Array.from({length:rows},(_,row)=>streetAddress(row*cols))};
 }
 
-export function assignAddress(db:Database,id:string,region:string,area:string,parcel?:ReturnType<typeof parcelAt>,now=Date.now()){
+export function assignAddress(db:Database,id:string,region:string,area:string,parcel?:ReturnType<typeof parcelAt>,now=Date.now(),model?:string,floor=0){
+  if(parcel&&isCityLot(parcel.lot)){
+    const current=inspectParcel(db,region,parcel.lot,parcel.shape);
+    if(current.area!==area||current.sharedModel!==model)throw new ApiError(409,"Choose the home on this sale sign.");
+    const unit=selectUnit(current,model,floor||undefined);
+    db.prepare("INSERT INTO residential_sites(character_id,region_id,lot,area,site_id,address,unit_floor) VALUES(?,?,?,?,?,?,?)")
+      .run(id,region,current.lot,area,randomUUID(),current.address,unit);
+    return;
+  }
   const taken=unavailable(db,region,now);
   const shape=parcel?.shape??"single";
+  const apartment=shape==="single"&&isApartment(model,area);
+  const shared=parcel&&apartment&&floor?apartmentVacancies(db,region,parcel.lot).get(parcel.lot):undefined;
   const start=seed(region+"-"+id+"-"+area)%count;
   for(let i=0;i<(parcel?1:count);i++){
     // A stride coprime to the lot count visits every lot once.
     const lot=parcel?.lot??(start+1031*i)%count;
-    if(!streetFront(region,lot)||!free(lot,shape,taken,area))continue;
+    const joining=shared&&shared.model===model&&shared.floors.includes(floor);
+    if(!streetFront(region,lot)||(!joining&&!free(lot,shape,taken,area)))continue;
     const site=randomUUID();
     // Freeze the deed at purchase. A map update never renames a saved home.
-    db.prepare("INSERT INTO residential_sites(character_id,region_id,lot,area,site_id,address) VALUES(?,?,?,?,?,?)")
-      .run(id,region,lot,area,site,streetAddress(lot,region));
+    const unit=apartment?(floor||apartmentUnit(model,area,region,lot)!.apartmentFloor):0;
+    db.prepare("INSERT INTO residential_sites(character_id,region_id,lot,area,site_id,address,unit_floor) VALUES(?,?,?,?,?,?,?)")
+      .run(id,region,lot,area,site,shared?.address??streetAddress(lot,region),unit);
     if(shape!=="single")db.prepare("INSERT INTO residential_parcels(site_id,shape) VALUES(?,?)").run(site,shape);
     return;
   }

@@ -255,7 +255,7 @@ func world() -> void:
 		left+=width+2
 	panel(self,Rect2(884,126,662,730),WHITE,48,true)
 	label(self,Rect2(931,156,545,32),"YOUR FIRST ADDRESS" if first_home else "REGIONAL MAP",15,SEA,900)
-	label(self,Rect2(928,189,593,68),"Choose your region" if first_home else "Explore the region",46,BLUE,900)
+	label(self,Rect2(928,189,593,68),"Choose your region" if first_home else "Regional directory",46,BLUE,900)
 
 	map_button=button(self,Rect2(1300,270,201,46),"     District map",toggle,PALE,SEA,17,"owner")
 	pick=button(self,Rect2(927,743,573 if first_home else 349,78),"",commit,LIME,DEEP,23 if first_home else 20,"check")
@@ -363,7 +363,7 @@ func choose(entry: Dictionary) -> void:
 	label(foot,Rect2(21,9,535,38),"%d NPC rivals   ·   %d restaurants open"%[count,entry.sites.filter(func(h):return h.serving).size()],19,BLUE,800)
 	var hint:=label(foot,Rect2(21,47,535,58),ServiceClock.forecast(entry.get("service",{})),17,MID,550)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	pick.text="    "+("Settle in " if first_home else "Explore ")+market.name
+	pick.text="    "+("Settle in "+market.name if first_home else "Browse restaurants")
 
 func commit() -> void:
 	if first_home:game.set_home_region(market.id)
@@ -507,7 +507,7 @@ func dashboard() -> void:
 		controls.hours=button(shop,Rect2(470,98,141,53),"Open today" if data.opening.open else "Closed today",hours,WHITE,BLUE,17)
 		controls.hours.tooltip_text="Edit opening days and date overrides"
 	else:
-		controls.owner=button(shop,Rect2(25,98,580,53),"Explore properties",game.navigate_to.bind(game.show_found_restaurant),AMBER,BLUE,19,"arrow")
+		controls.owner=button(shop,Rect2(25,98,580,53),"Browse properties",game.navigate_to.bind(game.show_found_restaurant),AMBER,BLUE,19,"arrow")
 	var weeks:=int(data.career.streak)
 	var limit:=int(data.career.get("limit",12))
 	var risk:="No restrictions"
@@ -687,12 +687,22 @@ func confirm_quit() -> void:
 func settings() -> void:
 	var box:=modal("Career settings",Vector2(728,541))
 	paragraph(box,91,"Character edits save on confirmation. Service progress saves automatically.",61)
-	controls.graphics=button(box,Rect2(44,147,310,54),"Graphics & sound",game.show_graphics,PALE)
+	controls.graphics=button(box,Rect2(44,147,310,54),"Graphics & sound",show_graphics,PALE)
 	controls.characters=button(box,Rect2(372,147,310,54),"Switch character",confirm_switch.bind(settings),PALE)
 	controls.title=button(box,Rect2(44,211,638 if game.desktop_career else 310,58),"Return to title",game.show_title,PALE)
 	if not game.desktop_career:button(box,Rect2(372,211,310,58),"Log out",game.log_out,PALE)
 	paragraph(box,288,"Starting over clears this character’s business, home, furniture, job, skills, gear and vehicles. Other characters keep the account balance.",120,CORAL)
 	controls.reset=button(box,Rect2(44,440,638,58),"Start from scratch…",confirm_reset,PALE,CORAL)
+
+func show_graphics() -> void:
+	# Uncover the live character portrait while adjusting its appearance.
+	var previous:=sheet
+	previous.hide()
+	game.show_graphics()
+	game.video_panel.dismissed.connect(func():
+		if is_instance_valid(previous) and sheet==previous:
+			previous.show()
+			controls.graphics.grab_focus(),CONNECT_ONE_SHOT)
 
 func confirm_switch(previous:=Callable()) -> void:
 	var box:=modal("Switch character?",Vector2(660,204),previous)

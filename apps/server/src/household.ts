@@ -1,4 +1,5 @@
 import {furnitureById} from "./home-layout.js";
+import {cityPlayer} from "./city-presence.js";
 import {discountPercent,retail} from "./attributes.js";
 import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
@@ -34,7 +35,7 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
     assertOffClock(db,id);
     if(!db.prepare("SELECT 1 FROM sessions WHERE id=? AND character_id=? AND expires_at>?").get(session,id,now))
       throw new ApiError(401,"Sign in to this character again.");
-    const home=db.prepare("SELECT layout_json FROM player_housing WHERE character_id=? AND tenure IS NOT NULL").get(id);
+    const home=db.prepare("SELECT layout_json,version FROM player_housing WHERE character_id=? AND tenure IS NOT NULL").get(id);
     if(!home)throw new ApiError(409,"Move into a home first.");
     const row=db.prepare("SELECT * FROM households WHERE character_id=?").get(id);
     let revision=Number(row?.revision??0),phone=Number(row?.phone??0),last=Number(row?.breakfast_at??0),earned=0,expired=0;
@@ -78,14 +79,34 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
       debit(total);
       stock.lots.sort((a,b)=>a.until-b.until);
     }else if(action==="cook"||action==="eat"){
-      const here=db.prepare(`SELECT floor FROM home_visitors WHERE character_id=? AND owner_id=?
-        AND session_id=? AND visit_id=? AND expires_at>?`).get(id,id,session,String(body.visitId),now);
+      // A street visit is established by walking over the threshold. Only the
+      // server knows that token, the floor and the position within the room.
+      const street=body.street===true;
+      const here=street?db.prepare(`SELECT v.floor,v.x,v.y FROM home_visitors v JOIN residential_sites s
+        ON s.character_id=v.owner_id WHERE v.character_id=? AND v.owner_id=? AND v.session_id=?
+        AND v.visit_id LIKE 'city-%' AND v.expires_at>? AND s.site_id=?`).get(id,id,session,now,String(body.siteId)):
+        db.prepare(`SELECT floor FROM home_visitors WHERE character_id=? AND owner_id=?
+          AND session_id=? AND visit_id=? AND visit_id NOT LIKE 'city-%' AND expires_at>?`).get(id,id,session,String(body.visitId),now);
       if(!here)throw new ApiError(403,"Use your kitchen at home.");
+      if(street){
+        const walker=cityPlayer(db,id,now);
+        if(!walker?.visiting||walker.mode!=="foot"||walker.session!==session||walker.journey!==body.journey||
+            body.ownerId!==id||home.version!==body.version)
+          throw new ApiError(409,"Walk back to the kitchen and check the appliance again.");
+      }
       const plan=JSON.parse(String(home.layout_json));
       const floors=[plan,...(plan.upperFloors??[])];
       const installed=(name:string,local=false)=>floors.some((floor,index)=>(!local||index===here.floor)&&
-        floor.objects.some((o:{id:string,definitionId:string})=>
-          (o.definitionId===name||furnitureById.get(o.definitionId)?.action===name)&&(!local||o.id===body.fixture)));
+        floor.objects.some((o:{id:string,definitionId:string,x:number,y:number,rotation:number})=>{
+          const def=furnitureById.get(o.definitionId);
+          if(!def||o.definitionId!==name&&def.action!==name)return false;
+          if(!local)return true;
+          if(o.id!==body.fixture)return false;
+          if(!street)return true;
+          const width=o.rotation%180?def.height:def.width,height=o.rotation%180?def.width:def.height;
+          const x=Number(here.x)-o.x,y=Number(here.y)-o.y;
+          return Math.hypot(Math.max(0,-x,x-width),Math.max(0,-y,y-height))<=5.4;
+        }));
       if(action==="cook"){
         if(!installed("fridge")||!installed("range",true))throw new ApiError(409,"Use a range and refrigerator.");
         if(stock.meal)throw new ApiError(409,"Finish the last plate first.");
@@ -100,7 +121,7 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
         const herbs=recipe.id==="omelet"&&body.herbs===true&&installed("plants");
         stock.meal={id:recipe.id,name:herbs?"Herb omelet":recipe.name,xp:recipe.xp+(herbs?25:0),until:now+7200000};
       }else{
-        if(!installed("table-two",true)&&!installed("coffee-table",true))throw new ApiError(409,"Sit down to eat at a table.");
+        if(!["table-two","coffee-table","island","counter"].some(name=>installed(name,true)))throw new ApiError(409,"Sit down to eat at a table.");
         if(!stock.meal)throw new ApiError(409,"That meal is no longer fresh.");
         if(!last||last+8*3600000<=now){
           earned=Math.min(stock.meal.xp,RESTED_XP_LIMIT-restedXp(db,id));

@@ -30,9 +30,18 @@ var surface: String=""
 var surface_name: String=""
 var floor_tool: String=""
 var marks: Array[Vector2]=[]
+var _restroom_start:=0
+
+func restroom_levels(levels:Dictionary) -> void:
+	if surface!="restroom":return
+	var clean:=clampi(int(levels.get("cleanliness",0)),0,100)
+	if _restroom_start==clean:return
+	_restroom_start=clean
+	queue_redraw()
 
 func setup(challenge: Dictionary, phase: int) -> void:
 	super.setup(challenge,phase)
+	_restroom_start=0
 	pan_wash=challenge.get("stains",{}).get("pan",challenge.get("panWash",false))
 	surface=str(challenge.get("surface","")).get_slice(":",0)
 	surface_name=challenge.get("surfaceName","Work surface")
@@ -583,9 +592,13 @@ func _rinse_status() -> String:
 		if hp[point]>rinse:return "Scour" if pan_wash else "Scrub"
 	return "Release to rinse" if dragging else "Ready to rinse"
 
-func _progress(dish: bool) -> void:
+func clean_fraction() -> float:
 	var portion:=1.-float(remaining.size())/_sequence.size()
 	if hp_start:portion=1.-float(hp_left)/hp_start
+	return lerpf(_restroom_start*.01,1.,portion)
+
+func _progress(dish: bool) -> void:
+	var portion:=clean_fraction()
 	_round(Rect2(588,18,360,424),Color("ecf7f8"),32)
 	_oval(Vector2(768,151),85,10,SHADOW)
 	_tool(Vector2(768,99+sin(_time*2)*3),1.65,dish)

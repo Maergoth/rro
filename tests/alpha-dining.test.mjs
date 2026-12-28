@@ -308,7 +308,7 @@ test("Full tablet dinner splits one shared salad and one extra drink across a di
   // including the extra drink and shared plate, must come through the kitchen.
   db.prepare("UPDATE parties SET traits_json='[]' WHERE id=?").run(p);
   // A random topping such as a 25-cent cherry also carries over to the refill.
-  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice'),'$.plan.starter','garden',
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice','$.npcDrinks'),'$.plan.starter','garden',
     '$.plan.dessert','cake','$.plan.after','soda','$.plan.refill','','$.positions.starter',1,
     '$.positions.refill',0,'$.positions.dessert',1,'$.plan.pace.dessertMs',0) WHERE party_id=?`).run(p);
   r.coworker(p,"host-busser-arrival-dialogue");

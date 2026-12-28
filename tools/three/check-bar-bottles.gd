@@ -154,7 +154,7 @@ func _shift() -> void:
 	_break(false)
 	command_acknowledged.emit("2",{"broken":true,"wellId":"well"})
 	panel._process(1.)
-	assert(panel.finished and "hot water" in status and sent.size()==2)
+	assert(panel.finished and "hot tap" in status and sent.size()==2)
 	await process_frame
 	await _open()
 	_break(false)
@@ -166,7 +166,7 @@ func _shift() -> void:
 	panel.refresh(latest_snapshot)
 	command_acknowledged.emit("3",{"broken":true,"wellId":"well"})
 	panel._process(1.)
-	assert(panel.finished and sent.size()==3 and "hot water" in status)
+	assert(panel.finished and sent.size()==3 and "hot tap" in status)
 	await process_frame
 	ice.hotLeft=0
 	panel=Work.new()

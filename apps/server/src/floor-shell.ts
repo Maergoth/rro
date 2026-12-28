@@ -1,6 +1,7 @@
 import type {ContentRegistry} from "./content.js";
 import type {Database} from "./types.js";
 import {prepareOnce} from "./statements.js";
+import {commercialSite} from "./commercial-site-record.js";
 import {recoveryLayout} from "./recovery-spots.js";
 
 export function readShell(db:Database,id:string){
@@ -27,7 +28,9 @@ const currentRevision=prepareOnce(`SELECT data_version || '/' ||
 function watchGeometry(db:Database){
   for(const name of ["floor_revision","fixture_revision"])
     db.exec(`CREATE TEMP TABLE ${name}(house TEXT PRIMARY KEY,stamp TEXT NOT NULL) WITHOUT ROWID`);
-  for(const table of ["floor_cells","wall_edges","object_instances"]){
+  // A cleared parcel can have parking and patio edits without any tile
+  // writes. Those placements change crew access and collision too.
+  for(const table of ["floor_cells","wall_edges","object_instances","commercial_sites"]){
     // A worn appliance may change bin placement, but never re-tile the room.
     const revision=table==="object_instances"?"fixture_revision":"floor_revision";
     const invalidate=(row:string)=>`INSERT INTO ${revision} VALUES(${row}.restaurant_id,hex(randomblob(16)))
@@ -68,7 +71,8 @@ export function serviceShell(db:Database,id:string):Shell{
 export function entryCells(db:Database,id:string){
   const shell=serviceShell(db,id);
   if(shell.arrivals)return shell.arrivals;
-  const doors=shell.walls.filter(w=>["door","service-door","arch"].includes(String(w.openingType)))
+  const primary=commercialSite(db,id)?.entrance;
+  const doors=primary?[{x:Math.floor(primary.x),y:Math.floor(primary.y)}]:shell.walls.filter(w=>["door","service-door","arch"].includes(String(w.openingType)))
     .map(w=>({x:Number(w.x),y:Number(w.y)}));
   if(!doors.length)doors.push({x:0,y:0});
   const cells=[];

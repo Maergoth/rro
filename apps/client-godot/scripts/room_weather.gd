@@ -15,6 +15,18 @@ var _stamp:=-1
 var _shower:MultiMeshInstance3D
 static var _cloud_samples:ImageTexture
 
+static var banks:ImageTexture
+
+static func prepare_banks() -> void:
+	if banks:return
+	var file:=FileAccess.open("res://runtime3d/data/relay-clouds.bin",FileAccess.READ)
+	if not file or file.get_length()!=4+2048*256*4 or file.get_buffer(4).get_string_from_ascii()!="RCL1":
+		push_error("Missing Relay cloud relief. Run the model staging step.")
+		return
+	var page:=Image.create_from_data(2048,256,false,Image.FORMAT_RGBA8,file.get_buffer(2048*256*4))
+	page.generate_mipmaps()
+	banks=ImageTexture.create_from_image(page)
+
 static func cloud_samples() -> ImageTexture:
 	# A deterministic 16 KiB periodic noise tile. Keep the sky in the same
 	# position on a visit, a reload or a switch between graphics presets.
@@ -35,6 +47,9 @@ func setup(env:Environment) -> void:
 		env.sky.radiance_size=Sky.RADIANCE_SIZE_32
 		sky.shader=preload("res://scripts/restaurant_sky.gdshader")
 		sky.set_shader_parameter("cloud_samples",cloud_samples())
+		prepare_banks()
+		sky.set_shader_parameter("bank_relief",banks)
+		sky.set_shader_parameter("relay_sky",1. if banks else 0.)
 		env.sky.sky_material=sky
 	# Reflections from a bright outdoor sky would also cover the indoor floor.
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
@@ -87,27 +102,29 @@ func _sample(service:Dictionary,local_hour:float=-1.) -> void:
 
 # Spans use quarter-metre integer centers. Merge consecutive half-metre
 # bays before creating lights, and never use a window across an inner wall.
-func place_windows(view,spans:Dictionary) -> void:
-	windows.clear()
+func place_windows(view,spans:Dictionary,elevation:=0.) -> void:
+	if not elevation:windows.clear()
 	_stamp=-1
 	for at:Vector2i in spans:
 		var span:Dictionary=spans[at]
 		if not span.window and not span.open:continue
 		var normal:Vector3=span.normal
-		if normal.x!=0. and at.x!=0 and at.x!=view.map_size.x*4:continue
-		if normal.z!=0. and at.y!=0 and at.y!=view.map_size.y*4:continue
+		if span.has("exterior"):
+			if not span.exterior:continue
+		elif normal.x!=0. and at.x!=0 and at.x!=view.map_size.x*4:continue
+		elif normal.z!=0. and at.y!=0 and at.y!=view.map_size.y*4:continue
 		var step:Vector2i=span.axis
 		var kind:="window" if span.window else "open"
-		if spans.get(at-step,{}).get(kind,false):continue
+		if _same_opening(spans.get(at-step,{}),kind,normal):continue
 		var length:=1
-		while spans.get(at+step*length,{}).get(kind,false):length+=1
+		while _same_opening(spans.get(at+step*length,{}),kind,normal):length+=1
 		var count:=ceili(length/5.)
 		for i in count:
 			var index:=(i+.5)*length/count-.5
 			var center:=Vector2(at)+Vector2(step)*index
 			var light:=SpotLight3D.new()
 			light.name="WindowSpill" if span.window else "EntrySpill"
-			light.position=Vector3(center.x*.25,1.88,center.y*.25)-normal*.09
+			light.position=Vector3(center.x*.25,1.88+elevation,center.y*.25)-normal*.09
 			light.basis=Basis.looking_at(-normal+Vector3.DOWN*.86)
 			light.spot_angle=34.
 			light.spot_attenuation=.6
@@ -133,13 +150,20 @@ func place_windows(view,spans:Dictionary) -> void:
 			windows.append(light)
 	_sample({})
 
+static func _same_opening(bay:Dictionary,kind:String,normal:Vector3) -> bool:
+	return bay.get(kind,false) and bay.get("exterior",true) and bay.normal==normal
+
+func indoor_bounce() -> Color:
+	# Electric light keeps the shadow side legible. The window lights
+	# carry most of the outdoor change in brightness and colour.
+	return bounce.lerp(Color("f5f9ff"),.78)
+
 func update(view,service:Dictionary) -> void:
 	var stamp:=hash([service.get("localTime"),service.get("weather"),view.frontage_hash])
 	if stamp==_stamp:return
 	_stamp=stamp
 	_sample(service)
-	view.lens.environment.ambient_light_color=bounce
-	if view.playable and not view.residential:view._apply_fill()
+	view.lens.environment.ambient_light_color=indoor_bounce() if view.playable and not view.residential else bounce
 	view.scenery.illuminate(self)
 	if rain>.005 and not is_instance_valid(_shower):
 		_shower=_rain(view.map_size)

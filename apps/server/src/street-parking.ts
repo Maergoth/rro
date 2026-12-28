@@ -114,7 +114,9 @@ const visiting=prepareOnce(`SELECT d.cell,d.restaurant_id,p.id,p.size
   ORDER BY p.created_at,p.id`);
 const publicLots=prepareOnce("SELECT lot FROM district_parking WHERE region_id=? AND place_id LIKE 'public-%' ORDER BY lot");
 type GuestStop=Pose&{placeId:string;bay:number;paint:number};
-const customers=new WeakMap<Database,Map<string,{at:number,stops:GuestStop[]}>>();
+type GuestSpace=readonly [string,number,number];
+type ParkingView={at:number,stops:GuestStop[],windows:Map<string,GuestSpace[]>};
+const customers=new WeakMap<Database,Map<string,ParkingView>>();
 function sharedLots(db:Database,region:string){
   return publicLots(db).all(region).map(row=>cityParking(Number(row.lot)));
 }
@@ -182,26 +184,39 @@ function allocate(db:Database,region:string){
   }
   return stops;
 }
-// Only presence replies reuse the short-lived district view. All writes
+// Only presence and window views reuse the district allocation. All writes
 // (including tow destinations) check the live occupancy in their transaction.
-function guestStops(db:Database,region:string,now?:number){
-  if(now===undefined)return allocate(db,region);
+function parkingView(db:Database,region:string,now:number){
   let cache=customers.get(db);
   if(!cache)customers.set(db,cache=new Map());
   let row=cache.get(region);
-  if(!row||now<row.at||now-row.at>=1500)cache.set(region,row={at:now,stops:allocate(db,region)});
-  return row.stops;
+  if(!row||now<row.at||now-row.at>=1500)cache.set(region,row={at:now,stops:allocate(db,region),windows:new Map()});
+  return row;
 }
 export function guestParking(db:Database,region:string,near?:{x:number,z:number},now?:number){
-  return guestStops(db,region,now).filter(s=>!near||Math.hypot(near.x-s.x,near.z-s.z)<160)
+  const stops=now===undefined?allocate(db,region):parkingView(db,region,now).stops;
+  return stops.filter(s=>!near||Math.hypot(near.x-s.x,near.z-s.z)<160)
     .map(s=>[s.placeId,s.bay,s.paint] as const);
+}
+const frontageCell=prepareOnce("SELECT cell FROM district_sites WHERE region_id=? AND restaurant_id=?");
+// A seated guest or worker no longer sends street presence. Keep that
+// window current via the existing shift frame, without a second simulation.
+export function windowParking(db:Database,region:string,venue:string,now:number){
+  const view=parkingView(db,region,now);
+  const current=view.windows.get(venue);
+  if(current)return current;
+  const address=view.stops.length?frontageCell(db).get(region,venue):undefined;
+  const lot=address?restaurants(db,region)[Number(address.cell)]:undefined;
+  const slots=lot===undefined?[]:guestParking(db,region,location(lot),now);
+  view.windows.set(venue,slots);
+  return slots;
 }
 const carsNear=prepareOnce(`SELECT x,z,yaw,sku FROM street_parking WHERE region_id=?
   AND x BETWEEN ? AND ? AND z BETWEEN ? AND ? AND garage_id IS NULL AND NOT(character_id=? AND sku=?)`);
 function occupied(db:Database,region:string,id:string,sku:string,car:Body){
   const near=carsNear(db).all(region,car.x-6,car.x+6,car.z-6,car.z+6,id,sku) as Stop[];
   return near.some(p=>overlaps(car,vehicleAt(p,p.sku))) ||
-    guestStops(db,region).some(p=>overlaps(car,guestBody(p)));
+    allocate(db,region).some(p=>overlaps(car,guestBody(p)));
 }
 export function checkStop(db:Database,region:string,id:string,sku:string,car:Body){
   if(occupied(db,region,id,sku,car))throw new ApiError(409,"Another vehicle is here. Leave more space.");
@@ -269,7 +284,7 @@ const obstruction=prepareOnce(`SELECT 1 FROM street_parking
   WHERE region_id=? AND x BETWEEN ? AND ? AND z BETWEEN ? AND ?
     AND NOT (character_id=? AND sku=?) LIMIT 1`);
 function freeCurb(db:Database,region:string,id:string,sku:string,source:Pose){
-  const guests=guestStops(db,region).filter(s=>s.bay<0);
+  const guests=allocate(db,region).filter(s=>s.bay<0);
   const clear=(pose:Pose)=>!guests.some(s=>touchesCurb(s,pose))&&
     !obstruction(db).get(region,pose.x-5.4,pose.x+5.4,pose.z-5.4,pose.z+5.4,id,sku);
   const first=curb(source);
@@ -297,7 +312,7 @@ function freeCurb(db:Database,region:string,id:string,sku:string,source:Pose){
 function nearbyBay(db:Database,stop:Stop){
   const region=stop.region_id;
   const masks=takenBays(db,region,stop.character_id,stop.sku);
-  for(const s of guestStops(db,region))if(s.bay>=0)masks.set(s.placeId,(masks.get(s.placeId)??0)|(1<<s.bay));
+  for(const s of allocate(db,region))if(s.bay>=0)masks.set(s.placeId,(masks.get(s.placeId)??0)|(1<<s.bay));
   let best=40,slot:ReturnType<typeof publicBay>|undefined;
   function consider(site:Site){
     const lot=site.parkingLot;

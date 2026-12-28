@@ -14,6 +14,8 @@ var cadence:=preload("res://scripts/pose_cadence.gd").new()
 var outfits:=preload("res://scripts/guest_meshes.gd").new()
 var prioritized:=false
 var guests:={}
+# These settings belong to the table, even while the player is walking.
+var visitor_places:={}
 var training:={}
 var inspector:={}
 const VISIT_SECONDS:=30.
@@ -31,6 +33,8 @@ var grid_width:=0
 var crumbs:MultiMesh
 var door:=Vector2i.ZERO
 var street:=Vector3.ZERO
+const LotPaths=preload("res://scripts/commercial_paths.gd")
+var approach:Array[Vector3]=[]
 var line_head:=Vector3.ZERO
 var mat: Node3D
 var along:=Vector3.ZERO
@@ -68,7 +72,11 @@ func _routes(view,layout: Dictionary) -> void:
 		"west":street=Vector3(-1.3,0,start.z)
 		"east":street=Vector3(view.site_width+1.3,0,start.z)
 		_:street=Vector3(start.x,0,-1.3)
-	inside=(start-street).normalized()
+	approach=LotPaths.approach(layout)
+	if approach:
+		street=approach[0]+Vector3.BACK*1.25
+		inside=Vector3.FORWARD
+	else:inside=(start-street).normalized()
 	along=inside.cross(Vector3.UP)
 	# Queue toward the longer stretch of pavement, leaving the door clear.
 	if along.dot(Vector3(view.site_width*.5,0,view.site_depth*.5)-start)<0:along=-along
@@ -88,12 +96,7 @@ func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	var height:=int(collision.height)
 	var bounds:=Rect2i(0,0,grid_width,height)
 	if not bounds.has_point(origin):return {}
-	var cells:=PackedByteArray(collision.cells)
-	for box in collision.boxes:
-		var left:=maxi(0,floori(box[0]-.5)+1)
-		var right:=mini(grid_width,ceili(box[2]-.5))
-		for y in range(maxi(0,floori(box[1]-.5)+1),mini(height,ceili(box[3]-.5))):
-			for x in range(left,right):cells[y*grid_width+x]|=16
+	var cells:=LotPaths.ground(layout)
 	var queue:Array[Vector2i]=[origin]
 	var back:={}
 	back[origin]=origin
@@ -148,7 +151,7 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 		path.push_front(_center(point))
 		if point==door:break
 		point=previous[point]
-	return path
+	return approach+path if approach else path
 
 # On a reconnect the first snapshot can already contain seated guests.
 # Prioritize the first two parties before the room is furnished. No server
@@ -220,6 +223,8 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 	if behind>=0 and g.get("follow_goal")==goal and g.get("follow_plan")==positions_key:return
 	var origin:=_nearest(g.actor.position)
 	var outside:bool=g.actor.position.distance_squared_to(_center(origin))>1.
+	if approach and g.actor.position.z>=street.z-.9:outside=true
+	if outside:origin=door
 	var path:Array[Vector3]=[]
 	if behind>=0:
 		g.follow_goal=goal
@@ -241,6 +246,7 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 	if outside:
 		# A new arrival or a reconnect may still be outside.
 		path.push_front(_center(door))
+		if approach:path=approach+path
 		path.push_front(line_head)
 		path.push_front(street)
 	g.path=path
@@ -628,7 +634,7 @@ func _mat(view) -> void:
 
 # A party keeps its rig, clothes and current position when the server admits
 # it. Until then there is no seat reservation, tableware or clickable ticket.
-func _queue(view,rows: Array,now: int,seen: Dictionary) -> void:
+func _queue(view,rows: Array,now: int,seen: Dictionary,admit:=Callable(),only:="") -> void:
 	var slot:=0
 	var gap:=0.
 	for row in rows:
@@ -638,6 +644,9 @@ func _queue(view,rows: Array,now: int,seen: Dictionary) -> void:
 		for i in int(row.size):
 			var id:=str(row.id)+"/"+str(i)
 			seen[id]=true
+			if (only and id!=only) or (not guests.has(id) and admit.is_valid() and not admit.call(id,i)):
+				slot+=1
+				continue
 			var at:=line_head+along*(.39+.79*slot+gap)-inside*(.15 if slot%2 else 0.)
 			if not guests.has(id):
 				var fresh:=_make(view,id,i,slot)
@@ -687,7 +696,7 @@ func _refresh_bookings(view) -> void:
 		_remove(g)
 		guests.erase(id)
 
-func sync(view,data: Dictionary) -> void:
+func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 	sight_walls=data.layout.get("walls",[])
 	var drills: Array=data.get("trainingTables",[])
 	var shift: Dictionary=data.get("shift",{})
@@ -712,11 +721,11 @@ func sync(view,data: Dictionary) -> void:
 		_routes(view,data.layout)
 	_arrange(data.layout)
 	if rebuilt:_refresh_bookings(view)
-	if visiting:_visit(view,data,visit,elapsed)
+	if visiting and not only:_visit(view,data,visit,elapsed)
 	# A present employee sits in their own rig. Never put a training extra on their lap.
-	_sync_training(view,drills.filter(func(row):return not view.actors.has(row.get("characterId",""))))
+	if not only:_sync_training(view,drills.filter(func(row):return not view.actors.has(row.get("characterId",""))))
 	var seen:={}
-	_queue(view,line,int(data.get("serverTime",0)),seen)
+	_queue(view,line,int(data.get("serverTime",0)),seen,admit,only)
 	var waiting:=0
 	var arrivals:=0
 	var escorts:={}
@@ -763,13 +772,23 @@ func sync(view,data: Dictionary) -> void:
 			break
 	for key in walks.keys():
 		if not escorts.has(key):walks.erase(key)
+	# A deferred seat must use the same paper, route and tray logic as a
+	# regular arrival without replaying updates on the other seated guests.
+	var wanted:=only.get_base_dir()
 	for party in data.get("parties",[]):
 		if party.get("kind","npc")!="npc":continue
 		var visitor:=str(party.get("specialGuest",""))
-		var props:=Paper.service(party,table_tasks.get(party.id,[]),int(data.get("serverTime",0)))
+		var props:=Paper.service(party,table_tasks.get(party.id,[]),int(data.get("serverTime",0))) if not only or party.id==wanted else {}
 		var host:Dictionary=escorts.get(party.id,{}).get("host",{})
 		var trip_data:Dictionary=escorts.get(party.id,{}).get("trip",{})
 		for i in range(int(party.size)):
+			var id: String=str(party.id)+"/"+str(i)
+			if only and id!=only:
+				var other:Dictionary=guests.get(id,{})
+				if other:
+					if not other.table and other.wait!=Vector3.ZERO:waiting+=1
+					if other.path and other.path[0]==street:arrivals+=1
+				continue
 			var table:=str(party.get("tableObjectId",""))
 			var seat_index:int=i
 			for part in party.get("tables",[]):
@@ -777,10 +796,10 @@ func sync(view,data: Dictionary) -> void:
 					table=str(part.tableObjectId)
 					break
 				seat_index-=int(part.seats)
-			var id: String=str(party.id)+"/"+str(i)
 			seen[id]=true
 			var fresh:=not guests.has(id)
 			if fresh:
+				if admit.is_valid() and not admit.call(id,i):continue
 				var special:="friend" if i==0 and visitor=="friend" else ""
 				guests[id]=_make(view,id,i,arrivals,false,special)
 				guests[id].friend_table=visitor=="friend"
@@ -837,13 +856,12 @@ func sync(view,data: Dictionary) -> void:
 			# its replacement from other guests' plates or the service phase.
 			if party.has("servedMeals"):g.meal=i<dishes.size() and dishes[i]!=null
 			if handed_meals.has(id):g.meal=true
-			if not g.meal and g.plate:g.plate.hide()
 			if g.meal and g.plate:
 				# Older snapshots only identified the main. Keep training props,
 				# table crumbs and glasses independent of the meal mesh.
 				var meal:Dictionary=handed_meals[id] if handed_meals.has(id) else dishes[i] if dishes else {"menuId":party.get("order",{}).get("main","")}
 				var plate_key:=hash(meal)
-				if g.get("plate_key")!=plate_key:
+				if not g.plate.mesh or g.get("plate_key")!=plate_key:
 					g.plate_key=plate_key
 					g.plate.mesh=view.serving_trays.serving(meal)
 			var cups:Array=party.get("servedDrinks",[])
@@ -883,9 +901,13 @@ func sync(view,data: Dictionary) -> void:
 				else:
 					g.erase("sip_at")
 					g.cup.set_down()
+				# Prop visibility follows the delivery packet, even when a parked
+				# guest is off camera and their next skeleton update is deferred.
+				_show_setting(g)
 	# A single gesture from the leader acknowledges the host for the party.
 	# Repeated snapshots, a reconnect or a delayed packet never loop it.
 	for greeting in shift.get("hostVisits",[]):
+		if only and only!=str(greeting.id)+"/0":continue
 		var guest:Dictionary=guests.get(str(greeting.id)+"/0",{})
 		if not guest or not greeting.get("servedAt") or guest.get("greeted")==greeting.servedAt:continue
 		guest.greeted=greeting.servedAt
@@ -905,6 +927,7 @@ func sync(view,data: Dictionary) -> void:
 	for trip in data.layout.get("restroomTrips",[single] if single else []):
 		away[str(trip.partyId)+"/"+str(int(trip.seat))]=trip
 	for id in guests:
+		if only and id!=only:continue
 		var g: Dictionary=guests[id]
 		if seen.has(id):
 			if away.has(id) or g.has("trip"):
@@ -1170,6 +1193,11 @@ func _move_chair(view,g: Dictionary,pull: float) -> void:
 		g.chair=chair
 	if chair:chair.position=chair.get_meta("rest",Vector3.ZERO)+view.library.facing(seat)*Vector3.FORWARD*.5*pull
 
+func _show_setting(g:Dictionary) -> void:
+	var at_table:bool=not g.leaving and (g.has("trip") or g.sit>.88)
+	g.plate.visible=(g.meal or g.trainer) and at_table
+	g.cup.visible=g.drinks and at_table
+
 func _seat(view,g: Dictionary,delta: float) -> void:
 	var actor=g.actor
 	var away:=g.has("trip")
@@ -1200,8 +1228,7 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		actor.position=g.aim.origin+g.pull*(1.-slide)
 		_move_chair(view,g,0. if g.sit==0. else seat.park+seat.pull*(1.-slide))
 		g.parked=g.sit==1.
-	g.plate.visible=(g.meal or g.trainer) and not g.leaving and (away or g.sit>.88)
-	g.cup.visible=g.drinks and not g.leaving and (away or g.sit>.88)
+	_show_setting(g)
 	if g.sit==0.:g.erase("last_seated_at")
 	if not update:return
 	var elapsed:float=g.clock-g.get("last_seated_at",g.clock-delta)
@@ -1216,17 +1243,17 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		g.paper.ready_to_order=ready
 	_pose(g,smoothstep(0.,.55,g.sit),view.ACTOR_SCALE)
 
-func animate(view,delta: float) -> void:
+func animate(view,delta: float,observer:Camera3D=null,warm_wardrobe:=true) -> void:
 	if not guests and not training and not inspector:return
 	social_clock+=delta
-	cadence.begin(view.lens)
+	cadence.begin(observer if observer else view.lens)
 	if inspector:_inspect(view,delta)
 	for g in training.values():
 		g.clock+=delta
 		_pin(view,g)
 		_seat(view,g,delta)
 	var ids:=guests.keys()
-	if ids and outfits.pending and Time.get_ticks_msec()>=outfits.next_step:
+	if warm_wardrobe and ids and outfits.pending and Time.get_ticks_msec()>=outfits.next_step:
 		var started:=Time.get_ticks_usec()
 		outfits.warm(view,guests[ids[0]].actor,Time.get_ticks_msec())
 		Hitches.record(&"guest_wardrobe",started)

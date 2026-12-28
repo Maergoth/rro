@@ -2,6 +2,7 @@ import { buildRate, debt, property } from "./plots.js";
 import { newId } from "./database.js";
 import type { ContentRegistry, SupplierItem } from "./content.js";
 import { ApiError, type Database } from "./types.js";
+import {commercialSite} from "./commercial-site-record.js";
 
 type Socket = "space" | "front" | "side";
 export function parkingSlot(item: SupplierItem) {
@@ -18,10 +19,16 @@ export function bayOptions(reg: ContentRegistry) {
   });
 }
 
-type Bay = Record<Socket,string> & {index:number; blocked:boolean; vehicle:string; x:number; frontZ:number; sideX:number; noseZ:number};
+type Bay = Record<Socket,string> & {index:number; blocked:boolean; vehicle:string; x:number; y?:number;rotation?:number;frontZ?:number; sideX?:number; noseZ?:number};
 // Each stripe owns one stop across its nose, one accessory and one reserved vehicle.
 // Coordinates are metres from the south wall. Allow the 3.71 m wide food truck.
 export function parking(db: Database, id: string): Bay[] {
+  const plan=commercialSite(db,id);
+  if(plan){
+    const bays=plan.bays.map(b=>({...b,blocked:false,vehicle:""}));
+    applyReservations(db,id,bays);
+    return bays;
+  }
   const site=lotSize(db,id);
   const count=site.bays;
   const b=db.prepare("SELECT build_width,build_height FROM restaurants WHERE id=?").get(id)!;
@@ -33,12 +40,16 @@ export function parking(db: Database, id: string): Bay[] {
     const b=bays[Number(row.bay_index)];
     if (b) b[row.slot as Socket]=String(row.sku);
   }
+  applyReservations(db,id,bays);
+  return bays;
+}
+
+function applyReservations(db:Database,id:string,bays:Bay[]){
   for(const row of db.prepare("SELECT bay_index,occupant FROM parking_reservations WHERE restaurant_id=?").all(id)){
-    const b=bays[Number(row.bay_index)];
+    const b=bays.find(b=>b.index===row.bay_index);
     // Keep personal identities out of layout snapshots.
     if (b) b.vehicle=String(row.occupant).startsWith("driver:") ? "driver"+b.index : String(row.occupant);
   }
-  return bays;
 }
 
 export function reserve(db: Database, id:string, occupant:string, optional=false) {
@@ -53,6 +64,7 @@ export function reserve(db: Database, id:string, occupant:string, optional=false
 }
 
 export function changeMount(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>) {
+  if(commercialSite(db,id))throw new ApiError(409,"Move or fit parking in the lot plan.");
   const index=body.bay;
   if(typeof index!=="number"||!Number.isInteger(index))throw new ApiError(400,"Choose a bay number.");
   const bay=parking(db,id)[index];
@@ -146,7 +158,7 @@ export function groundItem(reg:ContentRegistry,sku:string){
   }
   throw new ApiError(400,"This object needs a different placement surface.");
 }
-function bounds(reg:ContentRegistry,p:Prop){
+export function bounds(reg:ContentRegistry,p:Prop){
   const [w,d]=groundItem(reg,p.sku).span;
   return {x:p.x,z:p.z,...(p.rotation%180?{w:d,d:w}:{w,d})};
 }
@@ -170,6 +182,7 @@ export function changeLot(db:Database,reg:ContentRegistry,id:string,body:Record<
   const size=lotSize(db,id), bays=parking(db,id), props=lotProps(db,id);
   const action=body.action;
   if(action==="clear"){
+    if(commercialSite(db,id))throw new ApiError(409,"Clear obstructions in the lot plan.");
     const site=property(db,id);
     const o=site.obstacles.find(o=>o.id===body.id);
     if(!o)throw new ApiError(404,"Obstacle already cleared.");
@@ -185,6 +198,7 @@ export function changeLot(db:Database,reg:ContentRegistry,id:string,body:Record<
       throw new ApiError(409,"This site has no loan account.");
     return {costCents:-delta,ref:action};
   }
+  if(commercialSite(db,id))throw new ApiError(409,"Move outdoor furniture in the lot plan.");
   const old=props.find(p=>p.id===body.id);
   if(action==="place" && props.length>=outdoorLimit(size))
     throw new ApiError(409,"This lot holds up to "+outdoorLimit(size)+" outdoor pieces.");

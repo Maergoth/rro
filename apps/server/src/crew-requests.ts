@@ -178,8 +178,8 @@ export function crewCues(s:Snapshot,role:string,player:string):Cue[]{
       "There’s a line outside. Can you check our coverage before we open?",40);
     const cold=kitchen && s.kitchen.sideOrders?.find(i=>!i.hot && !i.cooking && !i.ready);
     if(cold)ask("cold",line,`Can you prep a batch of ${cold.label} before the first tickets come in?`,25);
-    if(role==="bartender" && s.bar?.inventory.some(i=>i.reserve>=i.unitMl && i.available+i.unitMl<=i.capacity))
-      ask("open-bar",["manager","server"],"Can you top up the well before the first round?",25);
+    if(role==="bartender" && s.bar?.inventory.some(i=>i.reserve>=i.unitMl && !i.available))
+      ask("open-bar",["manager","server"],"Can you replace the empty packs before the first round?",25);
     if(role==="dishwasher" && pit && !pit.dirty && !pit.clean)
       ask("open-pit",line,"Can you check the dish pit and wash up before we open?",20);
   }

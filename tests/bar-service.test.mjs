@@ -16,11 +16,11 @@ import {iceJobs} from "../dist/server/bar-ice.js";
 import {CrewPaths} from "../dist/server/crew-paths.js";
 import {barRecipe,barIds,inventory,judgePour} from "../dist/server/bar-stock.js";
 import {proteinStock} from "../dist/server/protein-stock.js";
-import {catalog} from "../dist/server/menu-board.js";
+import {catalog,softSlots} from "../dist/server/menu-board.js";
 import {setMenu} from "../dist/server/menu.js";
 import {checkCents,posAdjustment} from "../dist/server/pos-checks.js";
 import {DEFAULT_BAR_SHARE_BP,lastPay,payBarCommission,shiftPayroll} from "../dist/server/payroll.js";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {inspectCards,visualAnswer} from "./visual-inputs.mjs";
 import {train} from "../dist/server/training.js";
 import {seatParty,occupiedTables,partyTables} from "../dist/server/host-service.js";
 import {serverSections} from "../dist/server/server-sections.js";
@@ -31,9 +31,9 @@ import {setTableBlock} from "../dist/server/table-blocks.js";
 const reg=loadContent(),house="rr-harbor-light", beverage="server-beverage-discovery";
 function ideal(recipe){
   const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
-  return {pours,garnish:recipe.garnish,blendMs:recipe.blendMs};
+  return {pours,garnish:recipe.garnish,blendMs:recipe.blendMs,iceScoops:recipe.iceScoops,shakeStrokes:recipe.shakeStrokes};
 }
-function floor(t,trait,role="manager",size=2){
+function floor(t,trait,role="manager",size=2,partyId){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
   t.after(()=>{live.stop();db.close()});
@@ -50,7 +50,7 @@ function floor(t,trait,role="manager",size=2){
   live.heartbeat(account,shift);
   live.advancePrep(Date.now());
   limit.run(8,shift);
-  const party=live.createParty(shift,"npc",null,size,.1),effects=getFurnitureEffects(db,reg,house);
+  const party=live.createParty(shift,"npc",null,size,.1,partyId),effects=getFurnitureEffects(db,reg,house);
   const task=id=>db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
   if(trait)db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify([trait]),party);
   live.finishNpcWork(db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND activity_id='host-busser-arrival-dialogue'").get(party),house,effects,5);
@@ -95,6 +95,121 @@ function floor(t,trait,role="manager",size=2){
   const greet=()=>db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE party_id=? AND activity_id='server-contextual-greeting'").run(Date.now(),party);
   return {shift,db,live,party,worker,account,sessionToken,view,task,at,wellId,objectId,send,mix,order,glass,carry,serve,greet};
 }
+
+test("an open Berry cooler fills the matching seat ticket without a second charge",t=>{
+  const {greet,at,order,wellId,objectId,send,view,serve,party,db,glass}=floor(t);
+  greet();
+  at(objectId);
+  const ticket=order("berry",2),before=checkCents(db,party);
+  at(wellId);
+  const {ticketId}=send("bar.claim",{wellId,recipeId:"berry"});
+  t.mock.timers.tick(18_000);
+  const {carrying}=send("bar.keep",{ticketId,wellId,...ideal(barRecipe("berry")),destination:"carry"});
+  const table=view().parties.find(p=>p.id===party).tableObjectId;
+  at(table);
+  send("table.serve",{taskId:carrying,objectId:table});
+  const result=serve(carrying,[2]);
+  assert.ok(result.completed && !result.ringIn);
+  assert.equal(glass(ticket).status,"served");
+  assert.equal(checkCents(db,party),before);
+});
+
+test("an open cocktail stays in hand after Keep tray and a refused ID, then can follow the server to another table",t=>{
+  const {greet,at,view,wellId,send,task,party,db,shift,live,worker}=floor(t);
+  greet();
+  const other=live.createParty(shift,"npc",null,2,.1);
+  live.finishNpcWork(db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND activity_id='host-busser-arrival-dialogue'").get(other),
+    house,getFurnitureEffects(db,reg,house),5);
+  at(wellId);
+  const recipe=barRecipe("lager");
+  assert.ok(recipe.alcoholic);
+  const {ticketId}=send("bar.claim",{wellId,recipeId:recipe.id});
+  t.mock.timers.tick(18_000);
+  const {carrying:taskId}=send("bar.keep",{ticketId,wellId,...ideal(recipe),destination:"carry"});
+  const stock=view().bar.stock;
+  const carried=()=>view().tasks.find(t=>t.id===taskId);
+  assert.equal(carried().claimedByCharacterId,worker);
+  assert.equal(carried().context.drinks[0].glass,recipe.glass);
+  assert.equal(carried().context.drinks[0].color,recipe.color);
+  const show=id=>{
+    const objectId=view().parties.find(p=>p.id===id).tableObjectId;
+    at(objectId);
+    assert.equal(send("table.serve",{taskId,objectId}).partyId,id);
+    assert.equal(carried().partyId,id);
+    send("task.claim",{taskId,visual:true});
+  };
+  show(other); // Keep tray sends no action and must not commit the seat.
+  show(party);
+  const place=()=>send("task.action",{taskId,phase:1,inputs:[1]});
+  assert.throws(place,/ID/);
+  inspectCards(decision=>send("bar.id",{partyId:party,seat:1,...decision}));
+  db.prepare("UPDATE bar_ids SET age=19 WHERE party_id=? AND seat=1").run(party);
+  assert.throws(place,/ID/);
+  assert.equal(task(taskId).state,"claimed");
+  assert.equal(view().bar.orders.length,0);
+  show(other);
+  assert.throws(place,/ID/);
+  assert.equal(carried().context.drinks[0].id,recipe.id);
+  assert.deepEqual(view().bar.stock,stock);
+  const bin=view().cleanup.cans[0];
+  at(bin);
+  assert.equal(send("floor.discard",{taskId,canId:bin.id}).discarded,1);
+  assert.equal(task(taskId).state,"expired");
+  assert.equal(view().bar.orders.length,0);
+});
+
+test("releasing an unticketed glass abandons the glass without a phantom order at the bar",t=>{
+  const {at,view,wellId,send,task}=floor(t);
+  at(wellId);
+  const {ticketId}=send("bar.claim",{wellId,recipeId:"berry"});
+  t.mock.timers.tick(18_000);
+  const {carrying:taskId}=send("bar.keep",{ticketId,wellId,...ideal(barRecipe("berry")),destination:"carry"});
+  assert.equal(send("task.release",{taskId}).released,true);
+  assert.equal(task(taskId).state,"expired");
+  assert.equal(view().bar.orders.length,0);
+  assert.equal(view().bar.ready.length,0);
+});
+
+for(const fromPad of [false,true])test("A Berry cooler can go from "+(fromPad?"a pad":"the shaker")+" to hand to guest, then onto the check once",t=>{
+  const {greet,at,view,wellId,objectId,send,task,serve,party,db,worker,glass}=floor(t);
+  greet();
+  at(wellId);
+  const recipe=barRecipe("berry");
+  const {ticketId}=send("bar.claim",{wellId,recipeId:recipe.id});
+  t.mock.timers.tick(18_000);
+  const mix={ticketId,wellId,...ideal(recipe)};
+  const pickup={wellId,slot:4,preparedId:ticketId,destination:"carry"};
+  if(fromPad)assert.equal(send("bar.keep",{...mix,destination:"pass",slot:4}).slot,4);
+  const key=randomUUID();
+  const take=()=>fromPad?send("bar.claim",pickup,key):send("bar.keep",{...mix,destination:"carry"},key);
+  const {carrying}=take();
+  assert.ok(carrying);
+  assert.equal(take().carrying,carrying);
+  assert.equal(task(carrying).claimed_by_character_id,worker);
+  assert.equal(view().bar.ready.length,0);
+  const stock=view().bar.stock;
+  const before=checkCents(db,party);
+  const table=view().parties.find(p=>p.id===party).tableObjectId;
+  at(table);
+  assert.equal(send("table.serve",{taskId:carrying,objectId:table}).openDrink,true);
+  const served=serve(carrying,[2]);
+  assert.ok(served.completed && served.ringIn);
+  const pending=view().bar.orders.find(row=>row.partyId===party && row.pendingPriceCents);
+  assert.equal(pending.seat,2);
+  assert.equal(pending.status,"served");
+  assert.equal(checkCents(db,party),before);
+  const ring={partyId:party,seat:2,objectId,servedId:pending.id};
+  at(objectId);
+  assert.throws(()=>send("bar.order",{...ring,seat:1}),/seat/);
+  const id=randomUUID();
+  assert.equal(send("bar.order",ring,id).priceCents,pending.pendingPriceCents);
+  assert.ok(send("bar.order",ring,id).rungIn);
+  assert.throws(()=>send("bar.order",ring),/seat/);
+  assert.equal(glass(pending.id).price,pending.pendingPriceCents);
+  assert.equal(checkCents(db,party),before+pending.pendingPriceCents);
+  assert.deepEqual(view().bar.stock,stock);
+  assert.equal(view().bar.tickets.length,0);
+});
 
 function atManager(t){
   const f=floor(t,null,"bartender");
@@ -416,7 +531,7 @@ for(const action of ["substitute","refund","shipment"])test("table remedy during
   const base=checkCents(db,party),ticketId=order("peach-tea",2),first=glass(ticketId);
   const original=checkCents(db,party);
   assert.ok(original>base);
-  db.prepare("UPDATE bar_stock SET loaded=0,reserve=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item='peach'")
+  db.prepare("UPDATE bar_stock SET loaded=0,reserve=0,incoming=2000,arrives_at=? WHERE restaurant_id=? AND item='peach'")
     .run(Date.now()+20_000,house);
   const target=()=>view().bar.orders.find(row=>row.id===ticketId);
   assert.ok(target().shortage);
@@ -601,6 +716,8 @@ test("Every well recipe has a measurable pour and a timed finish",()=>{
     assert.equal(judgePour(recipe,input,30_000).score,100,id);
     assert.throws(()=>judgePour(recipe,input,0),{status:409});
     if(recipe.blendMs)assert.throws(()=>judgePour(recipe,{...input,blendMs:0},30_000),{status:400});
+    assert.throws(()=>judgePour(recipe,{...input,iceScoops:input.iceScoops?0:1},30_000),/ice/);
+    if(recipe.shakeStrokes)assert.throws(()=>judgePour(recipe,{...input,shakeStrokes:recipe.shakeStrokes-1},30_000),/shaking/);
   }
 });
 
@@ -624,7 +741,7 @@ test("every mixed recipe has products and a measured pour, with ordinary single-
   // exactly, even an empty bottle with a delivery already scheduled.
   db.prepare("DELETE FROM bar_stock WHERE restaurant_id=? AND item='soda'").run(house);
   db.prepare("UPDATE bar_stock SET loaded=0,reserve=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item='lime'").run(Date.now()+60_000,house);
-  assert.equal(stock().find(s=>s.id==="soda").available,10000);
+  assert.equal(stock().find(s=>s.id==="soda").available,2000);
   const lime=stock().find(s=>s.id==="lime");
   assert.deepEqual([lime.available,lime.reserve,lime.incoming],[0,0,1000]);
 });
@@ -678,7 +795,9 @@ test("an unticketed frozen cocktail debits once, pairs only with a verified orde
   assert.equal(db.prepare("SELECT count(*) n FROM bar_glasses WHERE party_id=?").get(party).n,0);
   at(objectId);
   assert.throws(()=>order(recipe.id),/ID/);
-  send("bar.id",{objectId,partyId:party,seat:1});
+  at(view().parties.find(p=>p.id===party).tableObjectId);
+  inspectCards(decision=>send("bar.id",{partyId:party,seat:1,...decision}));
+  at(objectId);
   db.prepare("UPDATE bar_ids SET age=25 WHERE party_id=? AND seat=1").run(party);
   db.prepare("UPDATE bar_stock SET loaded=0,reserve=0 WHERE restaurant_id=? AND item='rum'").run(house);
   const sale=order(recipe.id),other=order("peach-tea",2),original=glass(sale);
@@ -1041,13 +1160,62 @@ test("Another server can finish a partially delivered round after the runner lea
   assert.equal(checkCents(db,party),initial+JSON.parse(task(source).context_json).orderCents);
 });
 
+for(const [seed,flaw] of [[0,"expired"],[15,"portrait"],[18,"valid"],[9999,"underage"]]){
+  test("tableside ID inspection handles "+flaw+" documents, corrections and duplicate responses",t=>{
+    const {db,greet,at,objectId,send,view,order,party}=floor(t,"quiet","manager",2,"inspection-"+seed);
+    greet();
+    const table=view().parties.find(p=>p.id===party).tableObjectId;
+    const ask=(data={},key)=>send("bar.id",{partyId:party,seat:1,...data},key);
+    const mood=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(party).satisfaction;
+    const start=mood();
+    at(table);
+    const card=ask().idCard;
+    assert.deepEqual(ask().idCard,card);
+    assert.equal(card.today,"2027-04-16");
+    assert.equal(card.expires<card.today,flaw==="expired");
+    assert.equal(card.photoKey!==party+"/0",flaw==="portrait");
+    assert.equal(card.born>"2006-04-16",flaw==="underage");
+    const wrong={idNumber:card.number,idDecision:flaw==="valid"?"refuse":"accept"};
+    at(objectId);
+    assert.throws(()=>ask(wrong),/in person/);
+    assert.throws(()=>order("lager"),/ID/);
+    at(table);
+    const correction=ask(wrong);
+    assert.equal(correction.idResult.correct,false);
+    assert.deepEqual(ask(wrong).idCard,card);
+    assert.equal(mood(),start-3);
+    assert.equal(view().bar.ids.length,0);
+    const key=randomUUID(),right={idNumber:card.number,idDecision:flaw==="valid"?"accept":"refuse"};
+    const answer=ask(right,key);
+    assert.deepEqual(ask(right,key),answer);
+    assert.equal(answer.idResult.correct,true);
+    assert.throws(()=>ask(right),{status:409});
+    if(flaw==="expired" || flaw==="portrait"){
+      assert.equal(answer.idResult.allowed,false);
+      assert.notEqual(answer.idCard.number,card.number);
+      assert.equal(view().bar.ids.length,0);
+      assert.equal(inspectCards(ask).idResult.allowed,true);
+    }else assert.equal(answer.idsChecked,true);
+    assert.equal(mood(),start-3);
+    assert.equal(view().bar.ids[0].allowed,flaw!=="underage");
+    assert.equal(db.prepare("SELECT count(*) n FROM bar_id_presentations WHERE party_id=?").get(party).n,0);
+    at(objectId);
+    if(flaw==="underage"){
+      assert.throws(()=>order("lager"),/21/);
+      assert.ok(order("peach-tea"));
+    }else assert.ok(order("lager"));
+  });
+}
+
 test("A POS round requires an open check, enforces ID and cutoff, and retains price and deadline through a discarded tray",t=>{
   const {shift,party,db,greet,at,objectId,send,order,mix,carry,serve,view,glass}=floor(t);
   at(objectId);
   assert.throws(()=>order("lager"),{status:409});
   assert.equal(Number(greet().changes),1);
   assert.throws(()=>order("lager"),/ID/);
-  send("bar.id",{objectId,partyId:party,seat:1});
+  at(view().parties.find(p=>p.id===party).tableObjectId);
+  inspectCards(decision=>send("bar.id",{partyId:party,seat:1,...decision}));
+  at(objectId);
   db.prepare("UPDATE bar_ids SET age=19 WHERE party_id=? AND seat=1").run(party);
   assert.throws(()=>order("lager"),/21/);
   db.prepare("UPDATE bar_ids SET age=25 WHERE party_id=? AND seat=1").run(party);
@@ -1133,12 +1301,12 @@ test("the office lists just the unmade drinks and nets reserves and incoming sto
   const need=()=>barOffice(db,house,shift).stock.find(row=>row.id==="peach").demand;
   assert.equal(need(),undefined);
   db.prepare("UPDATE bar_stock SET loaded=10,reserve=0 WHERE restaurant_id=? AND item='peach'").run(house);
-  assert.deepEqual(need(),{count:2,ml:90,shortMl:80,units:1,labels:[recipe.label]});
+  assert.deepEqual(need(),{count:2,ml:90,shortMl:90,units:1,labels:[recipe.label]});
   const buy=()=>barPurchase(db,house,{action:"barStock",item:"peach",count:1},Date.now());
   buy();
   assert.throws(buy,/on the way/);
   assert.equal(need().units,0);
-  assert.equal(need().shortMl,80,"not yet delivered");
+  assert.equal(need().shortMl,90,"the 10 ml remainder cannot cover a single serving");
   t.mock.timers.tick(60_000);
   assert.equal(need().shortMl,0);
   assert.equal(need().count,2);
@@ -1179,7 +1347,7 @@ test("A delayed shipment does not block another guest's ready ingredients",t=>{
   greet();
   at(objectId);
   const held=order("vanilla-shake"),next=order("berry-shake",2);
-  db.prepare("UPDATE bar_stock SET reserve=0,loaded=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item='vanilla'")
+  db.prepare("UPDATE bar_stock SET reserve=0,loaded=0,incoming=2000,arrives_at=? WHERE restaurant_id=? AND item='vanilla'")
     .run(Date.now()+60_000,house);
   const jobs=()=>barJobs(db,shift,house,[wellId],Date.now(),false);
   assert.equal(jobs()[0].barJob.id,next);
@@ -1371,6 +1539,51 @@ test("A staffed well prepares a real order and a coworker collects it before del
   assert.deepEqual([...seen],["waiting","ready","carried","served"]);
   assert.equal(db.prepare("SELECT state FROM service_tasks WHERE id=?").get(glass(id).tray).state,"completed");
 });
+test("old overfilled wells return paid stock to the rack and carry a partial pack into one order",t=>{
+  const {db}=floor(t);
+  const read=()=>inventory(db,house,Date.now()).find(p=>p.id==="lager");
+  const balance=()=>db.prepare("SELECT treasury_cents n FROM restaurants WHERE id=?").get(house).n;
+  const buy=()=>barPurchase(db,house,{action:"barStock",item:"lager",count:1},Date.now());
+  db.prepare("UPDATE bar_stock SET loaded=9500,reserve=1000 WHERE restaurant_id=? AND item='lager'").run(house);
+  const old=read(),start=balance();
+  assert.deepEqual([old.available,old.reserve,old.creditMl,old.creditCents,old.cents],[2000,8000,500,310,1240]);
+  assert.deepEqual(read(),old,"reading again must not issue the credit twice");
+  buy();
+  assert.equal(balance(),start-930);
+  assert.throws(buy,/way/);
+  assert.deepEqual([read().incoming,read().creditMl],[2000,undefined]);
+  t.mock.timers.tick(60_000);
+  assert.equal(read().reserve,10000);
+  buy();
+  assert.equal(balance(),start-930-1240);
+});
+
+test("NPC and manual swaps recheck the pack at completion and never waste a recent replacement",t=>{
+  const {db,shift,wellId,send,greet,at,objectId,order}=floor(t);
+  const peach=()=>inventory(db,house,Date.now()).find(p=>p.id==="peach");
+  const set=ml=>db.prepare("UPDATE bar_stock SET loaded=? WHERE restaurant_id=? AND item='peach'").run(ml,house);
+  greet();at(objectId);
+  order("peach-tea");
+  set(10);
+  const job=barJobs(db,shift,house,[wellId],Date.now(),false)[0].barJob;
+  assert.deepEqual([job.restock,job.ms],["peach",20_000]);
+  const finish=()=>npcMix(db,shift,house,"npc/bartender",3,job,Date.now(),assert.fail);
+  at(wellId);
+  const {loadId}=send("bar.restock",{wellId,item:"peach"});
+  t.mock.timers.tick(job.ms);
+  finish();
+  assert.deepEqual([peach().available,peach().reserve],[2000,2000]);
+  set(1955);
+  finish();
+  assert.throws(()=>send("bar.restock",{wellId,item:"peach",loadId}),/replaced/);
+  assert.deepEqual([peach().available,peach().reserve],[1955,2000]);
+  const next=send("bar.restock",{wellId,item:"peach"});
+  set(1910);
+  t.mock.timers.tick(20_000);
+  const done=send("bar.restock",{wellId,item:"peach",loadId:next.loadId});
+  assert.deepEqual([done.discardedMl,peach().available,peach().reserve],[1910,2000,0]);
+});
+
 test("The office orders finite bottles, charges once and can retire an extra without changing the main menu",t=>{
   const {db,at,wellId,send,greet,objectId,order}=floor(t);
   const office=()=>barOffice(db,house);
@@ -1379,12 +1592,18 @@ test("The office orders finite bottles, charges once and can retire an extra wit
   const price=bottle().cents,start=balance(),qty=bottle().unitMl;
   const restock=()=>send("bar.restock",{item:"rum",wellId});
   at(wellId);
-  const {loadId}=restock();
-  assert.equal(bottle().available,qty);
+  assert.ok(office().stock.every(p=>p.unitMl===2000&&p.capacity===2000&&p.available===2000&&p.reserve===4000));
+  assert.equal(price,Math.round(1840*2000/750));
+  assert.throws(restock,/already full/);
+  db.prepare("UPDATE bar_stock SET loaded=1000 WHERE restaurant_id=? AND item='rum'").run(house);
+  const {loadId,discardMl,durationMs}=restock();
+  assert.deepEqual([discardMl,durationMs,bottle().available,bottle().reserve],[1000,20_000,1000,4000]);
   t.mock.timers.tick(20_000);
-  send("bar.restock",{item:"rum",wellId,loadId});
-  assert.equal(bottle().available,2*qty);
-  assert.throws(restock,/room/);
+  const {discardedMl,discardedCents}=send("bar.restock",{item:"rum",wellId,loadId});
+  assert.deepEqual([discardedMl,discardedCents,bottle().available,bottle().reserve],[1000,Math.round(price/2),2000,2000]);
+  assert.equal(balance(),start,"paid inventory was consumed, not charged again");
+  assert.throws(restock,/already full/);
+  assert.throws(()=>send("bar.restock",{item:"rum",wellId,loadId}),/interrupted/);
   const purchase=()=>barPurchase(db,house,{action:"barStock",item:"rum",count:3},Date.now());
   purchase();
   assert.equal(balance(),start-3*price);
@@ -1399,13 +1618,79 @@ test("The office orders finite bottles, charges once and can retire an extra wit
   assert.throws(()=>order(retired.id),/off the menu/);
 });
 
+for(const gun of [false,true])test("Direct hand carry from "+(gun?"soda gun":"fountain")+" skips the counter and debits once",t=>{
+  const {at,send,view,task,worker,party,shift,live,greet,serve}=floor(t);
+  greet();
+  const venue=view(),stationId=venue.layout.objects.find(o=>o.definitionId===(gun?"bar-well":"service-station")).id;
+  const line=venue.softDrinks.findIndex(d=>d.id!=="water"),choice=venue.softDrinks[line];
+  const item=choice.id==="sparkling"?"sparkling-water":choice.id;
+  const stock=()=>view().bar.stock[item],before=stock();
+  at(stationId);
+  const {taskId}=send("floor.pour",{stationId,drink:choice.id,line});
+  const ms=choice.ml*choice.msPerMl,key=randomUUID();
+  t.mock.timers.tick(ms+1000);
+  const keep=()=>send("task.action",{taskId,phase:0,destination:"carry",iceScoops:0,pours:[{inputs:[0,ms],elapsedMs:ms}]},key);
+  const {carrying}=keep();
+  assert.ok(carrying);
+  assert.equal(keep().carrying,carrying);
+  assert.equal(task(carrying).claimed_by_character_id,worker);
+  assert.equal(stock(),before-(gun?choice.ml:0));
+  assert.equal(view().bar.ready.length,0);
+  const held=()=>view().tasks.find(t=>t.id===carrying).context.drinks;
+  const [cup]=held();
+  assert.equal(cup.id,choice.id);
+  if(gun){
+    assert.equal(cup.glass,"tall");
+    assert.equal(cup.color,choice.color);
+    assert.equal(cup.iceScoops,0);
+  }
+  const objectId=view().parties.find(p=>p.id===party).tableObjectId;
+  at(objectId);
+  const offer=()=>send("table.serve",{taskId:carrying,objectId});
+  assert.ok(offer().keptOnTray);
+  const order=live.createTask(shift,beverage,party,null,{part:"refill",refillSeat:0,drinkId:cup.slot,board:JSON.parse(task(carrying).context_json).board});
+  assert.equal(offer().partyId,party);
+  assert.deepEqual(held(),[cup]);
+  assert.ok(serve(carrying,[1]).completed);
+  assert.equal(task(order).state,"completed");
+  assert.equal(stock(),before-(gun?choice.ml:0));
+});
+
+test("a single hand pickup leaves a multi-guest soft drink round available for a tray",t=>{
+  const {at,send,view,task,party,shift,live,greet}=floor(t);
+  greet();
+  const venue=view(),stationId=venue.layout.objects.find(o=>o.definitionId==="service-station").id;
+  const line=venue.softDrinks.findIndex(d=>d.id!=="water"),choice=venue.softDrinks[line];
+  const order=live.createTask(shift,beverage,party,null,{drinkId:choice.id});
+  const pour=()=>send("floor.pour",{stationId,drink:choice.id,line}).taskId;
+  const ctx=id=>JSON.parse(task(id).context_json);
+  const ms=choice.ml*choice.msPerMl;
+  at(stationId);
+  const taskId=pour();
+  assert.equal(ctx(taskId).roundId,order);
+  t.mock.timers.tick(ms+1000);
+  const {carrying}=send("task.action",{taskId,phase:0,destination:"carry",pours:[{inputs:[0,ms],elapsedMs:ms}]});
+  assert.equal(ctx(carrying).drinkTray,1);
+  assert.equal(ctx(carrying).roundId,undefined);
+  const objectId=venue.parties.find(p=>p.id===party).tableObjectId;
+  at(objectId);
+  assert.ok(send("table.serve",{taskId:carrying,objectId}).keptOnTray);
+  const bin=view().cleanup.cans[0];
+  at(bin);
+  send("floor.discard",{taskId:carrying,canId:bin.id});
+  at(stationId);
+  assert.equal(ctx(pour()).roundSize,2);
+});
+
 for(const gun of [false,true])test("Physical "+(gun?"soda gun":"fountain")+" validates tap, time, position and open pours without an order",t=>{
   const {at,wellId,send,view,carry}=floor(t);
   const venue=view();
   const unit=venue.layout.objects.find(o=>o.definitionId===(gun?"bar-well":"service-station"));
   assert.ok(venue.softDrinks.length>=4);
   assert.ok([4,10].includes(unit.softDrinkCapacity));
-  const line=2,choice=venue.softDrinks[line],stationId=unit.id;
+  const line=venue.softDrinks.findIndex(d=>d.id!=="water"),choice=venue.softDrinks[line],stationId=unit.id;
+  const item=choice.id==="sparkling"?"sparkling-water":choice.id;
+  const stock=()=>view().bar.stock[item],initial=stock(),ml=gun?choice.ml:0;
   const open=(extra={})=>send("floor.pour",{stationId,drink:choice.id,line,...extra});
   at(gun?venue.layout.objects.find(o=>o.definitionId==="service-station").id:wellId);
   assert.throws(()=>open(),{status:409});
@@ -1418,13 +1703,14 @@ for(const gun of [false,true])test("Physical "+(gun?"soda gun":"fountain")+" val
     const ticket=view().tasks.find(job=>job.id===taskId);
     assert.equal(ticket.steps.length,1);
     const step=ticket.steps[0],ms=choice.ml*choice.msPerMl;
-    const keep=tapSlot=>send("task.action",{taskId,phase:0,tapSlot,pours:[{inputs:[0,ms],action:step.actions[0],elapsedMs:ms}]});
+    const keep=tapSlot=>send("task.action",{taskId,phase:0,tapSlot,iceScoops:0,pours:[{inputs:[0,ms],action:step.actions[0],elapsedMs:ms}]});
     assert.throws(()=>keep(3),/elapsed time/);
     t.mock.timers.tick(ms+100);
     return keep;
   };
   const first=mix();
   assert.ok(first(3).completed);
+  assert.equal(stock(),initial-ml);
   const ready=()=>view().tasks.filter(job=>job.context.dispenserId===stationId && job.context.drinkOnly);
   assert.equal(ready().length,1);
   assert.equal(ready()[0].context.dispensedSlot,3);
@@ -1433,10 +1719,104 @@ for(const gun of [false,true])test("Physical "+(gun?"soda gun":"fountain")+" val
   const next=mix();
   assert.throws(()=>next(3),/empty spot/);
   assert.throws(()=>next(0),/empty spot/);
+  assert.equal(stock(),initial-ml);
   assert.ok(next(6).completed);
+  assert.equal(stock(),initial-2*ml);
   if(gun){
-    assert.deepEqual(view().bar.ready.filter(r=>r.wellId===wellId).map(r=>r.slot).sort(),[3,6]);
+    const staged=view().bar.ready.filter(r=>r.wellId===wellId);
+    assert.deepEqual(staged.map(r=>r.slot).sort(),[3,6]);
+    assert.ok(staged.every(r=>r.drinkId===choice.id && r.color===choice.color && r.iceScoops===0));
     carry(ready()[0].id);
     assert.equal(view().bar.ready.length,1);
+    assert.equal(stock(),initial-2*ml);
   }
+});
+
+const lines=[...softSlots.keys()];
+for(let offset=0;offset<lines.length;offset+=4)test("Bar gun meters installed products "+(offset+1)+"–"+(offset+4)+" including time aimed off the glass",t=>{
+  const {db,worker,at,wellId,view,send}=floor(t);
+  setMenu(db,house,worker,{mains:["house"],drinks:lines.slice(offset,offset+4),variations:{},bulk:false});
+  at(wellId);
+  const menu=view().softDrinks;
+  assert.deepEqual(menu.map(c=>c.slot),lines.slice(offset,offset+4));
+  for(const [line,choice] of menu.entries()){
+    const {taskId}=send("floor.pour",{stationId:wellId,drink:choice.id,line});
+    const item=choice.id==="sparkling"?"sparkling-water":choice.id,expected={...view().bar.stock};
+    const aimed=choice.msPerMl*choice.ml,elapsedMs=aimed+choice.msPerMl*50;
+    const ice=view().bar.ice[wellId].remaining;
+    const payload={taskId,phase:0,tapSlot:line+1,iceScoops:1,pours:[{inputs:[0,aimed],elapsedMs}]};
+    const key=randomUUID();
+    t.mock.timers.tick(6500);
+    const receipt=send("task.action",payload,key);
+    assert.equal(receipt.dispensedMl,choice.ml+50);
+    assert.equal(receipt.missedMl,50);
+    assert.equal(send("task.action",payload,key).dispensedMl,choice.ml+50);
+    assert.equal(view().bar.ice[wellId].remaining,ice-1);
+    assert.throws(()=>send("task.action",payload),/Start pouring/);
+    if(item!=="water")expected[item]-=choice.ml+50;
+    assert.deepEqual(view().bar.stock,expected);
+  }
+});
+
+test("Bar gun rejects invalid streams and conflicting stock without taking the last glass or the pad",t=>{
+  const {db,worker,at,wellId,view,send,task}=floor(t);
+  const setRecipe=soda=>setMenu(db,house,worker,{mains:["house"],drinks:["soda"],variations:{soda},bulk:false});
+  setRecipe("cola");
+  at(wellId);
+  const {taskId}=send("floor.pour",{stationId:wellId,drink:"cola",line:0});
+  const act=payload=>send("task.action",{taskId,phase:0,tapSlot:1,iceScoops:1,...payload});
+  const keep=(elapsedMs=1600,onTarget=1500)=>act({pours:[{inputs:[0,onTarget],elapsedMs}]});
+  setRecipe("lemonade");
+  t.mock.timers.tick(7000);
+  assert.throws(()=>act({inputs:[0,1500]}),/measured pour/);
+  assert.throws(()=>keep(5001),/measured pour/);
+  assert.throws(()=>keep(200,0),/measured pour/);
+  assert.throws(()=>keep(100),/duration/);
+  assert.equal(view().bar.stock.cola,2000);
+  const load=ml=>db.prepare("UPDATE bar_stock SET loaded=? WHERE restaurant_id=? AND item='cola'").run(ml,house);
+  load(310);
+  assert.throws(()=>keep(),/Restock Cola/);
+  assert.equal(view().bar.stock.cola,310);
+  load(330);
+  const reservation=send("bar.claim",{wellId,recipeId:"cherry-cola"}).ticketId;
+  assert.throws(()=>keep(),/reserved/);
+  assert.equal(view().bar.stock.cola,330);
+  send("bar.release",{wellId,ticketId:reservation});
+  load(0);
+  assert.throws(()=>keep(),/Restock Cola/);
+  assert.equal(task(taskId).state,"claimed");
+  assert.equal(view().bar.ready.length,0);
+  const loadId=send("bar.restock",{item:"cola",wellId}).loadId;
+  t.mock.timers.tick(20000);
+  send("bar.restock",{item:"cola",wellId,loadId});
+  assert.equal(keep().dispensedMl,320);
+  const bar=view().bar;
+  assert.deepEqual([bar.stock.cola,bar.stock.lemonade,bar.stock.soda,bar.ready.length],[1680,2000,2000,1]);
+});
+
+test("Bar gun replaces one supply charge on a completed round and preserves the other guest's costs",t=>{
+  const {db,worker,live,party,shift,at,wellId,view,send,task,carry}=floor(t,"quiet");
+  setMenu(db,house,worker,{mains:["house"],drinks:["soda"],variations:{soda:"cola"},bulk:false});
+  db.prepare(`UPDATE party_orders SET drink_id='soda',guest_voice=json_set(
+    json_remove(guest_voice,'$.npcChoice','$.npcDrinks','$.plan.opening'),'$.board.variations.soda','cola') WHERE party_id=?`).run(party);
+  const order=live.createTask(shift,beverage,party,null,{drinkId:"soda",openingRound:true,drinkSeats:[1,2]});
+  const ticket=()=>JSON.parse(task(order).context_json);
+  const before=ticket();
+  assert.ok(before.menuSupplyCents>0);
+  at(wellId);
+  const {taskId}=send("floor.pour",{stationId:wellId,drink:"cola",line:0});
+  t.mock.timers.tick(1500);
+  send("task.action",{taskId,phase:0,tapSlot:1,iceScoops:0,pours:[{inputs:[0,1500],elapsedMs:1500}]});
+  assert.equal(view().bar.stock.cola,1700);
+  const tray=view().tasks.find(job=>job.context.pourId===taskId);
+  assert.equal(tray.context.drinkTray,2);
+  carry(tray.id);
+  const objectId=view().parties.find(p=>p.id===party).tableObjectId;
+  at(objectId);
+  assert.ok(send("table.serve",{taskId:tray.id,objectId}).openDrink);
+  send("task.action",{taskId:tray.id,phase:1,inputs:[1,2]});
+  assert.equal(task(order).state,"completed");
+  assert.equal(ticket().menuSupplyCents,before.menuSupplyCents/2);
+  assert.equal(ticket().orderCents,before.orderCents);
+  assert.equal(view().bar.stock.cola,1700);
 });

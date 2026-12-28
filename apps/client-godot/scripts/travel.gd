@@ -32,6 +32,8 @@ var request_number:=0
 var players
 const Threshold=preload("res://scripts/home_threshold.gd")
 var threshold:Threshold
+var lot_editor
+var tour
 var dining
 var services
 var places_pending:=false
@@ -102,6 +104,7 @@ func attach(view) -> void:
 	street.energy.sending=false
 	street.boarded.connect(choose_destination)
 	street.shop_homes_requested.connect(shop_homes)
+	street.build_requested.connect(build_on_site)
 	street.back.connect(street_back)
 	street.garage_request.connect(garage_request)
 	street.directory_requested.connect(read_directory)
@@ -145,11 +148,23 @@ func set_profile(view) -> void:
 	view.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
 func read_directory(channel:String,employer:Dictionary={}) -> void:
 	if leaving or loading or street.choosing:return
+	if channel=="sign":
+		if street.driving or not street.realty.target or street.frozen:return
+		employer=street.realty.target
 	street.auto_phone=channel=="phone" and street.automatic and street.hud.can_phone()
 	street.frozen=true
 	street.release()
 	street.hud.hide()
-	game.read_local(channel,resume_directory,street.realty.target if channel=="sign" else employer,street.lens,street.photo_input)
+	if channel=="sign" and players:
+		# A player can get out and inspect the sign between presence ticks.
+		await players.confirm_walk()
+		if leaving or not is_instance_valid(street):return
+		if street.driving or street.realty.target!=employer:
+			resume_directory()
+			return
+	if channel=="sign" and street.tour_place.has("apartmentFloor") and street.tour_place.id=="tour-"+str(int(employer.lot)):
+		employer=employer.merged({"apartmentFloor":street.tour_place.apartmentFloor},true)
+	game.read_local(channel,resume_directory,employer,street.lens,street.photo_input)
 
 func shop_homes() -> void:
 	if leaving or loading or not street.driving or (ride and ride.rider):return
@@ -164,7 +179,23 @@ func shop_homes() -> void:
 		street.hud.tell("For-sale signs hidden")
 
 
+func start_tour(data:Dictionary) -> void:
+	if leaving or loading or not street or street.driving:return
+	if is_instance_valid(tour):tour.finish()
+	tour=preload("res://scripts/open_house.gd").new()
+	add_child(tour)
+	tour.start(self,data)
+
+func build_on_site(site:Dictionary) -> void:
+	if loading or leaving or street.frozen or is_instance_valid(lot_editor):return
+	street.nearest()
+	if street.build_site.get("id")!=site.id or street.driving or street.automatic or street.seated or street.arrival:return
+	lot_editor=preload("res://scripts/street_build.gd").new()
+	add_child(lot_editor)
+	lot_editor.start(self,site)
+
 func refresh_homes(completed:Callable) -> void:
+	if is_instance_valid(tour):tour.finish()
 	# Only a change of address needs new GPS places. Keep the street,
 	# passengers, and every unrelated vehicle in the current session.
 	game.api.post_json(PATH,{"action":"frontage","regionId":region},func(ok:bool,data:Dictionary,_code:int):
@@ -439,6 +470,10 @@ func park_received(ok:bool,result:Dictionary,_code:int) -> void:
 
 func arrive(place:Dictionary) -> void:
 	if leaving or loading:return
+	if place.get("tour",false):
+		if is_instance_valid(tour):tour.open_door()
+		else:street.resume_trip("Check the sign again for availability.")
+		return
 	if waiting:
 		queued=place
 		return
@@ -509,6 +544,9 @@ func admitted(ok:bool,data:Dictionary,_code:int,cached:Dictionary={}) -> void:
 
 func cross_door(data:Dictionary) -> void:
 	loading=false
+	if data.get("tour",false):
+		tour.enter()
+		return
 	var crossing:={"session":data,"street":street,"view":threshold.take(data)}
 	finish(game.open_address.bind(region,data.ownerId,crossing))
 
@@ -532,20 +570,30 @@ func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) 
 	if ok:preload("res://scripts/health_strip.gd").sync(game,data)
 	if leaving or not is_instance_valid(street) or not street.recovering:return
 	if not ok and (code==0 or code>=500) and attempt<2:
-		street.hud.tell("Car flooded   ·   Reconnecting for tow…")
+		street.hud.tell("Checking tow status   ·   Reconnecting…")
 		street.hud.refresh(0.)
 		get_tree().create_timer(1.+attempt).timeout.connect(send_tow.bind(body,attempt+1))
 		return
-	var notice:String=data.get("error",{}).get("message","Couldn’t confirm tow. Checking saved parking.")
+	# Only a first, definitive shoreline rejection can restore the last
+	# dry pose. After a lost acknowledgement the server may have towed us.
+	if not ok and code==400 and attempt==0 and street.return_to_bank():
+		loading=false
+		players.last_point=Vector2.INF
+		players.clock=0.
+		return
+	var notice:="Couldn’t confirm tow   ·   Check your car’s saved location"
+	if code==400 and attempt==0:notice="Returned to saved parking   ·   No flood damage added"
+	elif code==409:notice="Driver or car changed   ·   Checking saved parking"
 	var slot:Dictionary=data.get("parking",{})
 	if ok:
 		var home_curb:bool=slot.kind=="street" and street.places.any(func(p):return p.kind=="home" and p.mine and Vector2(p.x,p.z).distance_to(Vector2(slot.x,slot.z))<8.)
-		var where:="home" if slot.kind=="garage" or home_curb else "to Motor Row"
-		notice="Flooded   ·   Towed %s   ·   %d%% damage   ·   Repair $%.2f"%[where,data.damage,data.repairCents/100.]
+		var where:="home" if slot.kind=="garage" or home_curb or data.regionId!=region else "to Motor Row"
+		notice="Flooded   ·   Towed %s   ·   %d%% damage   ·   Repair quote $%.2f"%[where,data.damage,data.repairCents/100.]
 	# Reload the authoritative street if the driver moved districts, changed
 	# houses elsewhere, or lost the connection and cannot confirm the move.
 	if not ok or data.regionId!=region or (slot.kind=="garage" and not street.places.any(func(p):return p.id==slot.placeId and p.mine)):
 		leaving=true
+		game.car_context={}
 		street.release()
 		game.step_outside("",data.get("regionId",region))
 		game.travel.tow_notice=notice

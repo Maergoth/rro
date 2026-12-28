@@ -115,15 +115,18 @@ static func fsr_enabled() -> bool:
 static func temporal() -> bool:
 	return dlss_enabled() or fsr_enabled()
 
+static func release_generation(view:SubViewport) -> void:
+	if generation.source==view:generation.stop()
+	elif generation_available and view.call("get_frame_generation"):
+		view.call("set_frame_generation",false)
+
 static func configure_room(view: SubViewport, live: bool) -> void:
 	if not fsr_available:return
-	# Only a live restaurant supplies motion vectors for the window. A preview
-	# must never take over Streamline's single presentation context.
+	# The active street, shift or home supplies the window's motion vectors.
+	# A preview must never take over Streamline's single presentation context.
 	var requested:bool=generation_available and dlss_enabled() and values.get("frame_gen",false)
 	var generate:bool=live and requested and not generation.paused
-	if not generate and generation.source==view:generation.stop()
-	if generation_available and view.call("get_frame_generation") and not generate:
-		view.call("set_frame_generation",false)
+	if not generate:release_generation(view)
 	if temporal() and (live or not requested):
 		view.msaa_3d = Viewport.MSAA_DISABLED
 		view.scaling_3d_scale = RATIOS[values.dlss if dlss_enabled() else values.fsr]
@@ -144,7 +147,9 @@ static func reset_upscaling() -> void:
 	values.sharpness = 50
 
 static func reset_appearance() -> void:
-	for key in APPEARANCE:values[key] = 1
+	values.ink = 1
+	values.cel = 1
+	values.rim = 0
 
 static func preset(name: String) -> void:
 	for i in QUALITY.size():
@@ -269,6 +274,7 @@ static func apply_quality(window: Window) -> void:
 	preload("res://runtime3d/normal_pages.gd").refresh(shader_settings)
 	preload("res://scripts/outdoor_surfaces.gd").refresh(values.surfaces)
 	preload("res://scripts/meal_finish.gd").refresh(values.surfaces)
+	preload("res://scripts/bar_optics.gd").refresh(values.surfaces)
 	var tree := window.get_tree()
 	tree.call_group("cel_passes","refresh_ink")
 	tree.call_group("room_lights","refresh_lighting")

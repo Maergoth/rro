@@ -246,7 +246,7 @@ func crosshatched() -> bool:
 
 func action_caption(heated: bool) -> String:
 	match technique:
-		"baste":return "Lift steak" if heated else "Start basting"
+		"baste":return "Lift cut" if heated else "Start basting"
 		"onion":return "Lift onions" if heated else "Finish onions"
 	return "Finish" if heated else "Start grilling"
 
@@ -352,8 +352,13 @@ func _check_sear() -> void:
 		return
 	# Practice has an independent heat clock for each burner.
 	var ratio:=float(_browning(now))/maxf(1.,float(_game.target))
-	var current:=roundi(40+(temperature_target-40)*ratio)
+	var current:=practice_temperature(ratio)
 	show_reading(current,ratio>=.5,CHECK_COOLDOWN_MS)
+
+func practice_temperature(ratio:float) -> int:
+	var start:=int(_game.get("startTempF",temperature_target if technique=="baste" else 40))
+	var rise:=int(_game.get("tempRiseF",2 if technique=="baste" else temperature_target-start))
+	return roundi(start+rise*ratio)
 
 func restore_check(wait_ms:int) -> void:
 	check_ready=Time.get_ticks_msec()+clampi(wait_ms,0,CHECK_COOLDOWN_MS)
@@ -868,8 +873,10 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: b
 		Dish.onions(self,center,.89*k,heat,deg_to_rad(turn))
 	elif method=="baste":
 		Dish.skillet(self,center,k,heat)
-		if not Dish.grill_piece(self,center,k*.75,.4+.16*heat,0.,true,family,art):
-			_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55,true)
+		var finish:=float(order.get("searedLevel",8))/12.
+		var marked:bool=order.get("searedMarks","parallel")!="none"
+		if not Dish.grill_piece(self,center,k*.75,finish,0.,marked,family,art):
+			_draw_cut(center,clampf(finish,0.,1.),Vector2.ONE*k*.55,marked)
 		var tint:=Color("fff7ac").lerp(Color("f3911f"),clampf(heat*.74,0.,1.)).lerp(Color("5f2814"),clampf((heat-.92)*1.58,0.,1.))
 		for j in 3:
 			var y: float=(j-1)*11.

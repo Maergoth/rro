@@ -312,6 +312,7 @@ func _fill(tray:MeshInstance3D,row:Dictionary,ctx:Dictionary) -> void:
 	var handed:Array=ctx.get("handedOut",[])
 	var meals:Array=ctx.get("meals",row.get("meals",[]))
 	var beverages:Array=ctx.get("drinks",[])
+	if not size and ctx.get("drinkOnly") and beverages.size()==1:tray.set_meta("hand_glass",true)
 	# The balance step uses command order, which can interleave plates
 	# and drinks from separate tickets. Keep their input indices intact.
 	if ctx.has("balanceItems"):
@@ -371,7 +372,12 @@ func pose(view,worker: Dictionary) -> void:
 		# head tilt on both the mesh and its offset, retaining body yaw.
 		var offset:=Vector3(.234,-.39,-.46)
 		var factor:=.84
-		if tray.name=="StockTote":
+		# Hold a loose glass higher than the wide serving tray. A short rocks
+		# glass on the tray's centerline otherwise disappears below eye level.
+		if tray.get_meta("hand_glass",false):
+			offset=Vector3(.219,-.257,-.478)
+			factor=1.
+		elif tray.name=="StockTote":
 			offset=Vector3(.203,-.39,-.48)
 			factor=.75
 		elif tray.name=="RefuseBag":

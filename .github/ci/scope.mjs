@@ -9,7 +9,8 @@ const launcher = new Set([
   ...["ClientLauncher.cs", "ServerLauncher.cs", "PackageCredits.cs", "ServerPerformance.cs", "ServerRemote.cs",
     "remote-admin/bridge.mjs", "remote-admin/index.html", "remote-admin/app.css", "remote-admin/app.js",
     "share-bootstrap.ps1", "share-update.ps1", "share-windows.py", "check-share-windows.py",
-    "windows_patch.py", "windows_notices.py", "desktop.mjs", "check-installed-account.gd"]
+    "windows_patch.py", "windows_notices.py", "windows_client.py", "check-packaged-client.py",
+    "desktop.mjs", "check-installed-account.gd"]
     .map(file => "tools/three/" + file)
 ]);
 const windowsTests = "desktop-launcher launcher-release-handoff remote-admin windows-client-launcher update-delta update-patch update-retention update-retention-server".split(" ");
@@ -59,7 +60,8 @@ export function selectChecks(files) {
     } else if (/^docs\/.+\.md$/.test(path)) {
       continue;
     } else if (/^apps\/client-godot\/(?:scripts\/[\w/-]+\.(?:gd|gdshader|gdshaderinc|tscn)(?:\.uid)?|main\.tscn)$/.test(path) ||
-               /^tools\/three\/(?:check-[a-z0-9-]+|measure-assets)\.gd$/.test(path)) {
+               /^tools\/three\/(?:check-[a-z0-9-]+|measure-assets)\.gd$/.test(path) ||
+               path === "tools/three/coworker-fixture.mjs") {
       add("client", clientTests);
     } else if (/^tests\/[a-z0-9-]+\.test\.mjs$/.test(path)) {
       const name = path.slice("tests/".length, -".test.mjs".length);

@@ -49,6 +49,20 @@ func verify_target() -> bool:
 		assert(hash(food.mesh.surface_get_arrays(0))==hash(reference.surface_get_arrays(0)))
 		assert(reference.surface_get_material(0)==preload("res://scripts/meal_finish.gd").served())
 		assert(card.finish_key[0][3]==ctx.browning)
+	# Fresh butter changes the topping, never the core or crust of the cut.
+	var chicken:={"artId":"chicken-quarters","family":"Chicken","action":"grill"}
+	var seared:Mesh=view.grill.finished_mesh(view.grill.describe(chicken,7./12.),"parallel")
+	var butter:=chicken.merged({"action":"baste","searedLevel":7,"searedMarks":"parallel"},true)
+	var first:Mesh=view.grill.finished_mesh(view.grill.describe(butter,0.),"none")
+	var before:PackedColorArray=seared.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var after:PackedColorArray=first.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	if before.is_empty() or after.size()<=before.size() or before!=after.slice(0,before.size()):return false
+	card.present({"recipe":butter,"target":3500,"targetTempF":165,"startTempF":162,"tempRiseF":2})
+	if card.practice_temperature(0.)!=162 or card.practice_temperature(1.)!=164:return false
+	if card.action_caption(true).contains("steak"):return false
+	frame.tasks[0].context={"panActive":true,"panArt":butter,"browning":14}
+	view.update_snapshot(frame)
+	if hash(view.grill.live.pan0.food.mesh.surface_get_arrays(0))!=hash(card.sample.mesh.surface_get_arrays(0)):return false
 	# The server's tomato flag describes the base slot, not the food.
 	var catalog:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://../../packages/game-data/menu/catalog.json"))
 	var names:={}

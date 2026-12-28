@@ -8,6 +8,7 @@ import {workStop,markWorkPoints} from "../dist/server/floor-work.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {checkCents,tipRecipient} from "../dist/server/server-tips.js";
 import {requestAtTable} from "../dist/server/checkin-requests.js";
+import {guestFeedback} from "../dist/server/table-checkin.js";
 import {getFurnitureEffects} from "../dist/server/layout-service.js";
 import {mealDeadline} from "../dist/server/meal-delivery.js";
 import {StaffPackets} from "../dist/server/staff-packets.js";
@@ -44,6 +45,43 @@ function floor(t){
   const satisfaction=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(partyId).satisfaction;
   return {content,house,db,live,partyId,server,manager,helper,spot,table,order,place,send,satisfaction,shiftId};
 }
+
+test("the diner still waiting speaks up only after the actual kitchen deadline",t=>{
+  const {db,live,shiftId,partyId,helper,order,place,send}=floor(t);
+  order();
+  place(helper);
+  const ticket={menuId:"house",course:1,quantity:1,orderedAt:Date.now()-125_000,targetSeconds:60};
+  const task=live.createTask(shiftId,"cook-knife-prep",partyId,null,ticket);
+  db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
+    .run(JSON.stringify({...ticket,seatPlan:{targets:[2]}}),task);
+  const at=mealDeadline(ticket);
+  assert.doesNotMatch(guestFeedback(db,shiftId,partyId,at).guestReply.text,/where's my food/i);
+  const id=randomUUID(),reply=send(helper,id);
+  assert.equal(reply.guestReply.seat,2);
+  assert.equal(reply.guestReply.partyId,partyId);
+  assert.match(reply.guestReply.text,/where's my food/i);
+  assert.equal(reply.checkInRequest,undefined);
+  assert.deepEqual(send(helper,id),reply);
+});
+
+test("the overdone plate speaks from its own seat and gets an actionable remedy",t=>{
+  const {db,live,shiftId,partyId,helper,order,place,send}=floor(t);
+  order();
+  place(helper);
+  const tray=live.createTask(shiftId,"server-delivery-seat-match",partyId,null,{menuId:"house",course:1,quantity:2});
+  const delivery={menuId:"house",course:1,quantity:2,seatPlan:{targets:[2,1]},cookFinishes:["on-target","overdone"]};
+  db.prepare("UPDATE service_tasks SET state='completed',completed_at=?,context_json=? WHERE id=?")
+    .run(Date.now(),JSON.stringify(delivery),tray);
+  db.prepare("UPDATE parties SET unbussed_covers=2 WHERE id=?").run(partyId);
+  const look=guestFeedback(db,shiftId,partyId,Date.now());
+  assert.equal(look.guestReply.seat,1);
+  assert.equal(look.checkInRequest,undefined);
+  const result=send(helper);
+  assert.match(result.guestReply.text,/overcooked/);
+  assert.equal(result.checkInRequest.seat,1);
+  assert.ok(["credit","remake"].includes(result.checkInRequest.kind));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM checkin_requests WHERE party_id=?").get(partyId).n,1);
+});
 
 test("one diner cannot receive a credit for the rest of the table",t=>{
   const {before,request}=complaint(t,1,10000);

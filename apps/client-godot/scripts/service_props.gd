@@ -20,6 +20,7 @@ var mark_food:=false
 var food_part:=false
 var meal_coat:=Meal.BASE
 var heat_tint:=Color.WHITE
+var grill_finish:=""
 
 # Both the menu grip and the hand reaching for a glass use the same
 # first-person skin tones, independent of the table's overhead lamp.
@@ -45,6 +46,7 @@ void fragment() {
 func _start(serving_mesh:=false) -> void:
 	mark_food=serving_mesh
 	heat_tint=Color.WHITE
+	grill_finish=""
 	food_part=false
 	meal_coat=Meal.BASE
 	surface=SurfaceTool.new()
@@ -112,12 +114,15 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 		if shape=="disk" and radii.y>.004 and radii.y<radii.x:shape="fruit"
 		finish=Shapes.FINISH.get(shape,finish)
 	if not parts.has(shape):
-		if Shapes.FINISH.has(shape):parts[shape]=Shapes.template(shape)
+		if Shapes.FINISH.has(shape) or shape=="porcelain":parts[shape]=Shapes.template(shape)
 		else:_prepare_shape(shape)
 	var arrays: Array=parts[shape]
 	var basis:=Basis.from_euler(angles)
 	var shade:=Color(tint)
 	if food_part:shade*=heat_tint
+	if grill_finish and finish in [Meal.SEARED,Meal.FLAKE]:
+		if grill_finish=="overdone":shade=shade.lerp(Color("462416"),.52)
+		else:shade=shade.lerp(Color("e99380" if finish==Meal.SEARED else "ffbb9f"),.41)
 	# The food mask stays independent of the finish on the same triangle.
 	if mark_food:surface.set_uv(Vector2(float(food_part),finish))
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
@@ -163,6 +168,9 @@ func serving(row: Dictionary,index:=0,in_pan:=false,loose:=false) -> ArrayMesh:
 	var temp: String=detail.get("temperature","")
 	var omit: bool="no-tomato" in raw or "side-sliced-tomato" in raw or detail.get("omitTomato",false) or row.get("omitTomato",false)
 	var key:="plate/%s/%s/%s/%s/%s/%s"%[recipe,side,temp,",".join(raw),",".join(raw_sides),omit]
+	var cooked:=str(detail.get("cookFinish",""))
+	if cooked not in ["underdone","overdone"]:cooked=""
+	if cooked:key+="/"+cooked
 	if loose:key="loose/"+key
 	if in_pan:key+="/pan"
 	if meshes.has(key):return meshes[key]
@@ -177,11 +185,11 @@ func serving(row: Dictionary,index:=0,in_pan:=false,loose:=false) -> ArrayMesh:
 		_part("box",Vector3(0,.042,.225),Vector3(.016,.012,.054),"252731",Vector3(-.14,0,0))
 		separate.clear()
 	elif not loose:
-		_part("bowl",Vector3(0,.01,0),Vector3(.15,.01,.15),"b5bfc0")
-		_part("disk",Vector3(0,.021,0),Vector3(.15,.003,.15),"fff5db")
-		_part("disk",Vector3(0,.025,0),Vector3(.138,.002,.138),"2c6b70")
-		_part("disk",Vector3(0,.028,0),Vector3(.134,.003,.134),"f1ece2")
+		meal_coat=Meal.CERAMIC
+		_part("porcelain",Vector3.ZERO,Vector3.ONE,"ffffff")
+		meal_coat=Meal.BASE
 	food_part=true
+	grill_finish=cooked
 	var p:=Vector3(-.043 if side else 0.,.031,0.)
 	var h:=0.
 	match recipe:
@@ -198,6 +206,7 @@ func serving(row: Dictionary,index:=0,in_pan:=false,loose:=false) -> ArrayMesh:
 			h=Mains.starter(self,p,recipe)
 		"":pass
 		_:h=Mains.plate(self,p,recipe,temp)
+	grill_finish=""
 	if h>0.:_garnish(p+Vector3.UP*h,extras,1.)
 	if side:
 		var spot:=Vector3(0 if loose else .079,.031,0)

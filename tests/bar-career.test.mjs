@@ -16,7 +16,7 @@ import {training} from "../dist/server/training.js";
 const reg=loadContent(),role="bartender";
 function ideal(recipe){
   return {pours:recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)})),
-    garnish:recipe.garnish,blendMs:recipe.blendMs};
+    garnish:recipe.garnish,blendMs:recipe.blendMs,iceScoops:recipe.iceScoops,shakeStrokes:recipe.shakeStrokes};
 }
 function worker(t){
   const db=createDatabase(":memory:",reg);
@@ -82,8 +82,10 @@ test("a bartender earns promotion credit, character XP and class XP from kept dr
   const p=layout.interactionPoints[wellId][0];
   db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=? AND service_shift_id=?").run(p.x,p.y,id,shift);
   const xp=()=>db.prepare("SELECT xp FROM characters WHERE id=?").get(id).xp;
-  const before=xp(),recipe=barRecipe("lager");
+  const before=xp();
   function pour(seat,ratio=1){
+    // Use two draughts to stay within their physical 2 L packs.
+    const recipe=barRecipe(seat<=5?"lager":"amber-ale");
     const ticketId=randomUUID();
     db.prepare(`INSERT INTO bar_glasses(id,shift_id,party_id,seat,recipe,price,ordered_at,due_at)
       VALUES(?,?,?,?,?,600,?,?)`).run(ticketId,shift,party,seat,JSON.stringify(recipe),Date.now(),Date.now()+60000);

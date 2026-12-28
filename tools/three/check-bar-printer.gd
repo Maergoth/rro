@@ -3,6 +3,9 @@ extends SceneTree
 ## order targets and the runner side, including a rotated, wider upgrade.
 const Orders=preload("res://scripts/bar_tickets.gd")
 const Work=preload("res://scripts/bar_work.gd")
+const Taps=preload("res://scripts/dispenser_art.gd")
+var shift_bar:Control
+var fps_counter:Control
 var current_floor:=preload("res://scripts/restaurant_floor.gd").new()
 var iso:=preload("res://scripts/iso_room.gd").new()
 var hud:=preload("res://scripts/floor_hud.gd").new()
@@ -95,6 +98,73 @@ func ticket(id:String,label:String,seat:int,deadline:int,frozen:=false) -> Dicti
 			"modifiers":[] if frozen else ["whipped-cream"],"alcoholic":false,
 			"ingredients":[{"id":"coffee","label":"Coffee","ml":90,"mlPerSec":90}]}}
 
+func pointer(point:Vector2,button:int,down:bool) -> void:
+	var mouse:=InputEventMouseButton.new()
+	mouse.position=point
+	mouse.button_index=button
+	mouse.pressed=down
+	root.push_input(mouse,true)
+
+func check_gun() -> void:
+	var taps:=[]
+	for i in 10:taps.append({"id":"pop"+str(i),"label":"Lemonade "+str(i),"ml":270,"msPerMl":6,"color":"ebc742"})
+	latest_snapshot.softDrinks=taps
+	update()
+	shift_bar=Control.new()
+	root.add_child(shift_bar)
+	shift_bar.size=Vector2(1280,52)
+	shift_bar.scale=Vector2(1.25,1.25)
+	fps_counter=Control.new()
+	root.add_child(fps_counter)
+	fps_counter.position=Vector2(12,68)
+	fps_counter.size=Vector2(322,34)
+	for id in ["base","pro"]:
+		var model:Node3D=iso.placed[id]
+		var gun:MeshInstance3D=model.get_node("SodaGun")
+		assert(not Taps.GUN_HIT.intersects(Orders.SLIP) and not Taps.GUN_HIT.intersects(Orders.CASE))
+		assert(not (gun.transform*gun.get_aabb()).intersects(Orders.SLIP))
+		aim(id,Orders.SLOT+Vector3.UP*.075,Vector3(.45,1.6,.83))
+		assert(hud.focus.title=="Bar tickets")
+		aim(id,Taps.GUN,Vector3(.41,1.6,.83))
+		assert(hud.focus.get("soda_gun",false))
+		click()
+		var device=hud.picker
+		assert(device and device.camera.gun and device.camera.cup.position==Taps.CUP)
+		device._process(.6)
+		assert(device.back.get_global_rect().position.y>fps_counter.get_global_rect().end.y)
+		var bounds:Vector2=device.layout_controls()
+		for corner in [Vector2.ZERO,device.size,Vector2(device.size.x,0),Vector2(0,device.size.y)]:
+			device.follow(corner,bounds)
+			assert(device.hint.get_rect().position.y>=bounds.x and device.hint.get_rect().end.y<=bounds.y)
+			assert(device.hint.get_rect().position.x>=0 and device.hint.get_rect().end.x<=device.size.x)
+		var target:Vector2=device.camera.point(1)
+		pointer(target,MOUSE_BUTTON_LEFT,true)
+		device._process(.016)
+		assert(device.camera.held and not device.pressing() and not device.request)
+		var drag:=InputEventMouseMotion.new()
+		drag.position=device.camera.rim()
+		drag.button_mask=MOUSE_BUTTON_MASK_LEFT
+		root.push_input(drag,true)
+		assert(device.camera.aimed and absf(gun.position.x-Taps.CUP.x)<.001)
+		assert(not (gun.transform*gun.get_aabb()).intersects(Orders.SLIP))
+		pointer(drag.position,MOUSE_BUTTON_RIGHT,true)
+		assert(device.pressing() and sent.back()[0]=="floor.pour" and sent.back()[1].line==1)
+		device.pressed-=810
+		device._process(.016)
+		assert(device.measure.visible and device.camera.stream.visible and device.camera.liquid.visible)
+		pointer(drag.position,MOUSE_BUTTON_RIGHT,false)
+		assert(device.camera.held and not device.pressing())
+		pointer(drag.position,MOUSE_BUTTON_LEFT,false)
+		device._process(.6)
+		assert(device.selecting and gun.position==Taps.GUN)
+		hud._close_picker()
+		await process_frame
+	shift_bar.free()
+	fps_counter.free()
+	sent.clear()
+	latest_snapshot.erase("softDrinks")
+	update()
+
 func run() -> void:
 	create_timer(25.).timeout.connect(quit.bind(1))
 	realtime=self
@@ -147,6 +217,7 @@ func run() -> void:
 	assert(sound.last_fx.has("room/bar_print"))
 	var player:AudioStreamPlayer3D=sound.room_sources.back()
 	assert(player.stream==sound.library.ticket_print and player.position.is_equal_approx(pro.transform*Orders.SLOT))
+	await check_gun()
 	sound.last_fx.erase("room/bar_print")
 	var bottle:={"id":"coffee","label":"Coffee","available":0,"reserve":0,"incoming":0}
 	bar.inventory=[bottle]

@@ -46,7 +46,12 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(district, /game\.join_shift\(data\.id,"guest","",party_size\)/);
   assert.match(district, /choose_role\.bind\(id\)/);
   assert.match(district, /"\/v1\/restaurants\/%s\/apply"%venue\.id,\{"roleId":role\}/);
-  assert.match(district, /property_market\.choose_location\(region,current\)/);
+  assert.match(district, /\/v1\/commute\/parcel\?regionId=[\s\S]*"id":district_id\+"\/commercial\/"\+str\(cell\)[\s\S]*phone_services\.plan\(pin,district_id\)/);
+  const streets = read("apps/client-godot/scripts/city_play.gd");
+  assert.match(streets, /for listing:Dictionary in commercial:[\s\S]*listing\.sign\[0\]/);
+  assert.doesNotMatch(main, /preload\("res:\/\/scripts\/travel\.gd"\)/);
+  assert.doesNotMatch(read("apps/client-godot/scripts/phone_maps.gd"), /Walk city streets|_enter_city|\/v1\/commute/);
+  assert.doesNotMatch(district, /property_market\.choose_location\(region,current\)/);
   assert.match(main, /Become an owner/);
   assert.match(career, /game\.navigate_to\.bind\(game\.show_found_restaurant\)/);
   const market = read("apps/client-godot/scripts/property_market.gd");

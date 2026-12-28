@@ -9,7 +9,8 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
-import {ensureLayout} from "../dist/server/layout-service.js";
+import {ensureLayout,foundRestaurant} from "../dist/server/layout-service.js";
+import {earnShiftLoot,HIRING_WINDOW} from "../dist/server/shift-loot.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {jobReview,promotion} from "../dist/server/npc-jobs.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -68,8 +69,93 @@ async function fixture(t){
   const apply=(roleId=role,code=201,user=worker,id=house.id)=>api("restaurants/"+id+"/apply",{roleId},code,user);
   const join=(shift,roleId=role,code=200)=>api("shifts/"+shift+"/join",{kind:"employee",roleId},code);
   const quit=()=>api("character/quit-job",{});
-  return {db,live,worker,other,house,alternate,list,api,apply,join,quit};
+  return {db,live,worker,other,house,alternate,list,api,apply,join,quit,register};
 }
+
+test("the best recent role score wins a real vacancy, without displacing the incumbent or awarding practice",async t=>{
+  const {db,live,worker,other,house,alternate,api,apply,quit,register}=await fixture(t);
+  const rival=register("StrongRival"),vacancy="restaurants/"+house.id+"/apply";
+  const first=await apply();
+  assert.deepEqual(first.jobScores,{});
+  const shift=live.openShift(house.id,null).id;
+  const now=Date.now();
+  const grade=(person,points,at,job=role,failed=false)=>earnShiftLoot(db,shift,person.account.characterId,job,"server",points,failed,at);
+  grade(other,100,now-HIRING_WINDOW-1);
+  grade(other,100,now,alternate);
+  grade(other,100,null);
+  grade(other,60,now-HIRING_WINDOW);
+  grade(other,80,now);
+  grade(other,0,now,role,true);
+  grade(rival,78,now);
+  const queue=person=>api(vacancy,{roleId:role,wait:true,score:100},202,person);
+  const pending=await queue(other);
+  assert.deepEqual(pending.jobScores[role],{average:46.7,samples:3});
+  assert.equal(pending.application.position,1);
+  assert.equal((await queue(rival)).application.position,1);
+  const second=await queue(other);
+  assert.equal(second.application.position,2);
+  assert.equal(second.application.id,pending.application.id);
+  assert.equal(second.application.total,2);
+  assert.doesNotMatch(JSON.stringify(second),/StrongRival|78\.0/);
+  assert.equal((await api("character/employment")).employment.id,first.employment.id);
+  assert.equal((await api("restaurants/"+house.id)).waitingRoles.includes(role),true);
+  assert.equal((await api("character/employment",undefined,200,rival)).employment,null);
+  await quit();
+  const hired=await api("character/employment",undefined,200,rival);
+  assert.equal(hired.employment.roleId,role);
+  assert.equal(hired.application,null);
+  assert.equal((await api("character/employment",undefined,200,other)).application.position,1);
+  assert.equal((await api("character/employment",undefined,200,worker)).employment,null);
+  await api("character/quit-job",{},200,rival);
+  assert.equal((await api("character/employment",undefined,200,other)).employment.roleId,role);
+});
+
+test("a vacancy uses today's unrounded records, ignores future scores and breaks ties in application order",async t=>{
+  const {live,db,other,house,api,apply,quit,register}=await fixture(t);
+  const later=register("NewerWorker"),firstDate=Date.now();
+  await apply();
+  const shift=live.openShift(house.id,null).id;
+  const queue=person=>api("restaurants/"+house.id+"/apply",{roleId:role,wait:true},202,person);
+  const grade=(person,n,at)=>earnShiftLoot(db,shift,person.account.characterId,role,role,n,false,at);
+  grade(other,10,firstDate-HIRING_WINDOW+1);
+  grade(other,90,firstDate);
+  grade(later,90,firstDate);
+  grade(later,100,firstDate+100);
+  await queue(other);
+  assert.equal((await queue(later)).application.position,1);
+  t.mock.timers.tick(2);
+  const after=await api("character/employment",undefined,200,other);
+  assert.deepEqual(after.jobScores[role],{average:90,samples:1});
+  assert.equal(after.application.position,1);
+  await quit();
+  assert.equal((await api("character/employment",undefined,200,other)).employment.restaurantId,house.id);
+});
+
+test("a player venue fills each position. Applicants can withdraw or take another opening immediately",async t=>{
+  const {db,worker,other,register,house,api,apply,quit}=await fixture(t);
+  const owner=register("DinerBoss"),candidate=register("NewApplicant"),extra=register("LastApplicant");
+  const diner=foundRestaurant(db,reg,owner.account,{name:"The Corner",regionId:region,finance:true}).id;
+  const wait=person=>api("restaurants/"+diner+"/apply",{roleId:"server",wait:true},202,person);
+  await apply("server",201,worker,diner);
+  await apply("server",201,other,diner);
+  await apply("server",409,candidate,diner);
+  const first=await wait(candidate);
+  assert.equal(first.application.position,1);
+  const cancel=(who,code)=>api("character/withdraw-application",{id:first.application.id},code,who);
+  await cancel(extra,409);
+  await cancel(candidate,200);
+  assert.equal((await api("character/employment",undefined,200,candidate)).application,null);
+  assert.notEqual((await wait(candidate)).application.id,first.application.id);
+  await cancel(candidate,409);
+  assert.equal((await wait(extra)).application.position,2);
+  await apply(role,201,candidate,house.id);
+  await quit();
+  const next=await api("character/employment",undefined,200,extra);
+  assert.equal(next.employment.restaurantId,diner);
+  assert.equal(next.employment.roleId,"server");
+  assert.equal(next.application,null);
+  assert.equal((await api("character/employment",undefined,200,candidate)).employment.restaurantId,house.id);
+});
 
 test("only a working bar hires, pays and trains a bartender on its own duty",async t=>{
   const {db,live,worker,list,api,apply,join}=await fixture(t);
@@ -247,6 +333,10 @@ test("an already occupied employer keeps its shift, and a real host ticket earns
     if(result.completed)break;
   }
   assert.equal(result.completed,true);
+  const grades=(await api("character/employment")).jobScores[role];
+  const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
+  assert.equal(grades.samples,history.length,"a repeated action cannot count twice");
+  assert.equal(grades.average,Math.round(10*history.reduce((sum,entry)=>sum+entry.score,0)/history.length)/10);
   const progress=promotion(db,employment.id);
   assert.equal(progress.xp,db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id=?").get(me,role).xp);
   assert.ok(progress.xp>0 && progress.xp<progress.requiredXp);

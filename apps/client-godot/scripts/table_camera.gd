@@ -62,7 +62,7 @@ func update(delta:float) -> void:
 	lens.global_transform=target if settled else _from.interpolate_with(target,t)
 	lens.fov=lerpf(_start_fov,FOV,t)
 	lens.near=lerpf(_home.near,maxf(.03,minf(distance-1.05,tray_depth-.48)),t)
-	_hide(_view.interiors.high)
+	_clear_ceiling()
 	for wall in _view.walls:_hide(wall[0])
 	# A partial handoff can replace the first-person tray on a snapshot.
 	# Leave the guests and their animations in the scene throughout.

@@ -25,6 +25,7 @@ const TALK:=[
 var builder
 var view
 var district
+var regional:=false
 var current:Dictionary
 var recipe:=0
 var conversation:={}
@@ -33,6 +34,7 @@ var herbs:=false
 var meal:=""
 var breakfast:=preload("res://scripts/breakfast.gd").new()
 var pantry:Dictionary
+var address:Dictionary
 var ordering:=false
 var choice:=0
 var dish:="omelet"
@@ -45,28 +47,71 @@ var level:=-1
 var shades:={}
 var dishes:={}
 
+# Street rooms share these physical fittings with the builder. Their parent
+# viewport is dormant, so only active effects may process while mounted.
+func mount_region(host,room) -> void:
+	regional=true
+	builder=host
+	district=host.district
+	view=room
+	name="ResidentActions"
+	room.add_child(self)
+	set_process(false)
+
 func setup(screen) -> void:
 	builder=screen
 	view=builder.view
+	var city=builder.game.get("city") if is_instance_valid(builder.game) else null
+	if is_instance_valid(city) and city.connected:district=city.district
 	if view.saved_shades:
 		shades=view.saved_shades
 		view.saved_shades={}
 		level=builder.draft.level
 
+# Keep one kitchen for the entire address. A refrigerator upstairs and a
+# range downstairs use the same shopping order and the same meal.
+func kitchen_at(host,room,home:Dictionary) -> void:
+	regional=true
+	builder=host
+	view=room
+	if address!=home:
+		address=home
+		pantry={}
+		eggs=false
+		herbs=false
+		cooked={}
+		meal=""
+		dishes.clear()
+		if is_instance_valid(plating):plating.queue_free()
+		plating=null
+		choice=0
+	if cooked and not meal and not is_instance_valid(plating):
+		meal=cooked.name
+		dishes.clear()
+
+func say(text:String) -> void:
+	if regional:builder.tell(text)
+	else:builder.say(text)
+
 func update_pantry(action:="view",model:Node3D=null) -> void:
-	if ordering or not builder.session or builder.guest:return
+	if ordering or (not regional and (not builder.session or builder.guest)):return
 	ordering=true
-	var body:={"action":action,"revision":pantry.get("revision",0),"visitId":builder.session.visit_id,
+	var body:={"action":action,"revision":pantry.get("revision",0),
 		"recipe":dish,"herbs":herbs,"fixture":str(model.name) if model else ""}
-	builder.game.api.post_json("/v1/character/household",body,_pantry_ready.bind(action,model))
+	if regional:body.merge(address)
+	else:body.visitId=builder.session.visit_id
+	builder.game.api.post_json("/v1/character/household",body,_pantry_ready.bind(action,model,address))
 
 # Leaving the room can unload the kitchen before its initial stock reply.
-func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model) -> void:
+func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model,origin:Dictionary={}) -> void:
 	ordering=false
 	if not is_inside_tree():return
+	if regional and (origin!=address or not builder.connected):return
 	if not ok:
-		builder.say(data.get("error",{}).get("message","Check your supplies."))
-		if action!="view":update_pantry()
+		say(data.get("error",{}).get("message","Check your supplies."))
+		if action!="view":
+			eggs=false
+			update_pantry()
 		return
 	pantry=data
 	if action=="eat" or not data.has("meal"):
@@ -78,15 +123,15 @@ func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model) -> voi
 		meal=""
 	if action=="eat":
 		sound("ceramic")
-		builder.say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
-	elif action=="cook" and is_instance_valid(model) and not builder.building:
+		say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
+	elif action=="cook" and is_instance_valid(model) and (regional or not builder.building):
 		cook(model,data.meal)
 	elif data.has("meal") and not is_instance_valid(plating):
 		cooked=data.meal
 		meal=cooked.name
-		builder.say("Take your "+meal+" to a table.")
-	elif data.expired or data.stale:builder.say("Expired food cleared from the kitchen.")
-	if builder.looking:builder.aim()
+		say("Take your "+meal+" to a table.")
+	elif data.expired or data.stale:say("Expired food cleared from the kitchen.")
+	if not regional and builder.looking:builder.aim()
 
 func scroll(step:int) -> void:
 	if activity(str(current.get("definitionId","")))=="tv":
@@ -98,20 +143,20 @@ func scroll(step:int) -> void:
 	if seated or not pantry or activity(str(current.get("definitionId","")))!="fridge" or ordering:return
 	choice=posmod(choice+step,pantry.recipes.size())
 	sound("page")
-	builder.aim()
+	if not regional:builder.aim()
 
 func take_ingredients() -> void:
-	if builder.session:
-		if builder.guest:
-			builder.say("Ask the resident to make breakfast.")
+	if regional or builder.session:
+		if not regional and builder.guest:
+			say("Ask the resident to make breakfast.")
 			return
 		if ordering:return
 		if not pantry:
-			builder.say("Checking the fridge…")
+			say("Checking the fridge…")
 			update_pantry()
 			return
 		if cooked:
-			builder.say("Finish your "+str(cooked.name)+" first.")
+			say("Finish your "+str(cooked.name)+" first.")
 			return
 		var plate:Dictionary=pantry.recipes[choice]
 		var missing:=PackedStringArray()
@@ -120,11 +165,12 @@ func take_ingredients() -> void:
 				for item in pantry.catalog:
 					if item.key==key:missing.append(item.name)
 		if missing:
-			builder.say("Needed   ·   "+", ".join(missing))
+			if regional:update_pantry()
+			say("Needed   ·   "+", ".join(missing))
 			return
 		dish=plate.id
 	eggs=true
-	builder.say("Ingredients ready. Cook at the range.")
+	say("Ingredients ready. Cook at the range.")
 	sound("door")
 
 func cook(model:Node3D,plate:Dictionary) -> void:
@@ -137,7 +183,7 @@ func cook(model:Node3D,plate:Dictionary) -> void:
 	pan.position=Vector3(0,float(model.get_meta("top"))+.003,0. if single else .222)
 	if single:pan.rotation.y=-PI*.5
 	breakfast.serve(pan,plate.id,true,plate.name.to_lower().begins_with("herb"))
-	builder.timeout=0
+	if not regional:builder.timeout=0
 	eggs=false
 	herbs=false
 	sound("sizzle")
@@ -215,7 +261,21 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 			"table-two":"Clear the table","coffee-table":"Finish coffee","shower":"Stop shower",
 			"sink":"Stop tap","range":"Take omelet"}.get(key,ACTIONS.get(key,""))
 	if key=="desk" and builder.guest:return "Resident’s computer"
-	if key=="fridge" and pantry:return "Take ingredients   ·   "+str(pantry.recipes[choice].name)+"   ·   Wheel to browse"
+	if regional and key in ["fridge","range","table-two","coffee-table"]:
+		if ordering:return "Checking kitchen…"
+		if not pantry:return "Check the fridge" if key=="fridge" else "Check household supplies"
+		if key=="range" and not eggs:return "Get ingredients from the fridge"
+	if key=="fridge" and pantry:
+		if not regional:return "Take ingredients   ·   "+str(pantry.recipes[choice].name)+"   ·   Wheel to browse"
+		if cooked:return "Finish your "+str(cooked.name).to_lower()+" first"
+		var plate:Dictionary=pantry.recipes[choice]
+		var servings:=999
+		for ingredient in plate.uses:
+			var portions:=0
+			for pack in pantry.lots:
+				if pack.key==ingredient:portions+=int(pack.portions)
+			servings=mini(servings,portions)
+		return "%s   ·   %d left   ·   Wheel to browse   ·   %s"%[plate.name,servings,"Take ingredients" if servings else "Check shortages"]
 	if key=="range" and eggs and pantry:
 		for item in pantry.recipes:
 			if item.id==dish:return "Cook "+str(item.name)
@@ -263,7 +323,7 @@ func use() -> void:
 		"parent":
 			var lines:Array=TALK[0 if current.id=="parent-0" else 1]
 			var index:int=conversation.get(current.id,0)
-			builder.say("%s   “%s”"%[current.name,lines[index%lines.size()]])
+			say("%s   “%s”"%[current.name,lines[index%lines.size()]])
 			conversation[current.id]=index+1
 		"furniture":interact()
 		"window":blind()
@@ -271,20 +331,20 @@ func use() -> void:
 			var on:bool=not view.ceiling_on
 			view.switch_lights(on,shades)
 			sound("tap")
-			builder.say("Lights on" if on else "Lights off")
+			say("Lights on" if on else "Lights off")
 		"switch":
 			if not view.switches.circuits.has(current.tile):return
 			var on:bool=view.toggle_lights(current.tile)
 			sound("tap")
-			builder.say("Lights on" if on else "Lights off")
+			say("Lights on" if on else "Lights off")
 		"floor":
 			var cell:=Vector2i(floori(current.point.x*2.),floori(current.point.z*2.))
 			for tile in builder.draft.plan.cells:
 				if tile.x==cell.x and tile.y==cell.y:
 					var surface:="Bare slab" if builder.draft.level else "Bare earth"
-					builder.say(surface+"   ·   Build → Floors to finish it." if tile.get("unfinished",false) else str(tile.surfaceId).replace("-"," ").capitalize())
+					say(surface+"   ·   Build → Floors to finish it." if tile.get("unfinished",false) else str(tile.surfaceId).replace("-"," ").capitalize())
 					break
-		"wall":builder.say(str(current.style).replace("-"," ").capitalize())
+		"wall":say(str(current.style).replace("-"," ").capitalize())
 	if builder.looking:builder.aim()
 
 func blind() -> void:
@@ -325,6 +385,7 @@ func box(parent:Node3D,point:Vector3,extent:Vector3,color:String) -> MeshInstanc
 func new_effect(model:Node3D) -> Node3D:
 	var obj:=Node3D.new()
 	obj.name="InUse"
+	if regional:obj.process_mode=Node.PROCESS_MODE_PAUSABLE
 	model.add_child(obj)
 	obj.scale=Vector3.ONE/model.scale
 	return obj
@@ -332,7 +393,10 @@ func new_effect(model:Node3D) -> Node3D:
 const ParlorArt=preload("res://scripts/parlor_art.gd")
 
 func activity(id:String) -> String:
-	var action:String=view.draft.catalog.get(id,{}).get("action","")
+	return action_for(id,view.draft.catalog.get(id,{}))
+
+static func action_for(id:String,definition:Dictionary) -> String:
+	var action:String=definition.get("action","")
 	if action:return action
 	match id:
 		"vanity","counter-sink":return "sink"
@@ -348,7 +412,7 @@ func interact() -> void:
 	var old:=model.get_node_or_null("InUse")
 	if kind=="bath":
 		if view.occupied_baths.has(id):
-			builder.say("Someone is using this bath.")
+			say("Someone is using this bath.")
 			return
 		if not old:
 			var bath:=Bath.new()
@@ -372,7 +436,7 @@ func interact() -> void:
 			view.pitch=-.43
 			view.eye_camera()
 			sound("chair")
-			builder.say("Click or move to step out and drain the bath.")
+			say("Click or move to step out and drain the bath.")
 		return
 	if kind in ["rug","runner","kilim"]:
 		var def:Dictionary=view.draft.catalog[current.definitionId]
@@ -382,12 +446,16 @@ func interact() -> void:
 		if def.get("family",""):carpet.mesh=view.art.collection_mesh(def,reverse)
 		else:carpet.mesh=view.art.carpet_mesh(kind,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
 		sound("page")
-		builder.say("Showing the reverse weave." if reverse else "Original weave restored.")
+		say("Showing the reverse weave." if reverse else "Original weave restored.")
 		return
-	if ordering and kind in ["range","fridge","table-two","coffee-table"]:return
+	if kind in ["range","fridge","table-two","coffee-table"]:
+		if ordering:return
+		if regional and not pantry:
+			update_pantry()
+			return
 	if kind in ParlorArt.SIZES:
 		if builder.touring or not builder.session or not builder.session.visit_id:
-			builder.say("Play during a home visit.")
+			say("Play during a home visit.")
 			return
 		var looking:bool=builder.looking
 		builder.unlock()
@@ -404,9 +472,9 @@ func interact() -> void:
 		return
 	if kind=="wardrobe":
 		if not builder.closet.can_use():
-			if not builder.guest:builder.say("Use the wardrobe where you sleep, or sleep here to move back in.")
-			elif builder.admission=="key":builder.say("Sleep in a bed here to move in and use this wardrobe.")
-			else:builder.say("You need a house key and a bed here to use this wardrobe.")
+			if not builder.guest:say("Use the wardrobe where you sleep, or sleep here to move back in.")
+			elif builder.admission=="key":say("Sleep in a bed here to move in and use this wardrobe.")
+			else:say("You need a house key and a bed here to use this wardrobe.")
 			return
 		builder.closet.toggle(model)
 		return
@@ -416,12 +484,13 @@ func interact() -> void:
 		var previous:Tween=model.get_meta("motion") if model.has_meta("motion") else null
 		if previous:previous.kill()
 		var slide:=model.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		if regional:slide.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 		model.set_meta("motion",slide)
 		if old:old.free()
 		else:new_effect(model)
 		slide.tween_property(model.get_node("Drawer"),"position:z",destination,.32)
 		slide.finished.connect(func():
-			if builder.looking and not builder.building:builder.aim())
+			if not regional and builder.looking and not builder.building:builder.aim())
 		sound("rack_slide")
 		return
 	if old:
@@ -429,15 +498,15 @@ func interact() -> void:
 		if kind=="washer":
 			old.get_node("Cycle").toggle()
 			return
-		if kind in ["table-two","coffee-table"] and old==plating and cooked and builder.session:
+		if kind in ["table-two","coffee-table"] and old==plating and cooked and (regional or builder.session):
 			update_pantry("eat",model)
 			return
 		if kind=="range":
 			plating=null
 			meal=old.get_meta("meal")
-			builder.say("Take your "+meal.to_lower()+" to a table.")
+			say("Take your "+meal.to_lower()+" to a table.")
 		elif kind=="table-two":
-			builder.say("Finished "+str(dishes.get(id,"breakfast"))+".")
+			say("Finished "+str(dishes.get(id,"breakfast"))+".")
 			dishes.erase(id)
 		model.remove_child(old)
 		old.queue_free()
@@ -459,7 +528,7 @@ func interact() -> void:
 			view.pitch=.62 if bed else -.12
 			view.eye_camera()
 			sound("chair")
-			builder.say("Click or move to get up.")
+			say("Click or move to get up.")
 			if bed and builder.session and builder.admission!="invite":builder.session.sleep_here(id)
 		"floor-lamp","nightstand":
 			var light:=OmniLight3D.new()
@@ -482,31 +551,31 @@ func interact() -> void:
 			screen.scale=Vector3.ONE*float(model.get_meta("screen_scale",1.))
 			sound("tap")
 		"desk":
-			if builder.guest:builder.say("Only the resident can sign in here.")
+			if builder.guest:say("Only the resident can sign in here.")
 			elif builder.session:builder.read_local("desk")
 			else:
 				builder.unlock()
 				builder.game.open_notes()
 		"bookcase":
-			builder.say(RECIPES[recipe%RECIPES.size()])
+			say(RECIPES[recipe%RECIPES.size()])
 			recipe+=1
 			sound("page")
 		"plants":
 			herbs=true
-			builder.say("Picked fresh herbs for breakfast.")
+			say("Picked fresh herbs for breakfast.")
 			sound("chop")
 		"fridge":take_ingredients()
 		"range":
 			if not eggs:
-				builder.say("Get ingredients from the refrigerator first.")
+				say("Get ingredients from the refrigerator first.")
 				return
-			if builder.session:update_pantry("cook",model)
+			if regional or builder.session:update_pantry("cook",model)
 			else:cook(model,{"name":"herb omelet" if herbs else "omelet","id":"omelet"})
 		"table-two","coffee-table":
 			var table:=new_effect(model)
 			table.position.y=float(model.get_meta("top"))+.001
 			if meal:
-				builder.timeout=0
+				if not regional:builder.timeout=0
 				plating=table
 				dishes[id]=meal
 				breakfast.serve(table,cooked.id,false,meal.to_lower().begins_with("herb"))
@@ -530,4 +599,4 @@ func interact() -> void:
 			water.tree_exited.connect(refresh_hint.bind(id),CONNECT_DEFERRED)
 
 func refresh_hint(id:String) -> void:
-	if is_inside_tree() and builder.looking and not builder.building and current.get("id")==id:builder.aim()
+	if not regional and is_inside_tree() and builder.looking and not builder.building and current.get("id")==id:builder.aim()

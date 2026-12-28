@@ -1,0 +1,189 @@
+extends RefCounted
+## Local pedestrian trips use the shared city clock. They never reserve
+## a table, occupy a player seat, or generate synthetic server activity.
+const Routes=preload("res://scripts/city_walk_routes.gd")
+const Residents=preload("res://scripts/city_residents.gd")
+const People=preload("res://scripts/street_players.gd")
+const Appearance=preload("res://runtime3d/appearance.gd")
+const RANGE:=112.
+const INTERVAL:=.1
+var people:=People.new()
+var city
+var paths:={}
+var commutes:Array[Dictionary]=[]
+var errands:={}
+var walks:Routes
+var hub:=Vector2.INF
+var venue:=""
+var building:=0
+var block:=Vector2i(-999,-999)
+var clock:=0.
+var local_offset:=0.
+var next:=0.
+var visible:Array[Vector2]=[]
+
+func setup(control) -> void:
+	city=control
+	city.add_child(people)
+	people.watch_frontage(city)
+
+func sync(data:Dictionary) -> void:
+	if not data.has("serverTime"):return
+	var stamp:=float(data.serverTime)*.001
+	clock=stamp if absf(stamp-clock)>.75 else lerpf(clock,stamp,.15)
+	if data.has("clock"):local_offset=Residents.local_time(data.clock,stamp)-stamp
+
+func obstacles() -> Array[Vector2]:
+	return visible
+
+static func journey(id:String,path:PackedVector2Array) -> Dictionary:
+	var length:=0.
+	var stops:=PackedFloat32Array([0.])
+	for i in range(1,path.size()):
+		length+=path[i-1].distance_to(path[i])
+		stops.append(length)
+	var seed_value:=hash(id)
+	return {"id":id,"path":path,"stops":stops,"length":length,"speed":1.18+(seed_value%47)*.01,
+		"offset":seed_value%1799,"pause":3.+seed_value%4,"delay":0.}
+
+static func at_time(record:Dictionary,seconds:float) -> Dictionary:
+	var path:PackedVector2Array=record.path
+	var stops:PackedFloat32Array=record.stops
+	var travel:float=record.length/record.speed
+	var inbound:bool
+	var progress:float
+	if record.has("work"):
+		var leg:=Residents.progress(record,seconds)
+		if not leg:return {}
+		inbound=leg.inbound
+		progress=leg.seconds
+	else:
+		var time:=fposmod(seconds+record.offset-record.delay,2.*(travel+record.pause))
+		inbound=time<=travel+record.pause
+		progress=clampf(time if inbound else 2.*travel+record.pause-time,0.,travel)
+	var distance:float=progress*record.speed
+	var index:=clampi(stops.bsearch(distance),1,stops.size()-1)
+	var a:=path[index-1]
+	var b:=path[index]
+	var facing:=a.direction_to(b)*(1. if inbound else -1.)
+	var p:=a.move_toward(b,maxf(0.,distance-stops[index-1]))
+	# Keep right on long sidewalks and zebra crossings. Taper back onto
+	# the path centre for the narrower porches, gates and turns.
+	if a.distance_to(b)>=12.:
+		p-=facing.orthogonal()*.4*smoothstep(0.,1.65,minf(p.distance_to(a),p.distance_to(b)))
+	return {"point":p,"yaw":-Vector2.UP.angle_to(facing),"inbound":inbound,
+		"start":a if inbound else b,"end":b if inbound else a}
+
+func destinations() -> void:
+	var street=city.district
+	if street.trip.restaurantId!=venue or building!=street.dining.get_instance_id():
+		building=street.dining.get_instance_id()
+		venue=street.trip.restaurantId
+		paths.clear()
+		walks=Routes.new()
+		hub=street.service_door
+		block=Vector2i(-999,-999)
+		# Keep local visitors on the shortest walks. Crew may live farther
+		# away, on any connected route in the surveyed neighborhood.
+		var planned:=walks.plan(street,96)
+		for key:String in planned:
+			if paths.size()>=5:break
+			paths[key]=journey(venue+"/"+key,planned[key])
+		commutes.clear()
+		for resident in Residents.shifts(street.region,venue,street.trip.room,planned):
+			var commute:=journey(resident.id,planned[resident.home]).merged(resident)
+			if street.trip.room.get("residents") and city.traffic:
+				var pool:Dictionary=city.traffic.carpool(commute)
+				if pool:commute.pool=pool
+			commutes.append(commute)
+	var tile:=Routes.Terrain.tile_at(city.player)
+	if tile==block:return
+	block=tile
+	var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
+	if not walks or hub.distance_to(center)>125.:
+		hub=center
+		walks=Routes.new()
+		walks.network(street.ground,hub,365.)
+	var next_errands:={}
+	for z in range(tile.y-1,tile.y+2):
+		for x in range(tile.x-1,tile.x+2):
+			var key:=Vector2i(x,z)
+			if not street.origins.has(key):continue
+			var visits:=walks.visits(street.origins[key])
+			for id:String in visits:
+				next_errands[id]=errands[id] if errands.has(id) else journey(id+"/visit",visits[id])
+	errands=next_errands
+
+func waiting(stop:Dictionary) -> bool:
+	var traffic=city.get("traffic")
+	if not traffic:return false
+	var a:Vector2=stop.start
+	var b:Vector2=stop.end
+	if a.distance_to(b)<12. or city.district.ground.road_distance((a+b)*.5)>.05:return false
+	var curb:Vector2=a.move_toward(b,a.distance_to(b)*.5-6.7)
+	return absf((curb-stop.point).dot(a.direction_to(b)))<.24 and traffic.approaching(curb,1.2)
+
+func update(record:Dictionary,rows:Array,span:float) -> void:
+	var worker:=record.has("work")
+	var seconds:=clock+local_offset if worker else clock
+	var street=city.district
+	if worker:
+		if street.observer:
+			for slot in street.observer.occupants.get("frame",{}).get("dutySlots",[]):
+				if slot.get("npc",{}).get("name")==record.name:
+					if record.has("pool"):city.traffic.end_service(record)
+					return
+		if record.has("pool"):
+			city.traffic.serve(record,seconds,span)
+			# The car carries this identity between the two curb stops.
+			var leg:=Residents.commute(record,seconds)
+			if leg.phase>=2. and leg.phase<leg.duration+4.:return
+	var location:=at_time(record,seconds)
+	if not location:
+		record.delay=0.
+		return
+	var p:Vector2=location.point
+	if p.distance_squared_to(city.player)>RANGE*RANGE:return
+	var near_door:bool=p.distance_squared_to(street.service_door)<2.9
+	if near_door and not street.trip.room.layout.has("site"):street.dining.lobby.hold=.42
+	var indoors:bool=street.plan.restaurant_bounds.has_point(p)
+	var blocked:bool=not indoors and not near_door and not street.clear_at(p,p,.25)
+	if waiting(location) or blocked or city.car and city.car.blocks(p):
+		record.delay+=span
+		if not people.others.has(record.id):return
+		location=at_time(record,seconds)
+		if not location:return
+		p=location.point
+	elif record.delay>0. and not record.has("pool"):
+		record.delay=maxf(0.,record.delay-span*.12)
+	var row:={"id":record.id,"x":p.x,"z":p.y,"y":street.street_level if indoors else street.ground.height_at(p),"yaw":location.yaw}
+	if worker:
+		row.name=record.name+"   ·   "+(record.workplace if location.inbound else "Heading home")
+	if not people.others.has(record.id):
+		row.look={"creator":Appearance.employee(record.get("identity",record.id),record.role) if worker else Appearance.visitor(record.id,record.offset%8)}
+	rows.append(row)
+	visible.append(p)
+
+func step(dt:float) -> void:
+	clock+=dt
+	next-=dt
+	if next<=0.:
+		var span:=INTERVAL-next
+		next=INTERVAL
+		destinations()
+		visible.clear()
+		var rows:=[]
+		for record:Dictionary in paths.values():update(record,rows,span)
+		for record:Dictionary in errands.values():update(record,rows,span)
+		var street=city.district
+		if street.trip.room.restaurant.get("isNpc",false) or street.plan.restaurant.get("serving",false):
+			for record in commutes:update(record,rows,span)
+		people.sync(rows)
+		# Identify only a nearby commuter in the player's line of sight.
+		# Reuse the depth-tested street label so walls hide the name.
+		for record in commutes:
+			var g:Dictionary=people.others.get(record.id,{})
+			if not g or not g.has("body"):continue
+			var delta:Vector2=g.point-city.player
+			g.tag.visible=delta.length_squared()<16. and Vector2.UP.rotated(-city.aim).dot(delta.normalized())>.97
+	people.animate(dt)

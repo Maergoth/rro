@@ -52,7 +52,7 @@ func capture(label:String) -> void:
 
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(output)
-	Video.values={"fps":0,"vsync":false,"mode":"Windowed","cel":1,"ink":1,"rim":1}
+	Video.values={"fps":0,"vsync":false,"mode":"Windowed","cel":1,"ink":1,"rim":0}
 	Video.preset("High")
 	Video.apply_quality(root)
 	room.playable=true
@@ -99,10 +99,11 @@ func run() -> void:
 	var clear:=spill.light_energy
 	assert(clear>0. and spill.visible)
 	var bright:=room.lens.environment.ambient_light_energy
-	assert(bright>0. and bright<.20)
+	var noon_tint:=room.lens.environment.ambient_light_color
+	assert(bright>=.30 and bright<.40)
 	room.preview_dimmer(0.)
 	var dim:=room.lens.environment.ambient_light_energy
-	assert(dim>0. and dim<bright*.25)
+	assert(dim>=.24 and dim<bright*.85)
 	assert(first.light_energy>lamp_energy*.45 and first.light_energy<lamp_energy)
 	assert(spill.light_energy==clear and room.shadow_owner==stable)
 	room.preview_dimmer(1.)
@@ -141,6 +142,8 @@ func run() -> void:
 	await capture("rain-close")
 	change("00:20")
 	assert(not room.weather._shower.visible and not spill.visible)
+	assert(room.lens.environment.ambient_light_color!=noon_tint)
+	assert(room.lens.environment.ambient_light_energy==bright and room.lens.environment.ambient_light_color.r>.87)
 	assert(first.light_energy==lamp_energy and room.shadow_owner==stable)
 	await capture("night-close")
 	camera(from,toward)

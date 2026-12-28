@@ -31,6 +31,8 @@ test("client, art, launcher and edited tests only run the relevant jobs", () => 
   assert.equal(clientJobs[0].os, linux);
   assert.ok(clientJobs[0].godot && !clientJobs[0].art);
   assert.ok(clientJobs[0].tests.includes("client-reliability-v1"));
+  assert.deepEqual(choose("tools/three/coworker-fixture.mjs"), clientJobs);
+  assert.deepEqual(choose("tools/three/windows_client.py", "tools/three/check-packaged-client.py"), choose(host));
   const [art] = choose("artwork/3d/models/armchair.glb", "tools/three/stage.mjs");
   assert.ok(art.art && art.godot && art.tests.includes("operations"));
   for (const file of [host, "tools/three/ServerRemote.cs", "tools/three/remote-admin/app.js", "tools/three/share-update.ps1", "tools/three/windows_patch.py", "Play RTX.cmd"]) {

@@ -13,6 +13,15 @@ const FINISH:={
 const CUT:=[Vector3(.79,-1,.70),Vector3(.96,-.78,.83),Vector3(1,.14,.93),Vector3(.96,.75,1.04),Vector3(.83,.95,1.06),Vector3(.53,1.,1.)]
 const SMALL:=[Vector3(.76,-1.,.74),Vector3(1.,-.55,.94),Vector3(.95,.58,1.03),Vector3(.75,1.,1.)]
 const DOME:=[Vector3(.86,-1,.69),Vector3(.99,-.73,.86),Vector3(1.,-.18,.95),Vector3(.90,.43,1.03),Vector3(.64,.81,1.04),Vector3(.31,.98,1.)]
+# Radius and height in metres, followed by the glaze colour. The service
+# well stays at 31 mm for every existing recipe, hand pose and table prop.
+const PORCELAIN:=[
+	Vector3(.081,.003,0xa7b3be),Vector3(.089,.003,0xb5bfc0),
+	Vector3(.093,.012,0xc2cacc),Vector3(.143,.028,0xe7dbcc),
+	Vector3(.150,.034,0xf4e9d7),Vector3(.149,.039,0xfff5db),
+	Vector3(.143,.040,0xfff5db),Vector3(.140,.039,0x2c6b70),
+	Vector3(.137,.038,0x2c6b70),Vector3(.135,.037,0xfff5db),
+	Vector3(.116,.031,0xebe2d8),Vector3(.105,.031,0xf1ece2)]
 static var cache:={}
 
 static func protein(id:String) -> String:
@@ -53,6 +62,7 @@ static func template(kind:String) -> Array:
 	var minor:=kind in ["fry","dice","scorch","drizzle"]
 	var sections:=8 if minor else 32 if kind=="patty" else 24
 	var rings:Array=SMALL if minor else DOME if kind=="bun" else CUT
+	if kind=="porcelain":rings=PORCELAIN
 	var vertices:=PackedVector3Array()
 	var normals:=PackedVector3Array()
 	var tones:=PackedColorArray()
@@ -60,6 +70,10 @@ static func template(kind:String) -> Array:
 	for row:Vector3 in rings:
 		for i in sections:
 			var angle:=TAU*i/sections
+			if kind=="porcelain":
+				vertices.append(Vector3(cos(angle)*row.x,row.y,sin(angle)*row.x))
+				tones.append(Color.hex((int(row.z)<<8)|255))
+				continue
 			var p:=_outline(kind,angle)*row.x
 			var y:=row.y
 			if kind=="leaf":y=y*.34+.48*p.x*p.x+.24*sin(angle*5.)*row.x
@@ -81,9 +95,12 @@ static func template(kind:String) -> Array:
 	for cap in 2:
 		var center:=vertices.size()
 		var thickness:=.34 if kind=="leaf" else .74 if kind=="melt" else .81 if kind in ["drizzle","fry"] else 1.
-		vertices.append((Vector3.UP if cap else Vector3.DOWN)*thickness)
+		var height:float=thickness if cap else -thickness
+		if kind=="porcelain":height=rings[-1 if cap else 0].y
+		vertices.append(Vector3.UP*height)
 		normals.append(Vector3.UP if cap else Vector3.DOWN)
-		tones.append(Color.WHITE if cap else Color("acb0b7"))
+		if kind=="porcelain":tones.append(tones[last if cap else 0])
+		else:tones.append(Color.WHITE if cap else Color("acb0b7"))
 		var offset:=last if cap else 0
 		for i in sections:
 			var next:=(i+1)%sections

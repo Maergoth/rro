@@ -30,7 +30,13 @@ func _trip():
 	var trip=host.game.get("travel")
 	return trip if is_instance_valid(trip) and is_instance_valid(trip.street) else null
 
+func _city():
+	var city=host.game.get("city")
+	return city if is_instance_valid(city) and city.connected else null
+
 func _street():
+	var city=_city()
+	if city:return city.stops
 	var trip=_trip()
 	if trip:return trip.street
 	# The home frontage may already contain the street to be resumed.
@@ -88,7 +94,8 @@ func _reply(ok:bool,response:Dictionary,code:int,action:String,body:Dictionary) 
 		var trip=_trip()
 		if action=="tow":
 			if trip:trip.roadside_tow(response)
-			notice="Car delivered to "+_target()
+			if response.get("cityParking") and _city():_city().stops.tow(response)
+			notice="Car delivered to "+response.get("stationName",_target())
 		elif action=="charge":notice="Charged at home"
 		else:notice="Emergency service complete"
 		notice+="   ·   Paid "+UI.money(response.paidCents)
@@ -96,6 +103,7 @@ func _reply(ok:bool,response:Dictionary,code:int,action:String,body:Dictionary) 
 	_render()
 
 func _target() -> String:
+	if _city():return "the nearest Relay station"
 	return state.get("towDestination","home")
 
 func _reason(action:String) -> String:
@@ -115,9 +123,14 @@ func _reason(action:String) -> String:
 					var slot:Dictionary=street.garage_slot(place)
 					if street.point(slot).distance_to(street.point(street.parking))<.5:return "Already parked at home."
 					break
+	elif _city():
+		var city=_city()
+		if city.pending or city.stops.refuel.busy_hands():return "Finish at the pump or parking space first."
+		if not city.car or city.vehicle.vehicle!=state.sku:return "This car is outside the district."
+		if action=="tow" and city.driving():return "Park and step out of the car first."
 	elif action=="tow":return "Step outside on foot to request a tow."
 	if action=="charge":
-		if not state.canCharge:return "Bring your car home to charge it."
+		if not state.canCharge:return "Park at home and stand beside your car." if _city() else "Bring your car home to charge it."
 		if state.meters<=0:return "Your battery is full."
 	if action=="rescue" and state.meters<state.rangeMeters:return "Available when your "+("battery" if state.kind=="electric" else "tank")+" is empty."
 	if state.cashCents<_cost(action):return "You need "+UI.money(_cost(action)-state.cashCents)+" more."
@@ -157,6 +170,9 @@ func _confirm() -> void:
 		"revision":state.revision,"meters":state.meters,"priceCents":_cost(selected)}
 	if selected=="rescue":body.rescuePercent=state.rescuePercent
 	if selected=="tow":body.driving=false
+	if _city():
+		body.city=true
+		body.regionId=_city().region
 	_send(body,selected)
 
 func _process(_dt:float) -> void:

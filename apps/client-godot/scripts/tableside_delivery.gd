@@ -81,13 +81,9 @@ func _settings(data:Dictionary,party_id:String) -> bool:
 			var chair:Dictionary=view.actors.get(patrons.get(seat,""),{}).get("seat",{})
 			if not is_instance_valid(chair.get("model")):return false
 			aim=chair.aim
-			var reach:=float(chair.get("reach",0.))
-			var side:=1. if (aim.affine_inverse()*chair.model.position).x>.1 else -1.
-			var glass:=Vector3(.17,.755,reach+.04) if reach>0. else Vector3(side*.212,.755,.55)
 			var world:Transform3D=view.room.global_transform*aim
-			var scale_plate:=Basis.IDENTITY.scaled(Vector3.ONE*(.76 if reach>0. else 1.))
-			setting={"plate":world*Transform3D(scale_plate,Vector3(0,.755,reach if reach>0. else .483)),
-				"drink":world*Transform3D(Basis.IDENTITY,glass),"props":{}}
+			var offset:=preload("res://scripts/guest_view.gd").positions(chair)
+			setting={"plate":world*offset.plate,"drink":world*offset.drink,"props":chair.get("props",{})}
 		setting.face=view.room.to_global(aim.origin+Vector3.UP*1.18)
 		by_seat[seat]=setting
 	return not by_seat.is_empty()
@@ -244,8 +240,28 @@ func _caption(note:="") -> void:
 	mouse_default_cursor_shape=CURSOR_DRAG if source>=0 else CURSOR_POINTING_HAND if under_mouse>=0 else CURSOR_ARROW
 	queue_redraw()
 
+func _verify_drink(seat:int) -> String:
+	var task:Dictionary=activity.last_seen
+	if not task.context.get("looseBar"):return ""
+	var bar:Dictionary=activity.game.latest_snapshot.get("bar",{})
+	# A drink can be mixed before an order and taken off the menu during
+	# the walk to the table. Check the original recipe in either list.
+	var alcohol:=false
+	for item in bar.get("menu",[])+bar.get("offMenu",[]):
+		if item.id==task.context.get("drinkId"):
+			alcohol=item.alcoholic
+			break
+	if not alcohol:return ""
+	for check in bar.get("ids",[]):
+		if check.partyId==task.partyId and int(check.seat)==seat:
+			if int(check.age)<21:return "Under 21. Offer a nonalcoholic drink."
+			# The server accounts for any second drink already on order.
+			return ""
+	activity.inspect_seat(seat)
+	return "Check ID before handing over the glass."
+
 func _gui_input(event:InputEvent) -> void:
-	if closed or _done or not camera.settled:return
+	if closed or _done or not camera.settled or is_instance_valid(activity.inspection):return
 	if event is InputEventMouseMotion:
 		cursor=event.position
 		if source>=0:
@@ -265,8 +281,9 @@ func _gui_input(event:InputEvent) -> void:
 		elif source>=0:
 			var seat:=_available_seat(cursor)
 			if not seat:note="Already served here." if _at(cursor) else "Drop on a guest or their place setting."
+			elif food[source].kind=="drink":note=_verify_drink(seat)
 			under_mouse=-1
-			_handoff(seat)
+			_handoff(0 if note else seat)
 		_pose_items()
 		_caption(note)
 		accept_event()

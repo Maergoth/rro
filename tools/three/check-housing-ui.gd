@@ -28,12 +28,18 @@ class PendingApi:
 
 class Offline:
 	extends "res://scripts/main.gd"
+	var outside_region:=""
+	func step_outside(_address:String,region:String,_parked:={},_outside=null,_resume:=false,_exit_door:={}) -> void:
+		outside_region=region
 	func choose_trip(_destination:Dictionary,direct:Callable) -> void:
 		direct.call()
 	func _ready() -> void:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		api=PendingApi.new()
 		add_child(api)
+		phone_services=preload("res://scripts/phone_services.gd").new()
+		api.add_child(phone_services)
+		phone_services.setup(self)
 		sound.library.clear()
 		theme=make_theme()
 
@@ -51,13 +57,65 @@ func read_state(file:String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(files.path_join(file+".json")))
 
 func choose_lot(market,api:PendingApi) -> void:
+	var posted:=api.posts
+	var selected:String=market.selected
+	assert(not market.controls.has("buy") and not market.controls.has("loan") and not market.controls.has("rent"))
 	market.controls.parcel.pressed.emit()
 	assert(api.path_now.begins_with("/v1/housing/parcels?"))
 	api.send({"size":market.state.parcelSizes[0],"cols":2,"rows":2,"rowAddresses":["101 Alder Street","102 Bay Street"],
 		"vacant":[0,1,3],"listings":market.state.listings})
 	market.picker.select(1)
 	market.picker.controls.confirm.pressed.emit()
+	assert(api.posts==posted and not market.prompt and not market.parcel and not market.street_offer)
+	assert(game.outside_region==market.region_id and game.phone_services.pending.region==market.region_id)
+	var route:Dictionary=game.phone_services.pending.place
+	assert(route.kind=="pin" and route.name=="103 Alder Street" and route.realty.lot==1)
+	# The mock does not stream the street. Re-open the market as the sign
+	# does, with a fresh server quote for the addressed site.
+	market.street_offer=route.realty
+	var quote:Dictionary=market.state.duplicate(true)
+	quote.streetParcel=quote.parcelSizes[0].merged({"lot":1,"address":route.name})
+	market.refresh()
+	assert(api.path_now.contains("&lot=1&shape=single"))
+	api.send(quote)
+	assert(market.selected==selected and market.controls.has("buy") and not market.controls.has("parcel"))
 	assert(market.parcel.address=="103 Alder Street")
+
+func reopen_after_sign(api:PendingApi,state:Dictionary):
+	api.send(state)
+	assert(api.path_now=="/v1/bootstrap")
+	var updated:=profile()
+	updated.housing=state.home
+	updated.character.cashCents=state.cashCents
+	api.send(updated)
+	game.career_view.controls.Homes.pressed.emit()
+	api.send(state)
+	return game.career_view.housing_window
+
+func check_flat_sign(world) -> void:
+	var quote:=read_state("empty")
+	quote.area="city"
+	quote.streetParcel=quote.parcelSizes[0].merged({"lot":7,"address":"42 Test Avenue","availableUnits":[1.,3.],"sharedModel":"studio"})
+	quote.listings=[quote.listings[0]]
+	var api:=game.api as PendingApi
+	var market:=preload("res://scripts/housing_market.gd").new()
+	world.add_child(market)
+	market.street_offer={"lot":7,"shape":"single","listingId":"studio","title":"Studio apartment"}
+	market.setup(world,quote.regionId)
+	api.send(quote)
+	assert(market.controls.unit.text.contains("201"))
+	market.controls.unit.pressed.emit()
+	assert(market.controls.unit.text.contains("401"))
+	market.controls.tour.pressed.emit()
+	assert(api.path_now.ends_with("&preview=studio&apartmentFloor=3"))
+	api.send({"error":{"message":"Try again"}},503)
+	assert(market.controls.unit.text.contains("401"))
+	market.controls.rent.pressed.emit()
+	market.controls.confirm.pressed.emit()
+	assert(api.body.apartmentFloor==3 and api.body.parcel.lot==7)
+	market.free()
+	api.reply=Callable()
+	api.posts=0
 
 func profile() -> Dictionary:
 	var district:={"id":"us-mid-atlantic","name":"Mid-Atlantic","demand":82,"costIndex":71,"sites":[],"capacity":10,"restaurantCount":3,
@@ -96,6 +154,7 @@ func run() -> void:
 	dashboard.controls.World.pressed.emit()
 	var world=game.career_view
 	world.modulate.a=1.
+	check_flat_sign(world)
 	await shot("world")
 	world.region_rows["us-mid-atlantic"].pressed.emit()
 	world.controls.Homes.pressed.emit()
@@ -107,7 +166,7 @@ func run() -> void:
 	var empty:=read_state("empty")
 	api.send(empty)
 	assert(game.bootstrap.character.styleShop.wardrobe==empty.wardrobe)
-	assert(ui.rows.size()==9 and not ui.controls.rent.disabled)
+	assert(ui.rows.size()==9 and ui.controls.has("route"))
 	ui.controls.areas.city.pressed.emit()
 	assert(api.path_now=="/v1/housing?regionId=us-mid-atlantic&area=city")
 	api.send(empty.merged({"area":"city"},true))
@@ -115,22 +174,10 @@ func run() -> void:
 	assert(api.path_now=="/v1/housing?regionId=us-mid-atlantic&area=suburb")
 	api.send(empty)
 	await shot("homes")
-	ui.controls.tour.pressed.emit()
-	assert(api.path_now=="/v1/housing?regionId=us-mid-atlantic&area=suburb&preview=studio")
-	var preview:=read_state("studio")
-	preview.preview=true
-	preview.home.tenure="preview"
-	api.send(preview)
-	assert(ui.builder.touring and ui.builder.view.eye_view)
-	await shot("tour")
-	ui.builder.unlock()
-	var room_ref:WeakRef=weakref(ui.builder.view)
-	ui.builder.nav.back.pressed.emit()
-	await process_frame
-	assert(not room_ref.get_ref())
+	assert(not ui.controls.has("tour") and ui.controls.has("route"))
 	assert(not ui.builder and not ui.state.home and not ui.changed and api.posts==0)
 	ui.rows.plot.pressed.emit()
-	assert(not ui.controls.has("rent") and ui.controls.has("buy"))
+	assert(not ui.controls.has("rent") and not ui.controls.has("buy") and ui.controls.has("route"))
 	await shot("plot")
 	ui.rows.loft.pressed.emit()
 	choose_lot(ui,api)
@@ -146,7 +193,8 @@ func run() -> void:
 	assert(api.posts==1 and ui.busy and world.sheet)
 	assert(api.path_now=="/v1/housing" and api.body=={"regionId":empty.regionId,"area":"suburb","version":empty.version,"action":"rent","listingId":"loft","parcel":{"lot":1,"shape":"single"},"expectedCents":-int(empty.listings[1].rentCents)})
 	var rental:=read_state("loft")
-	api.send(rental)
+	ui=reopen_after_sign(api,rental)
+	world=game.career_view
 	assert(ui.controls.has("leave") and ui.controls.has("visit") and ui.controls.has("build"))
 	assert(ui.controls.build.text.contains("Furniture"))
 	await shot("rental")
@@ -163,7 +211,7 @@ func run() -> void:
 	var small:=empty.duplicate(true)
 	small.cashCents=10
 	api.send(small)
-	assert(ui.controls.rent.disabled and ui.controls.buy.disabled)
+	assert(ui.controls.has("route") and not ui.controls.has("rent") and not ui.controls.has("buy"))
 	ui.refresh()
 	api.send(empty)
 	ui.rows.cottage.pressed.emit()
@@ -171,7 +219,8 @@ func run() -> void:
 	ui.controls.buy.pressed.emit()
 	ui.controls.confirm.pressed.emit()
 	var furnished:=read_state("furnished")
-	api.send(furnished)
+	ui=reopen_after_sign(api,furnished)
+	world=game.career_view
 	assert(ui.controls.has("sell") and not ui.controls.has("rent"))
 	await shot("owned")
 	assert(ui.details.find_children("*","Label",true,false).any(func(l):return l.text.contains("Stamina") and l.text.contains("Charisma")))
@@ -189,11 +238,16 @@ func run() -> void:
 	await process_frame
 	assert(not ui.builder and ui.state.home.id=="cottage")
 	ui.rows.estate.pressed.emit()
-	assert(ui.controls.has("manage") and ui.controls.has("buy") and ui.controls.has("loan"))
+	assert(ui.controls.has("manage") and ui.controls.has("route"))
 	choose_lot(ui,api)
 	ui.controls.loan.pressed.emit()
 	assert(ui.prompt and not ui.busy)
 	world.back()
+	world.back()
+	world.controls.Homes.pressed.emit()
+	ui=world.housing_window
+	api.send(furnished)
+	ui.rows.estate.pressed.emit()
 	ui.controls.manage.pressed.emit()
 	assert(ui.selected=="cottage")
 	ui.controls.sell.pressed.emit()
@@ -216,17 +270,13 @@ func run() -> void:
 	ui.controls.buy.pressed.emit()
 	ui.controls.confirm.pressed.emit()
 	var plot:=read_state("plot")
-	api.send(plot)
+	ui=reopen_after_sign(api,plot)
+	world=game.career_view
 	ui.controls.activity.pressed.emit()
 	assert(ui.tab=="activity")
 	await shot("activity")
 	world.back()
 	ui.controls.back.pressed.emit()
-	assert(api.path_now=="/v1/bootstrap")
-	var updated:=profile()
-	updated.housing=plot.home
-	updated.character.cashCents=plot.cashCents
-	api.send(updated)
 	assert(game.career_view.market.id=="us-mid-atlantic" and game.nav_stack.size()==2)
 	game.career_view.back()
 	assert(game.career_view.controls.Homes.text.strip_edges()=="My home")
@@ -269,7 +319,7 @@ func run() -> void:
 	assert(api.path_now=="/v1/housing?regionId=us-pacific-northwest&area=suburb")
 	away.home=null
 	api.send(away)
-	assert(ui.selected=="estate" and ui.controls.has("buy"))
+	assert(ui.selected=="estate" and ui.controls.has("route"))
 	choose_lot(ui,api)
 	ui.controls.rent.pressed.emit()
 	ui.controls.confirm.pressed.emit()

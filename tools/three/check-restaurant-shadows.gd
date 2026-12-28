@@ -6,6 +6,7 @@ var room:=preload("res://scripts/iso_room.gd").new()
 var failed:=false
 
 class Street extends Node3D:
+	var ground_id:=""
 	var stage:=SubViewport.new()
 	var lens:=Camera3D.new()
 

@@ -18,7 +18,7 @@ type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entr
   iceMachine?:ReturnType<typeof recoveryLayout>["iceMachine"],
   dumpster?:ReturnType<typeof recoveryLayout>["dumpster"]};
 type Node=Point & {edges:number[]};
-type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number,
+type State={key:string,mask?:number[],walls?:unknown,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number,
   approaches:Map<string,Map<number,number>>,rounds?:CrewRounds,mode?:string};
 const jobs:Record<string,string>={
   "cook-knife-prep":"prep","cook-heat-control":"range","chef-plate-inspection":"pass",
@@ -41,7 +41,12 @@ function aisles(map:Collision,entry:Partial<Point>,pad:Floor["dumpster"]){
   // Mark only tile centres strictly inside each footprint. A fractional
   // edge through a centre leaves it walkable, just like player collision.
   const blocked=new Uint8Array(width*height);
-  for(const b of boxes){
+  // Crew serve ground-floor stations. Keep them out of the ascending run.
+  for(const f of map.stairs??[])if(!f.level)for(let row=1;row<7;row++){
+    const start=(f.y+row)*width+f.x;
+    blocked.fill(1,start,start+3);
+  }
+  for(const b of map.noService?boxes.concat(map.noService):boxes){
     const left=Math.max(0,Math.floor(b[0]!+.5)),right=Math.min(width,Math.ceil(b[2]!-.5));
     const top=Math.max(0,Math.floor(b[1]!+.5)),bottom=Math.min(height,Math.ceil(b[3]!-.5));
     if(right<=left)continue;
@@ -284,18 +289,23 @@ export class CrewPaths{
       return round?{id,x,y,round}:{id,x,y};
     });
   }
-  update(shift:string,layout:Floor,slots:Slot[],workers:{id?:string,x?:number,y?:number,position_x?:number,position_y?:number}[],now:number,
+  update(shift:string,layout:Floor,slots:Slot[],workers:{id?:string,x?:number,y?:number,position_x?:number,position_y?:number,elevation?:number}[],now:number,
     options?:RoundsOptions):CrewPosition[]{
     const map=layout.collision;
     const roster=slots.filter(s=>s.staffing==="npc" && s.npc);
     if(!map || !roster.length){this.clear(shift);return []}
-    const key=JSON.stringify([map.width,map.height,map.cells,map.boxes,layout.entrance,layout.dumpster?.door,layout.walls]);
+    // Live rooms share a frozen mask and wall list. Compare those by
+    // identity, while mutable drafts and tests still compare by value.
+    const shared=Object.isFrozen(map.cells) && Object.isFrozen(layout.walls);
+    const mask=shared?map.cells:undefined;
+    const walls=shared?layout.walls:undefined;
+    const key=JSON.stringify([map.width,map.height,shared?null:map.cells,map.boxes,map.noService,map.stairs,layout.entrance,layout.dumpster?.door,shared?null:layout.walls]);
     let state=this.shifts.get(shift);
-    if(!state || state.key!==key){
+    if(!state || state.mask!==mask || state.walls!==walls || state.key!==key){
       const {graph,start}=aisles(map,layout.entrance??{},layout.dumpster);
       const cells=new Map(state?.cells);
       for(const [id,i] of cells)if(!graph.has(i))cells.delete(id);
-      state={key,graph,entry:start,cells,stops:new Map(),lastStep:now,approaches:new Map()};
+      state={key,...(mask?{mask,walls}:{}),graph,entry:start,cells,stops:new Map(),lastStep:now,approaches:new Map()};
       this.shifts.set(shift,state);
     }
     for(const id of state.cells.keys())if(!roster.some(s=>s.id===id)){
@@ -344,6 +354,7 @@ export class CrewPaths{
     const occupied=new Set(state.cells.values());
     const clearance=new Map<number,number>();
     for(const w of workers){
+      if((w.elevation??0)>.7)continue;
       const x=w.x??w.position_x,y=w.y??w.position_y;
       if(x==null || y==null)continue;
       const a=Math.floor(x),b=Math.floor(y),source=map.cells[b*map.width+a]!;

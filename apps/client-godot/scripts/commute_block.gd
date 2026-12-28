@@ -16,14 +16,23 @@ var dealer_lot:Lot
 const PAINT=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
 const SIGN=["134e52","ab3b3a","224b63","825047","346759","953f36","315371","743e57","4d503f","1c5369"]
 const TILES=["823f38","4f6170","654942","314861","486577"]
-const LIGHT="ffda81"
-const DARK="243b45"
+const LIGHT="ffda81"+Tag.LAMP
+const DARK="243b45"+Tag.METAL
 const WHITE="fff2d7"
-const GLASS="40606c"
+const GLASS="40606c"+Tag.CLEAR
+
+# The two masonry styles keep their courses when recolored. Regional
+# stucco and limewash use the plain fine plaster page.
+static func wall_coat(style:int,pigment:String,region:String="") -> String:
+	if region.begins_with("mx-") or region=="fr-provence" or region.begins_with("jp-"):return pigment
+	return pigment+Tag.BRICK if style in [0,5] else pigment
+
 var solids:Array[Rect2]=[]
 var lamp_points:Array[Vector2]=[]
 var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}
+const Apartment=preload("res://scripts/apartment_stairs.gd")
+var apartments_by_id:Dictionary={}
 var properties:Dictionary={}
 var cores:Array[AABB]=[]
 const Shop=preload("res://scripts/restaurant_front.gd")
@@ -42,13 +51,12 @@ func reveal(id:String,live:bool,indoors:=false) -> void:
 
 var windows:Windows
 var interiors:Array[Facade.Contents]=[]
-var branches:=[]
-var relay_near:=false
-var relay_trees:=false
 var residences:=Architecture.Residences.new()
 
 func window_detail(nearby:bool) -> void:
 	for interior in interiors:interior.set_near(nearby)
+	if nearby:
+		for id in apartments_by_id:apartments_by_id[id].plaques(self)
 
 const Exterior=preload("res://scripts/exterior_art.gd")
 
@@ -58,11 +66,10 @@ func glimpse(place:Dictionary,center:Vector3,normal:Vector3,w:float,h:float,slot
 	windows.pane(place,center,normal,w,h,slot)
 
 func _foliage_mesh() -> Mesh:
-	return Grove.canopy(relay_trees)
+	return Grove.canopy()
 
 func _bake(root:Node3D) -> void:
 	super._bake(root)
-	if branches:Grove.bake(root,_paint,branches,relay_trees)
 	residences.bake(root,_paint)
 	if cores:mount_occluder(root)
 	if windows:
@@ -86,9 +93,17 @@ func mount_occluder(root:Node3D) -> void:
 	instance.occluder=data
 	root.add_child(instance)
 
-func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".",roads=null) -> void:
+# Each entry builds one parcel, frontage or final batch. The street can
+# spend a bounded slice on distant lots without changing the draw order,
+# collision surfaces or random choices made for a synchronous build.
+var parts:Array[Callable]=[]
+
+func assemble() -> void:
+	var part:Callable=parts.pop_front()
+	part.call()
+
+func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".",roads=null,sliced:=false) -> void:
 	set_process(false)
-	residences.relay_near=relay_near
 	_paint=surface
 	_rng.seed=hash([origin,district])
 	var pier:=-1
@@ -136,23 +151,56 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			open_space(origin,district,"W" if pier>=0 else zoning,pier)
 	else:
 		var occupied:={}
+		# One core, roof and yard per address. Each tenant still gets a
+		# separate shell, lock, visibility layer and saved furnishings.
+		var units:={}
+		for lot in places:
+			if not lot.has("apartmentStories") or not lot.has("snapshot"):continue
+			var site:=Vector2(lot.x,lot.z)
+			if not units.has(site):units[site]=[]
+			units[site].append(int(lot.apartmentFloor))
 		for place in places:
 			# Retain the persisted shell selection but only put a shopfront
 			# on an actual street. No building may obstruct a bend or river.
 			if place.kind=="scenery":
 				if not (sides&(1 if place.facing<0 else 4)):continue
 				if roads and roads.water(Vector2(place.x,place.z)):continue
-			if place.has("snapshot") or not inside_id or place.get("id","")!=inside_id:facade(place,district)
-			if inside_id and place.get("id","")==inside_id:reveal(inside_id,true,true)
-			occupied[Vector2(place.x,place.z)]=true
-			if place.kind=="restaurant":
-				for cell in Parking.lots(place):occupied[cell]=true
-			if place.has("parcelShape"):extra_grounds(place,occupied)
-		for x in [10.,30.]:
-			for z in [10.,30.]:
-				var plot:=origin+Vector2(x,z)
-				if not occupied.has(plot) and (not roads or not roads.water(plot)):
-					green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
+			var address:=Vector2(place.x,place.z)
+			parts.append(parcel.bind(place,district,inside_id,occupied,units.get(address,[]),sliced))
+		parts.append(landscape.bind(origin,occupied,district,roads))
+	parts.append(avenue.bind(origin,places,district,sides,special,roads))
+	parts.append(_bake.bind(self))
+	if not sliced:
+		while parts:assemble()
+
+func parcel(place:Dictionary,district:String,inside_id:String,occupied:Dictionary,units:Array,sliced:bool) -> void:
+	var address:=Vector2(place.x,place.z)
+	if place.has("apartmentStories") and units.size()>1:
+		place=place.merged({"sharedFloors":units,"flatOnly":occupied.has(address)})
+	if sliced and place.kind=="home" and place.has("snapshot"):
+		var steps:Array[Callable]=[]
+		custom_property(place,steps)
+		steps.append(finish_parcel.bind(place,inside_id,occupied))
+		parts=steps+parts
+		return
+	if place.has("snapshot") or not inside_id or place.get("id","")!=inside_id:facade(place,district)
+	finish_parcel(place,inside_id,occupied)
+
+func finish_parcel(place:Dictionary,inside_id:String,occupied:Dictionary) -> void:
+	if inside_id and place.get("id","")==inside_id:reveal(inside_id,true,true)
+	occupied[Vector2(place.x,place.z)]=true
+	if place.kind=="restaurant":
+		for cell in Parking.lots(place):occupied[cell]=true
+	if place.has("parcelShape"):extra_grounds(place,occupied)
+
+func landscape(origin:Vector2,occupied:Dictionary,district:String,roads) -> void:
+	for x in [10.,30.]:
+		for z in [10.,30.]:
+			var plot:=origin+Vector2(x,z)
+			if not occupied.has(plot) and (not roads or not roads.water(plot)):
+				green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
+
+func avenue(origin:Vector2,places:Array,district:String,sides:int,special:bool,roads) -> void:
 	var widened:bool=roads!=null and roads.widened(Vector2i((origin/40.).floor()))
 	for side:int in [-1,1]:
 		var p:=origin+Vector2(20.,20.)
@@ -174,7 +222,6 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		lamp_points.append(Vector2(p.x,z+side*1.15))
 		solids.append(Rect2(p.x-.14,z-.14,.28,.28))
 	if not special:Grove.avenues(self,origin,places,district,sides,widened,roads)
-	_bake(self)
 
 func riverbank(origin:Vector2,region:String,sides:int,roads) -> void:
 	var center:=origin+Vector2.ONE*20.
@@ -190,25 +237,25 @@ func riverbank(origin:Vector2,region:String,sides:int,roads) -> void:
 			edge+=tangent*(high-low)*.5
 			solids.append(Rect2(edge-length*.5-Vector2.ONE*.11,length+Vector2.ONE*.22))
 			_box(edge.x,.104,edge.y,length.x+.22,.21,length.y+.22,STONE)
-			for h in [.58,1.02]:_box(edge.x,h,edge.y,length.x+.08,.07,length.y+.08,"c49550")
+			for h in [.58,1.02]:_box(edge.x,h,edge.y,length.x+.08,.07,length.y+.08,"c49550"+Tag.METAL)
 			_box(edge.x,.977,edge.y,length.x+.092,.034,length.y+.092,INK)
-			_box(edge.x,.218,edge.y,length.x+.233,.042,length.y+.233,"b8bda7")
+			_box(edge.x,.218,edge.y,length.x+.233,.042,length.y+.233,"b8bda7"+Tag.PAVING)
 			var count:=ceili((low+high)/2.)
 			for j in count:
 				var post:=edge+tangent*((j+.5)/count-.5)*(low+high)
 				_box(post.x,.59,post.y,.114,.98,.114,INK)
-				_box(post.x,1.11,post.y,.175,.097,.175,"d7b87b")
+				_box(post.x,1.11,post.y,.175,.097,.175,"d7b87b"+Tag.METAL)
 				_box(post.x,.28,post.y,.182,.129,.182,DARK)
-				_box(post.x,.364,post.y,.146,.039,.146,"c49550")
+				_box(post.x,.364,post.y,.146,.039,.146,"c49550"+Tag.METAL)
 				if j==(count>>1):
 					# Fluted lantern piers repeat at span seams. The warm
 					# insert reuses the existing emissive street-light batch.
 					_box(post.x,.72,post.y,.38,1.12,.38,STONE)
-					_box(post.x,1.31,post.y,.44,.105,.44,"b8bda7")
+					_box(post.x,1.31,post.y,.44,.105,.44,"b8bda7"+Tag.PAVING)
 					_box(post.x,1.45,post.y,.29,.17,.29,DARK)
 					_box(post.x,1.77,post.y,.222,.49,.222,LIGHT)
 					_box(post.x,2.04,post.y,.36,.085,.36,INK)
-					_box(post.x,2.113,post.y,.26,.069,.26,"c49550")
+					_box(post.x,2.113,post.y,.26,.069,.26,"c49550"+Tag.METAL)
 					for sx in [-1.,1.]:
 						for sy in [-1.,1.]:_box(post.x+.113*sx,1.77,post.y+.113*sy,.036,.49,.036,DARK)
 		var tree:Vector2=center+out*9.+tangent*_rng.randf_range(-6.,6.)
@@ -232,7 +279,7 @@ func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 	elif zone=="P":
 		# Walkable central promenade. Hills stay inside the walled beds,
 		# leaving flat approaches to the seats and crossings on four sides.
-		_box(p.x,.007,p.y,26.8,.022,26.8,"a8a38c")
+		_box(p.x,.007,p.y,26.8,.022,26.8,"a8a38c"+Tag.PAVING)
 		for i in range(-6,7):
 			_box(p.x+i*2.,.019,p.y,1.961,.017,5.82,STONE)
 			if absi(i)>1:_box(p.x,.019,p.y+i*2.,5.82,.017,1.961,STONE)
@@ -242,7 +289,7 @@ func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 				var h:float=_rng.randf_range(.86,1.98)
 				_box(bed.x,.147,bed.y,10.03,.3,10.03,STONE)
 				_box(bed.x,.309,bed.y,10.16,.097,10.16,CREAM)
-				_box(bed.x,.365,bed.y,9.86,.08,9.86,"71894b")
+				_box(bed.x,.365,bed.y,9.86,.08,9.86,"71894b"+Tag.LAWN)
 				solids.append(Rect2(bed-Vector2.ONE*5.08,Vector2.ONE*10.16))
 				_crown(bed.x,.31,bed.y,9.18,h*2.,8.84,"85a856")
 				_crown(bed.x+s*2.14,.29,bed.y-t*1.52,4.81,1.16*h,5.07,"96ae5c")
@@ -255,7 +302,7 @@ func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 			var bed:=p+Vector2(9.*s,(-9. if zone=="X" else 9.)*s)
 			_box(bed.x,.132,bed.y,6.14,.28,6.14,STONE)
 			_box(bed.x,.285,bed.y,6.22,.091,6.22,CREAM)
-			_box(bed.x,.343,bed.y,5.95,.069,5.95,"658349")
+			_box(bed.x,.343,bed.y,5.95,.069,5.95,"658349"+Tag.LAWN)
 			solids.append(Rect2(bed-Vector2.ONE*3.11,Vector2.ONE*6.22))
 			Grove.tree(self,bed.x,bed.y,1.42,region,.36)
 			_crown(bed.x,.376,bed.y,5.54,.43,4.87,"90aa4e")
@@ -288,10 +335,10 @@ func quays(p:Vector2) -> void:
 	for s in [-1.,1.]:
 		var x:float=p.x+s*7.03
 		var end:float=p.y+s*13.12
-		_box(p.x,.22,end,14.4,.46,.31,"918a78")
-		_box(x,.161,p.y,.29,.33,26.2,"918a78")
+		_box(p.x,.22,end,14.4,.46,.31,"918a78"+Tag.PAVING)
+		_box(x,.161,p.y,.29,.33,26.2,"918a78"+Tag.PAVING)
 		_box(x,.346,p.y,.38,.079,26.1,STONE)
-		_box(x+s*1.53,.005,p.y,2.89,.029,26.32,"938b7c")
+		_box(x+s*1.53,.005,p.y,2.89,.029,26.32,"938b7c"+Tag.PAVING)
 		for slab in 13:_box(x+s*1.53,.019,p.y+(slab-6)*2.02,2.8,.021,1.982,STONE)
 		for i in 3:
 			_box(x,.47+i*.287,p.y,.062,.055,26.25,DARK)
@@ -299,7 +346,7 @@ func quays(p:Vector2) -> void:
 		for n in 13:
 			var z:=p.y+(n-6)*2.18
 			_box(x,.692,z,.112,.89,.112,DARK)
-			_box(x,1.153,z,.131,.063,.131,"cf9462")
+			_box(x,1.153,z,.131,.063,.131,"cf9462"+Tag.METAL)
 			if n%4==0:
 				_box(x,.97,z,.18,1.89,.18,INK)
 				_box(x,1.89,z,.329,.491,.329,LIGHT)
@@ -307,7 +354,7 @@ func quays(p:Vector2) -> void:
 		for n in 7:_box(p.x+(n-3)*1.76,.789,end,.111,.64,.111,DARK)
 		# Moored dinghy with a tapered bow, seats, rub rails and fenders.
 		var berth:=p+Vector2(s*5.87,s*3.53)
-		var paint:="29506e" if s>0 else "93463b"
+		var paint:String=("29506e" if s>0 else "93463b")+Tag.ENAMEL
 		var stern:float=berth.y+s*1.66
 		_box(berth.x,.123,berth.y+s*.326,1.38,.211,2.64,paint)
 		_box(berth.x,.227,berth.y+s*.326,1.25,.045,2.62,WOOD)
@@ -341,9 +388,9 @@ func extra_grounds(place:Dictionary,occupied:Dictionary) -> void:
 		if design=="lawn" and place.has("snapshot"):continue
 		var center:=home+inward*offset*14.
 		_rng.seed=hash([place.id,center])
-		_box(center.x,.002,center.y,14.,.02,14.,"6d9c56")
+		_box(center.x,.002,center.y,14.,.02,14.,"6d9c56"+Tag.LAWN)
 		for n in 6:
-			_box(center.x-5.5+n*2.2,.014,center.y,1.1,.008,13.36,"72a45b")
+			_box(center.x-5.5+n*2.2,.014,center.y,1.1,.008,13.36,"72a45b"+Tag.LAWN)
 		if design=="lawn":continue
 		for s in [-1.,1.]:
 			var side:=center+Vector2(3.8*s,0.)
@@ -359,7 +406,7 @@ func extra_grounds(place:Dictionary,occupied:Dictionary) -> void:
 				for t in [-1.,1.]:
 					var bed:=center+Vector2(s*2.95,t*2.95)
 					_box(bed.x,.157,bed.y,3.6,.315,4.2,WOOD)
-					_box(bed.x,.316,bed.y,3.42,.033,4.03,"704a38")
+					_box(bed.x,.316,bed.y,3.42,.033,4.03,"704a38"+Tag.GRAVEL)
 					solids.append(Rect2(bed-Vector2(1.8,2.1),Vector2(3.6,4.2)))
 					for n in [-1,1]:
 						flowers(bed+Vector2(.69*n,0.),.33,_pick(["eb7f7f","fed482","ffedcc","cf88cc"]))
@@ -381,18 +428,7 @@ func extra_grounds(place:Dictionary,occupied:Dictionary) -> void:
 	_rng.state=old
 
 func green_space(center:Vector2,region:String) -> void:
-	# Empty lots retain their address and greenery until the server returns
-	# an owner. Decoration never touches a road or the entrance spawn.
-	for col:float in [-1.,1.]:
-		var x:float=center.x+col*_rng.randf_range(2.15,3.75)
-		var z:float=center.y+_rng.randf_range(-1.6,1.6)
-		var s:float=_rng.randf_range(.85,1.48)
-		Grove.tree(self,x,z,s,region)
-		_crown(x,.008,z,3.78*s,.024,3.68*s,"648154")
-		solids.append(Rect2(x-.2,z-.2,.4,.4))
-		for n in 4:
-			var angle:=n*PI*.5
-			_crown(x+.66*cos(angle),.28,z+.66*sin(angle),1.04,.96,1.06,_pick(LEAVES))
+	Grove.green_space(self,center,region)
 
 # Keep the street address at the doorway. A parcel is wider towards
 # the middle of the block, leaving the cross street and sidewalk clear.
@@ -405,7 +441,9 @@ func facade(place:Dictionary,region:String) -> void:
 		add_child(station)
 		station.build(self,place)
 		return
-	if place.kind in ["restaurant","fishing"]:Parking.build(self,place)
+	# A city court occupies a separate surveyed parcel. The legacy rear
+	# stripes and signposts would land inside a full-scale dining room.
+	if place.kind in ["restaurant","fishing"] and not place.has("cityEnvelope"):Parking.build(self,place)
 	if place.kind=="fishing":
 		# The restaurant across the street builds only the facing row.
 		open_space(Vector2(place.x-10.,place.z-10.),region,"W",int(place.pier))
@@ -431,8 +469,8 @@ func facade(place:Dictionary,region:String) -> void:
 	var eatery:bool=place.kind=="restaurant"
 	var style:=posmod(int(place.style),PAINT.size())
 	var wall:String=PAINT[style]
-	var trim:String=SIGN[style]
-	var roof:String=TILES[style%TILES.size()]
+	var trim:String=SIGN[style]+(Tag.WOOD if home else Tag.ENAMEL)
+	var roof:String=TILES[style%TILES.size()]+(Tag.METAL if apartments else Tag.SLATE)
 	if region.begins_with("mx-") or region=="fr-provence":
 		wall=["efa956","f5cf96","dd7556","ebc7a2","a5cbbe"][style%5]
 	elif region.begins_with("jp-"):
@@ -443,23 +481,38 @@ func facade(place:Dictionary,region:String) -> void:
 	var top:=levels*3.02+.53
 	var center:=x+inward*(.16 if home else 2.78)
 	var width:=6.68 if home else 12.28
+	var depth:=6.76
+	if apartments and home and place.kind=="scenery":
+		# A vacant studio/loft has the same footing as its walk-through
+		# plan. Keep its stair rooted at the surveyed front door even
+		# before anyone asks to see the inside.
+		var loft:bool=place.get("listingId","loft" if int(place.style)%2 else "studio")=="loft"
+		width=7. if loft else 6.
+		depth=4.5 if loft else 4.
+		top=int(place.apartmentStories)*Facade.STOREY+Facade.FLOOR+.12
+		var threshold:=Vector2(x+Facade.entry_offset(place),z+side*Facade.FRONT)
+		center=threshold.x-side*Facade.ENTRY_SHIFT
+		z=threshold.y-side*depth*.5
+		var stair:=Apartment.new(place,threshold)
+		apartments_by_id[place.id]=stair
+		stair.build(self,0)
 	var front:=z+side*3.38
-	solids.append(Rect2(center-width*.5,z-3.38,width,6.76))
+	solids.append(Rect2(center-width*.5,z-depth*.5,width,depth))
 	var plinth:=trim
-	if home and place.kind=="scenery" and residences.relay_near:
+	if home and place.kind=="scenery":
 		wall=Architecture.Residences.house_coat(style,region,wall)
 		plinth=Architecture.Residences.foundation(style)
-	_box(center,top*.5,z,width,top,6.76,wall)
+	else:wall=wall_coat(style,wall,region)
+	_box(center,top*.5,z,width,top,depth,wall)
 	if place.kind=="scenery":
-		cores.append(AABB(Vector3(center-width*.5,0.,z-3.38),Vector3(width,top,6.76)).grow(-.14))
-	_box(center,.23,z,width+.07,.46,6.83,plinth)
-	_box(center,top,z,width+.33,.19,7.08,WHITE)
-	var glass:=LIGHT if place.get("lit",false) else GLASS
+		cores.append(AABB(Vector3(center-width*.5,0.,z-depth*.5),Vector3(width,top,depth)).grow(-.14))
+	_box(center,.23,z,width+.07,.46,depth+.07,plinth)
+	_box(center,top,z,width+.33,.19,depth+.32,WHITE)
+	var glass:String=LIGHT if place.get("lit",false) else GLASS
 	var design:Architecture
 	if home and place.kind=="scenery":
-		# Unoccupied properties have no live rooms or private geometry.
-		# Keep their block address, original collision and parking bay.
-		residences.house(self,place,Vector3(center,top,z),inward,wall,trim)
+		# No live rooms or private geometry in an unoccupied property.
+		residences.house(self,place,Vector3(center,top,z),inward,wall,trim,width,depth)
 		return
 	if home:
 		if apartments:
@@ -529,7 +582,7 @@ func facade(place:Dictionary,region:String) -> void:
 	_box(x,1.22,front+side*.154,1.46,2.44,.06,trim)
 	_box(x,1.52,front+side*.20,1.14,1.47,.05,GLASS if home else glass)
 	_box(x,1.91,front+side*.234,1.27,.08,.032,trim)
-	_box(x+.61,1.05,front+side*.251,.067,.41,.071,"e9ac50")
+	_box(x+.61,1.05,front+side*.251,.067,.41,.071,"e9ac50"+Tag.METAL)
 	_box(x,.051,front+side*.37,1.89,.103,.77,STONE)
 	if eatery or home:
 		_box(x-.96,1.99,front+side*.11,.23,.49,.22,DARK)
@@ -550,15 +603,24 @@ static func door_offset(place:Dictionary) -> float:
 	if not place.get("exterior",{}):return 0.
 	return inward*(1.1 if place.kind=="home" else 2.42)
 
-func custom_property(place:Dictionary) -> void:
+func custom_property(place:Dictionary,jobs=null) -> void:
 	var art:=Exterior.new()
 	art.surface=_paint
 	add_child(art)
+	var flip:=Facade.frontage_direction(place)!=float(place.facing)
+	var address:=place.merged({"street":true,"flipPlan":flip},true)
+	if jobs!=null:
+		art.stage_property(address,jobs)
+		jobs.append(position_property.bind(place,art))
+	else:
+		art.setup(address)
+		position_property(place,art)
+
+func position_property(place:Dictionary,art:Exterior) -> void:
 	var house:bool=place.kind=="home"
 	var inward:=Facade.frontage_direction(place)
 	var side:=float(place.facing)
 	var planned:=place.has("snapshot")
-	art.setup(place.merged({"street":true,"flipPlan":inward!=side},true))
 	var interior:=art.get_node_or_null("WindowInterior") as Facade.Contents
 	if interior:interiors.append(interior)
 	var horizontal:=inward if house else side*.96
@@ -577,17 +639,23 @@ func custom_property(place:Dictionary) -> void:
 	if planned:
 		art.address.snapshot=place.snapshot.duplicate(true)
 		properties[place.id]=art
-		if not custom:
+		if not custom and not place.get("flatOnly",false):
 			var rect:Rect2=art.get_meta("footprint")
 			solids.append(Rect2(Vector2(origin.x,origin.z)+rect.position*Vector2(inward,side),rect.size*Vector2(inward,side)).abs())
 		if art.doors:
-			var entrances:Dictionary={}
+			var entrances:Dictionary=house_doors.get(place.id,{})
 			for key:Vector2i in art.doors:
 				var frame:Transform3D=art.transform*art.doors[key]
 				var normal:=Vector2(frame.basis.z.x,frame.basis.z.z).normalized()
 				var center:=Vector2(frame.origin.x,frame.origin.z)
 				entrances[key]=Transform2D(Vector2(frame.basis.x.x,frame.basis.x.z),normal,center)
 			house_doors[place.id]=entrances
+			if place.has("apartmentStories") and not place.get("flatOnly",false):
+				var key:=Vector2i(2,floori(place.snapshot.width*.5))
+				if entrances.has(key):
+					var stair:=Apartment.new(place,entrances[key].origin)
+					apartments_by_id[place.id]=stair
+					stair.build(self,place.snapshot.levels.size(),place.get("sharedFloors",[]))
 		var bay:=Vector2(origin.x+inward*(Facade.PORCH+Facade.YARD_ORIGIN.x+Facade.DRIVE),origin.z-Facade.BAY_DEPTH*side)
 		if not custom and place.get("hasGarage",true):
 			if place.mine:
@@ -626,11 +694,33 @@ func build_site_solids(place:Dictionary,room:Transform3D,span:Vector2i) -> void:
 		if first<length:site_panel(bounds,edge+along*first,along*(length-first))
 	for wall in floor_plan.get("shell",[]):
 		site_panel(bounds,Vector2(wall[0],wall[1]),Vector2(wall[2],wall[3]))
+		if wall[4]=="door":
+			inset_entries(place.id,bounds,span.x,wall,floor_plan.get("cover",[]))
 	var bay:Dictionary=place.snapshot.get("garage",{})
 	if bay and not place.get("mine",false):
 		# The closed door and reserved space are private even before the
 		# owner finishes the side and rear walls around the car.
 		site_panel(bounds,Vector2(bay.x,bay.y),Vector2(bay.get("width",8),-bay.get("depth",14)))
+
+# The saved shell merges adjacent openings. Match each half-metre segment
+# to its covered tile, including north and west doors with reversed normals.
+func inset_entries(id:String,bounds:Transform2D,width:int,wall:Array,cover:Array) -> void:
+	var along:=Vector2i.RIGHT if wall[2] else Vector2i.DOWN
+	var step:=Vector2i.DOWN if wall[2] else Vector2i.RIGHT
+	for i in int(wall[2]+wall[3]):
+		var tile:=Vector2i(wall[0],wall[1])+along*i
+		var before:=false
+		var after:=false
+		for strip in cover:
+			var rectangle:=Rect2i(strip[0],strip[1],strip[2],strip[3])
+			before=before or rectangle.has_point(tile-step)
+			after=after or rectangle.has_point(tile)
+		if before==after:continue
+		var key:=preload("res://scripts/home_envelope.gd").inset_key(width,tile-step if before else tile,step if before else -step)
+		var normal:=bounds.basis_xform(Vector2(step if before else -step)).normalized()
+		var center:=bounds*(Vector2(tile)+.5*Vector2(along))
+		if not house_doors.has(id):house_doors[id]={}
+		house_doors[id][key]=Transform2D(bounds.basis_xform(Vector2(along)),normal,center)
 
 func site_panel(bounds:Transform2D,start:Vector2,span:Vector2) -> void:
 	solids.append(Rect2(bounds*start,bounds.basis_xform(span)).abs().grow(.065))
@@ -652,7 +742,7 @@ func garage(x:float,z:float,side:float,inward:float,wall:String,trim:String,open
 	var inner:=1.50
 	_box(x+inward*(outer-inner)*.5,2.94,z,outer+inner,.26,6.90,trim)
 	_box(x,1.43,z-side*3.13,3.51,2.84,.18,DARK)
-	_box(x,-.02,z+.36*side,3.38,.056,7.41,INK)
+	_box(x,-.02,z+.36*side,3.38,.056,7.41,"374953"+Tag.PAVING)
 	if not open:
 		_box(x,1.45,z+side*3.12,3.38,2.84,.18,trim)
 		for i in 6:_box(x,.23+i*.43,z+side*3.22,3.34,.04,.04,DARK)

@@ -1,4 +1,5 @@
 extends Control
+const Clearance=preload("res://scripts/shift_clearance.gd")
 const Bindings=preload("res://scripts/control_bindings.gd")
 const Content=preload("res://scripts/content_bindings.gd")
 const GrillQueue=preload("res://scripts/grill_queue.gd")
@@ -68,6 +69,7 @@ var continue_button:Button
 var received:=false
 var pending_inputs: Dictionary={}
 var claim_pending:=""
+var _check_reply:Dictionary={}
 var seating_version:=-1
 var focused_ticket: Dictionary={}
 var order_title: Label
@@ -95,6 +97,8 @@ var last_receipt:=""
 var pick_panel: Panel
 var notebook: Control
 var order_command:=""
+const GuestId=preload("res://scripts/guest_id.gd")
+var inspection:GuestId
 var course_draft:Dictionary={}
 var course_part:=""
 var sending_course:=false
@@ -618,6 +622,7 @@ func _focus_pan(ticket: Dictionary,from_current: bool) -> void:
 	sync_grill()
 
 func _change_ticket(ticket: Dictionary) -> void:
+	_check_reply={}
 	if is_instance_valid(pick_panel):pick_panel.hide()
 	between_orders=false
 	task_id=ticket.id
@@ -689,11 +694,17 @@ func update_burners() -> void:
 		pan_tip.text="%d of %d shared burners free. Your pan keeps cooking if you step away."%[available,capacity]
 	workspace.burner_status(blocked)
 
+func _restroom_levels() -> void:
+	if last_seen.get("context",{}).get("surface") not in ["restroom","restroom-supplies"]:return
+	if is_instance_valid(workspace) and workspace.has_method("restroom_levels"):
+		workspace.restroom_levels(game.latest_snapshot.get("sanitation",{}).get("restroom",{}))
+
 func snapshot(tasks: Array) -> void:
 	if await_queue and _continue_station(tasks):return
 	if finished:return
 	var version:=int(game.latest_snapshot.get("version",0))
 	if version<seating_version:return
+	_restroom_levels()
 	if is_instance_valid(workspace) and workspace is HostEscort:workspace.refresh_floor()
 	if is_instance_valid(workspace) and not workspace is TablesidePayment and workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	watch_other_tickets(tasks)
@@ -826,8 +837,25 @@ func wash_status() -> void:
 	effect.text=""
 	if phase==0:result.text=last_receipt
 
+func _fit_station() -> void:
+	var limits:=Clearance.band(self,game)
+	if is_instance_valid(grill_queue):
+		var rail_y:=78. if stove_id else 51.
+		Clearance.fit(grill_queue,limits,rail_y)
+		Clearance.fit(side_rail,limits,rail_y)
+		Clearance.fit(grill_target,limits,78.)
+		Clearance.fit(drawer,limits,rail_y)
+	if is_instance_valid(panel) and panel.visible:
+		# Stove controls extend through a footer below their short heading.
+		Clearance.fit(panel,limits,78. if stove_id else 51.,804. if stove_id else 798.)
+	if is_instance_valid(release) and release.get_parent()==self:
+		Clearance.fit(release,limits,77. if pouring else 72.)
+	if is_instance_valid(countdown) and countdown.get_parent()==self:
+		Clearance.fit(countdown,limits,72.)
+
 func _process(_delta: float) -> void:
 	if workspace is HostEscort:return
+	_fit_station()
 	if pouring:
 		fountain.update(_delta)
 		if not fountain.active:
@@ -1003,6 +1031,8 @@ func display_step() -> void:
 		if is_instance_valid(game.current_task_panel):
 			workspace.load_table=last_seen.context.get("ticketLabel",game.current_task_panel.table_names.get(last_seen.partyId,"Table"))
 	workspace.setup(challenge.merged({"panWash":true}) if pan_wash else challenge,phase)
+	_restroom_levels()
+	if _check_reply and workspace.has_method("check_reply"):workspace.check_reply(_check_reply)
 	if challenge.get("seating",{}).get("canDecline"):
 		add_turn_away(workspace,Rect2(171,21,117,37))
 	if stove_id:workspace.bind_surface(game.current_floor,camera,stove_id)
@@ -1170,12 +1200,29 @@ func _send_course(lines:Array) -> void:
 		"tableNumber":entry.tableNumber,"eyeContactMs":pad.eye_contact_ms})
 	pending_inputs[command]=phase
 
-func _order_action(operation:String) -> void:
+func inspect_seat(seat:int) -> void:
+	if is_instance_valid(inspection) or finished or not workspace is TablesideDelivery:return
+	inspection=GuestId.new()
+	add_child(inspection)
+	inspection.returned.connect(_return_id)
+	inspection.at_seat(game,last_seen.partyId,seat)
+
+func _return_id() -> void:
+	if is_instance_valid(inspection):
+		inspection.hide()
+		inspection.queue_free()
+		inspection=null
+		if workspace is TablesideDelivery:return
+		if workspace is TablesideOrder:workspace.set_process_input(true)
+		workspace.conversation.set_pending(false)
+
+func _order_action(operation:String,fields:Dictionary={}) -> void:
 	if waiting or finished or phase<0:return
 	waiting=true
 	release.disabled=true
 	var payload:={"taskId":task_id,"phase":phase}
 	payload[operation]=true
+	payload.merge(fields)
 	if operation=="deferOrder" and workspace.conversation.eye_contact_ms>0:
 		payload.eyeContactMs=workspace.conversation.eye_contact_ms
 	if operation=="deferOrder" and workspace.conversation.laugh_ms>=0:
@@ -1261,7 +1308,8 @@ func reject_input(id: String) -> void:
 		order_command=""
 		waiting=false
 		release.disabled=false
-		workspace.conversation.set_pending(false)
+		if is_instance_valid(inspection):_return_id()
+		else:workspace.conversation.set_pending(false)
 		return
 	if workspace is HostEscort and workspace.keys.has(id):
 		game.realtime.send_command("task.release",game.current_shift_id,{"taskId":task_id})
@@ -1312,9 +1360,18 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		else:
 			waiting=false
 			release.disabled=false
-			if data.get("idsChecked"):
+			if data.has("idCard"):
+				if not is_instance_valid(inspection):
+					if workspace is TablesideOrder:workspace.set_process_input(false)
+					inspection=GuestId.new()
+					add_child(inspection)
+					inspection.returned.connect(_return_id)
+					inspection.decision.connect(func(fields):_order_action("checkIds",fields))
+				inspection.inspect(game,data.idCard,data.get("idResult",{}))
+			elif data.get("idsChecked"):
+				_return_id()
 				workspace.conversation.ids_checked()
-				help.text+="   ·   IDs verified"
+				help.text+="   ·   "+str(data.get("idResult",{}).get("message","IDs checked"))
 			elif data.get("repeatedOrder") and int(data.phase)==phase:workspace.conversation.replay(data.conversation)
 			else:workspace.conversation.set_pending(false)
 		return
@@ -1323,6 +1380,11 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		return
 	if id==claim_pending:
 		claim_pending=""
+		# The speaking guest is chosen by the server at the visit. The
+		# activity snapshot and the claim receipt can arrive in either order.
+		if not finished and data.has("guestReply") and data.guestReply.partyId==last_seen.get("partyId"):
+			_check_reply=data.guestReply
+			if is_instance_valid(workspace) and workspace.has_method("check_reply"):workspace.check_reply(_check_reply)
 		if not finished and data.get("claimed") and (data.get("challenge",{}).has("seating") or data.get("challenge",{}).get("service",{}).get("stage")=="payment" or last_seen.context.get("cleanup")=="dishes" or last_seen.has("drinkLoads") or TrayBalance.available(game,last_seen)):
 			seating_version=maxi(seating_version,int(data.get("claimVersion",0)))
 			if not received:
@@ -1605,6 +1667,9 @@ func _interrupts_order() -> bool:
 	return (activity=="server-seat-order" or (activity=="server-contextual-greeting" and phase>0)) and context.get("conversation",false) and not context.get("practice") and not context.get("guestChallenge") and not context.get("deferredOrder")
 
 func go_back() -> void:
+	if is_instance_valid(inspection):
+		if not inspection.pending:_return_id()
+		return
 	if workspace is TablesideDelivery and workspace.source>=0:
 		workspace.cancel_drag()
 		return

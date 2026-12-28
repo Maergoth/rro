@@ -70,6 +70,8 @@ func run() -> void:
 	var trip:=host.trip
 	var b:Street=trip.street
 	var original:=b.position_2d
+	var bank_edge:=Vector2(1706.66662597656,1585.)
+	check(not b.roads.water(bank_edge) and b.roads.water(bank_edge+Vector2(.001,0.)),"Gulf survey matches server on a rounded float32 crossing")
 	for edge in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
 		var edge_center:Vector2=b.extent*(Vector2.ONE+edge)*.5
 		var heading:float=Vector2.UP.angle_to(edge)*-1.
@@ -147,13 +149,30 @@ func run() -> void:
 	b._process(.016)
 	check(b.walkable(b.position_2d) and b.can_board() and not b.pending_exit,"Safe, boardable driveway")
 	check(b.parking==Street.garage_slot(b.places.back()) and b.car.position==Vector3(b.parking.x,0.,b.parking.z),"Rendered garage bay")
-	check(not host.car_context and not b.destination and not trip.route and b.hud.toast.contains("100%"),"GPS, feedback and old selection")
+	check(not host.car_context and not b.destination and not trip.route and b.hud.toast.contains("Towed home") and b.hud.toast.contains("Repair quote $40.50"),"GPS, feedback and old selection")
 	trip.garage_received(true,{"damage":2,"wearCents":10,"repairCents":1},200,{"action":"impact"},0)
 	check(b.hud.toast.contains("100%"),"Stale impact reply ignored")
 	b.board(true)
 	check(b.in_garage and b.driving and not b.recovering and not b.water_entry.is_finite(),"Can drive again for repair")
 	rider.free()
 	host.free()
+	var rejected:=make_trip("puddlejumper-city-car-00")
+	var c:Street=rejected.trip.street
+	c.position_2d=start
+	c.speed=18.
+	for i in 55:c.drive(Vector2.UP,1./90.)
+	check(c.recovering and rejected.api.tow.is_valid(),"Pending bank verification")
+	if rejected.api.tow.is_valid():
+		var dry_pose:=c.water_bank
+		rejected.api.tow.call(false,{"error":{"message":"The car must be in open water."}},400)
+		check(not rejected.trip.loading and c.driving and not c.recovering,"Rejected tow returns control")
+		check(c.position_2d==dry_pose and not c.roads.water(c.position_2d) and c.wait_for_neutral,"Safe dry bank with throttle released")
+		check(c.hud.toast.contains("No flood damage") and c.exterior_model.get_meta("damage",0)<100,"No false damage or validation jargon")
+		c.wait_for_neutral=false
+		c.speed=-5.
+		c.drive(Vector2.DOWN,1./90.)
+		check(c.position_2d.x<dry_pose.x and not c.water_entry.is_finite(),"Can back away from the bank")
+	rejected.free()
 	await process_frame
 	print("Water recovery ",errors)
 	quit(int(not errors.is_empty()))

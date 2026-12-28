@@ -1,7 +1,73 @@
 extends RefCounted
 ## Flood the yard through openings in the structure. Doors, windows and
 ## the garage opening are boundaries even when a player can walk through.
+
+# Perimeter doors use the tile along the edge. A door inside the deed
+# needs both coordinates as well as the side facing out into the yard.
+static func inset_key(width:int,inside:Vector2i,outward:Vector2i) -> Vector2i:
+	var side:=1 if outward.x>0 else 3 if outward.x<0 else 2 if outward.y>0 else 0
+	return Vector2i(side,-1-inside.y*width-inside.x)
+
+# Compress long unbroken stretches of yard to one cell while flooding.
+# Every wall tile and its neighbours stay distinct. Expand enclosed runs
+# only, even if buildings are hundreds of metres apart.
+class Grid:
+	var xs:Array[int]=[]
+	var ys:Array[int]=[]
+	var columns:=PackedInt32Array()
+	var rows:=PackedInt32Array()
+
+	func _init(size:Vector2i,walls:Array,obstacles:Array=[],garage:Dictionary={}) -> void:
+		columns.resize(size.x)
+		rows.resize(size.y)
+		for wall in walls:
+			columns[int(wall.x)]=1
+			rows[int(wall.y)]=1
+		if garage:
+			mark(columns,int(garage.x),int(garage.get("width",8)))
+			rows[mini(size.y-1,int(garage.y))]=1
+		for box:Rect2 in obstacles:
+			mark(columns,floori(box.position.x),ceili(box.end.x)-floori(box.position.x))
+			mark(rows,floori(box.position.y),ceili(box.end.y)-floori(box.position.y))
+		compress(columns,xs)
+		compress(rows,ys)
+
+	func mark(axis:PackedInt32Array,start:int,count:int) -> void:
+		for i in range(maxi(start,0),mini(axis.size(),start+count)):axis[i]=1
+
+	func compress(axis:PackedInt32Array,starts:Array[int]) -> void:
+		var last:=false
+		for i in axis.size():
+			var keep:=axis[i]==1
+			if i==0 or last or keep:starts.append(i)
+			axis[i]=starts.size()-1
+			last=keep
+		starts.append(axis.size())
+
+	func point(tile:Vector2i) -> Vector2i:
+		return Vector2i(columns[tile.x],rows[tile.y])
+
+	func wall(w:Dictionary) -> Dictionary:
+		return w.merged({"x":columns[int(w.x)],"y":rows[int(w.y)]},true)
+
+	func span() -> Vector2i:
+		return Vector2i(xs.size()-1,ys.size()-1)
+
 static func covered(plan:Dictionary) -> Dictionary:
+	if not plan.walls:return {}
+	if not plan.get("sparse",false):return flood(plan)
+	var gate:Dictionary=plan.get("garage",{})
+	var grid:=Grid.new(Vector2i(plan.width,plan.height),plan.walls,[],gate)
+	var small:={"walls":plan.walls.map(grid.wall),"width":grid.span().x,"height":grid.span().y}
+	if gate:
+		small.garage=gate.merged({"x":grid.columns[int(gate.x)],"y":grid.span().y if gate.y==plan.height else grid.rows[int(gate.y)]},true)
+	var result:={}
+	for cell:Vector2i in flood(small):
+		for y in range(grid.ys[cell.y],grid.ys[cell.y+1]):
+			for x in range(grid.xs[cell.x],grid.xs[cell.x+1]):result[Vector2i(x,y)]=true
+	return result
+
+static func flood(plan:Dictionary) -> Dictionary:
 	var size:=Vector2i(plan.width,plan.height)
 	var bounds:=Rect2i(Vector2i.ZERO,size)
 	var edges:={}
@@ -31,17 +97,26 @@ static func covered(plan:Dictionary) -> Dictionary:
 static func strips(tiles:Dictionary,size:Vector2i) -> Array:
 	var rectangles:=[]
 	var last:={}
-	for y in size.y:
-		var start:=0
-		for x in size.x+1:
-			if tiles.has(Vector2i(x,y)):continue
-			if start<x:
+	var lines:={}
+	for tile:Vector2i in tiles:
+		if not lines.has(tile.y):lines[tile.y]=[]
+		lines[tile.y].append(tile.x)
+	lines.sort()
+	for y:int in lines:
+		var columns:Array=lines[y]
+		columns.sort()
+		var start:int=columns.front()
+		var end:=start
+		columns.append(size.x+1)
+		for x:int in columns:
+			if x!=end:
 				var prev:Array=last.get(start,[])
-				if prev and prev[2]==x-start and prev[1]+prev[3]==y:prev[3]+=1
+				if prev and prev[2]==end-start and prev[1]+prev[3]==y:prev[3]+=1
 				else:
-					last[start]=[start,y,x-start,1]
+					last[start]=[start,y,end-start,1]
 					rectangles.append(last[start])
-			start=x+1
+				start=x
+			end=x+1
 	return rectangles
 
 static func ceiling(tiles:Dictionary,size:Vector2i,height:float) -> ArrayMesh:

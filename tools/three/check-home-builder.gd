@@ -950,6 +950,50 @@ func move_stairs(b:Builder) -> void:
 	b.receive_layout(prior)
 	check(d.stairwell==original and not d.dirty(),"Synced stairs did not return to the original placement")
 
+func walk_flight(b:Builder,up:bool,check_interruptions:=false) -> void:
+	var view:=b.view
+	var plan:=b.draft
+	var start:=plan.level
+	var origin:=Vector2(plan.landing)+Vector2(1.5 if up else .5,.5)
+	view.motion.position=origin
+	view.motion.snap()
+	view.yaw=0.
+	view.eye_camera()
+	var dt:=1./60. if check_interruptions else 1./20.
+	if check_interruptions:
+		for i in 60:view.advance(dt,Vector2.UP)
+		check(view.stairs.walking(),"Holding forward did not put feet on the stairs")
+		check(view._landing_index!=plan.level and is_instance_valid(view._landing) and view._landing.has_node("FloorTiles"),"Missing the other landing at the slab crossing")
+		var paused:=view.lens.position
+		var paused_yaw:=view.yaw
+		view.advance(.1,Vector2.ZERO)
+		b.click(true)
+		press(b,KEY_PAGEUP)
+		check(view.lens.position==paused and view.yaw==paused_yaw,"Stopping or clicking moved the player on the stairs")
+		for i in 62:
+			view.advance(dt,Vector2.DOWN)
+			if not view.stairs.walking():break
+		check(plan.level==start and not view.stairs.walking() and view.motion.position.distance_to(origin)<.21,"Turning back did not return to the original landing")
+	var initial:=view.lens.position.y+plan.level*view.WALL_HEIGHT
+	var previous:=initial
+	var smooth:=true
+	var observers:=true
+	var walking:=false
+	for i in ceili(4./dt):
+		if view.advance(dt,Vector2.UP):smooth=false
+		var eye:=view.lens.position.y+plan.level*view.WALL_HEIGHT
+		if absf(eye-previous)>dt*2.1 or (eye-previous)*(1. if up else -1.)<-.0001:smooth=false
+		previous=eye
+		if view.stairs.walking():
+			walking=true
+			var here:=view.stairs.visitor(view.motion.position,plan.steps,plan.level,plan.floors.size(),view.WALL_HEIGHT)
+			var other_eye:=here.x*view.WALL_HEIGHT+here.y+LocalWalk.EYE
+			if absf(eye-other_eye)>.08:observers=false
+		elif walking:break
+	check(observers,"Remote stair height diverged from the local route")
+	check(walking and smooth and is_equal_approx(absf(previous-initial),view.WALL_HEIGHT),"One flight must rise smoothly by exactly one storey")
+	check(not view.stairs.walking() and view.motion.allowed(view.motion.position) and absf(cos(view.yaw)+1.)<.001,"Did not step off onto solid ground facing the room")
+
 func stairs(b:Builder) -> void:
 	var d:=b.draft
 	check(d.floors.size()==2 and d.stairwell.has_area(),"Plot is missing its upper floor")
@@ -965,10 +1009,29 @@ func stairs(b:Builder) -> void:
 	b.view.pitch=-.1
 	b.view.eye_camera()
 	b.aim()
-	check(b.action_hint=="Go upstairs","Cannot look at the staircase")
+	check(b.action_hint=="","Walking upstairs should not need a prompt")
+	var lid:MeshInstance3D=b.view.canopy.get_child(0)
+	var vertices:=lid.mesh.get_faces()
+	var clear:=true
+	var solid:=false
+	for tile:Vector2i in [d.steps.get_center(),d.landing]:
+		var p:=Vector3(tile.x+.5,0,tile.y+.5)*.5
+		for i in range(0,vertices.size(),3):
+			if Geometry3D.segment_intersects_triangle(p,p+Vector3.UP*4.,vertices[i],vertices[i+1],vertices[i+2])!=null:
+				if tile==d.landing:solid=true
+				else:clear=false
+	check(clear and solid,"The stair opening must pass through the ceiling without cutting away the landing")
+	var side:=Vector2(d.steps.get_center())+Vector2(1.5,0)
+	b.view.motion.position=side
+	for i in 12:b.view.advance(1./60.,Vector2.LEFT)
+	check(not b.view.stairs.walking() and b.view.motion.position.x>=side.x-.18,"Walking into the side of a spiral bypassed its landing")
+	b.view.motion.position=at
+	b.view.eye_camera()
 	await shot("stairs")
 	if DisplayServer.get_name()=="headless":b.view.switch_lights(false,{})
 	b.click(true)
+	check(d.level==0,"A click still teleported upstairs")
+	walk_flight(b,true,true)
 	check(d.level==1 and b.view.motion.position==Vector2(d.landing)+Vector2(.5,.5),"Did not arrive upstairs")
 	check(paint.has("site-slab") and not b.view.dressing.has_node("GroundCover"),"Ground cover or soil leaked upstairs")
 	check(b.view.ceiling_on,"A downstairs switch extinguished the upper storey")
@@ -978,9 +1041,11 @@ func stairs(b:Builder) -> void:
 	b.view.pitch=-.62
 	b.view.eye_camera()
 	b.aim()
-	check(b.action_hint=="Go downstairs","Cannot look down into the staircase")
+	check(b.action_hint=="","Walking downstairs should not need a prompt")
 	await shot("landing")
 	press(b,KEY_E)
+	check(d.level==1,"Interact still teleported downstairs")
+	walk_flight(b,false,true)
 	check(d.level==0 and not d.dirty(),"Descending changed the saved home")
 	check_ground_cover(b,0)
 	if DisplayServer.get_name()=="headless":
@@ -1072,6 +1137,24 @@ func half_tiles(b:Builder) -> void:
 	b.click(true)
 	check(d.placed==4 and d.plan.objects[3].x==4.5,"First person click moved the ghost")
 
+func check_flat() -> void:
+	var b:=Offline.new()
+	root.add_child(b)
+	var flat:=fixture("furnished")
+	flat.home.apartmentFloor=2
+	flat.home.apartmentStories=4
+	b.setup(self,flat,true)
+	await process_frame
+	b.catalog.switch("Build")
+	check(b.catalog.cards.has("door"),"An apartment owner can build interior walls and doors")
+	check(not b.catalog.tabs.has("Garden") and not b.nav.has("overhead"),"Shared apartment grounds stay outside the flat editor")
+	for tool in ["expand","garage","add_level"]:
+		check(not b.catalog.cards.has(tool),"Apartment catalog must hide "+tool)
+	check(not b.draft.can_add_level() and b.draft.add_level()!="","No stairs into a neighbour's home")
+	check("landing" in b.draft.wall_stroke(Vector2(0,1.5),Vector2(0,1.5),"door","oak-panel").issue,"Keep side doors off the upper flat")
+	b.free()
+	await process_frame
+
 func check_flights() -> void:
 	var tower:=fixture("tower")
 	var full:Dictionary=tower.home.layout
@@ -1159,7 +1242,7 @@ func check_flights() -> void:
 	b.view.eye_camera()
 	b.aim()
 	for target in range(18,-1,-1):
-		press(b,KEY_E)
+		walk_flight(b,false)
 		check(d.level==target and not b.view.aiming_at_exit(),"Could not descend to floor %d"%(target+1))
 		if d.level!=target:break
 	check(not d.level and b.view.exits.size()>0,"Descending did not return to the front door floor")
@@ -1169,12 +1252,11 @@ func check_flights() -> void:
 	b.view.eye_camera()
 	b.aim()
 	for target in range(1,20):
-		b.click(true)
+		walk_flight(b,true)
 		check(d.level==target and b.view.exits.is_empty(),"Could not climb to floor %d"%(target+1))
 		if d.level!=target:break
 		if target<19:
 			check(b.view.spiral.mesh.get_aabb().size.y>=2.*b.view.WALL_HEIGHT and b.view.canopy.visible,"Intermediate landing missing a flight or the slab overhead")
-			check(b.stair_destination==target+1 and b.action_hint.contains("Look down"),"Intermediate landing lacks a directional cue")
 	check(not d.dirty() and not b.view.canopy.visible,"Top slab should remain open to the sky")
 	b.free()
 
@@ -1187,6 +1269,7 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	await room_input()
 	await check_switch_use()
+	await check_flat()
 	await check_flights()
 	await full_block(true)
 	await full_block(false)

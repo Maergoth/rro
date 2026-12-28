@@ -2,6 +2,65 @@ extends "profile-relay.gd"
 const Parking=preload("res://scripts/public_parking.gd")
 var visits:Array=[]
 
+# The dummy renderer doesn't retain instance colors. Record the actual
+# nozzle and line colors at submission, including while the grip is pressed.
+class HoseSample extends "res://scripts/dispenser_handle.gd":
+	var colors:=PackedColorArray()
+	func part(at:Transform3D,a:Vector3,b:Vector3,width:float,tone:Color) -> void:
+		colors.push_back(tone)
+		super.part(at,a,b,width,tone)
+
+func check_finishes(block) -> void:
+	# Inspect the staged model at the central gas dispenser and the EV
+	# pedestal. Check their own vertices so a nearby badge can't mask a
+	# missing material on the actual pump.
+	var shell:Array=block.station.Kit.meshes[0].surface_get_arrays(0)
+	var points:PackedVector3Array=shell[Mesh.ARRAY_VERTEX]
+	var tints:PackedColorArray=shell[Mesh.ARRAY_COLOR]
+	for center in [Vector3(0.,0.,.858),Vector3(7.4,0.,0.)]:
+		var found:={}
+		for i in points.size():
+			var p:Vector3=points[i]-center
+			if absf(p.x)>.765 or p.y>2.12:continue
+			var code:=roundi(tints[i].a*255.)
+			if p.y<.19:
+				# The curbed island is one 6.19 m slab beneath a row.
+				if absf(points[i].z)<3.1 and code==16:found[code]=true
+			elif absf(p.z)<.735:found[code]=true
+		for code in [16,209,210,211,212]:
+			check(found.has(code),"Missing concrete, enamel, alloy, rubber or display finish at "+str([center,code]))
+	for pane in block.station.windows.panes:
+		var mat:=pane.mesh.material as ShaderMaterial
+		check(mat==block.station.windows.film and mat.shader==preload("res://scripts/relay_glass.gdshader"),"Storefront lost its shared glass")
+	# Inspect the dynamic batch before upload as well as the baked shell.
+	var fixture:=Street.Block.new()
+	fixture._paint=block._paint
+	fixture.facade(relay,"us-mid-atlantic")
+	var panels:={}
+	var palette:=[{},{}]
+	for row in fixture._boxes:
+		var dimensions:=Vector3i((row[0].basis.get_scale()*1000.).round())
+		var code:=roundi(Street.Block.instance_color(row[1],false,palette).a*255.)
+		if dimensions==Vector3i(161,34,5570):panels["light"]=code
+		if dimensions==Vector3i(98,3450,222):panels["window frame"]=code
+		if dimensions==Vector3i(201,430,161):panels["holster"]=code
+		if dimensions==Vector3i(27940,20,27940):panels["apron"]=code
+	check(panels=={"light":0,"window frame":210,"holster":213,"apron":24},"Station finish mismatch "+str(panels))
+	fixture.free()
+	for ev in [false,true]:
+		var probe:=HoseSample.new()
+		probe.setup(block._paint,0.,0.,1.,ev)
+		for pigment in ["ffda81","40606c"]:
+			probe.colors.clear()
+			probe.accent=Color(pigment)
+			probe.move(probe.holster.translated(Vector3.RIGHT),true)
+			var grip:=probe.colors[3]
+			check(roundi(grip.a*255.)==213 and Color(grip,1.).is_equal_approx(Color(pigment).srgb_to_linear()),"Repainted grip lost molded finish")
+			check(roundi(probe.colors[1].a*255.)==210 and roundi(probe.colors[9].a*255.)==210,"Coupling or trigger lost brushed finish")
+			for n in probe.SEGMENTS:
+				check(roundi(probe.colors[-n-1].a*255.)==211,"Moving hose lost rubber finish")
+		probe.free()
+
 func run() -> void:
 	Street.Bindings.apply(Street.Bindings.defaults())
 	var data:=fixture(14.)
@@ -18,25 +77,17 @@ func run() -> void:
 	check(assembly.size()==3 and block.station.Kit.relief!=null,"Staged station and relief map load")
 	for part in assembly:
 		check(part.get_surface_count()==1 and part.surface_get_array_index_len(0)>0,"Single indexed batch per finish group")
+	check_finishes(block)
 	var center:=Street.point(relay)
-	check(b.relay_blocks.size()==9 and b.relay_canopies.size()==21,"Bound Relay art to the neighboring intersection and tree line")
-	var grid:=Vector2(key)+Vector2(.5,.5)
-	var solar=b.sunlight
-	solar.update_banks(b)
-	for offset in [Vector2.ZERO,Vector2.ONE,Vector2.LEFT,Vector2.DOWN]:
-		check(solar.cloud_weight(b.relay_blocks,grid+offset)==1.,"Relay and adjacent street share the same sky")
-	for axis in [Vector2.UP,Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
-		check(is_equal_approx(solar.cloud_weight(b.relay_blocks,grid+axis*1.5),.5),"Cloud relief fades at the block boundary")
-		check(solar.cloud_weight(b.relay_blocks,grid+axis*2.)==0.,"Outside sky unchanged")
-	check(solar.cloud_weight({},grid)==0.,"No pilot outside the Relay district")
-	solar.prepare_banks()
-	check(solar.banks and solar.banks.get_size()==Vector2(2048,256) and solar.banks.get_image().has_mipmaps(),"Staged cloud relief")
-	check(b.near_relay(center) and block.relay_near and block.relay_trees,"Station uses the neighborhood finishes")
-	var outer:=key+Vector2i(2,0)
-	check(b.relay_canopies.has(outer) and not b.near_relay(center+Vector2(80.,0.)),"Only trees extend past adjacent blocks")
-	for cell:Vector2i in [key,outer]:
+	var room:=Street.Weather.new()
+	room.setup(Environment.new())
+	var banks:=Street.Weather.banks
+	check(banks and banks.get_size()==Vector2(2048,256) and banks.get_image().has_mipmaps(),"Staged cloud relief")
+	for sky:ShaderMaterial in [room.sky,b.sunlight.weather.sky]:
+		check(sky.get_shader_parameter("bank_relief")==banks and sky.get_shader_parameter("relay_sky")==1.,"Same cloud cover on both sides of a window")
+	for cell:Vector2i in [key,key+Vector2i(2,0)]:
 		var tag:int=b.roads.zones[4*(cell.x+cell.y*b.roads.cells.x)]
-		check(bool(tag&128)==b.relay_blocks.has(cell),"Street shader agrees with the block finish")
+		check(not (tag&128),"Street finish is independent of nearby service stations")
 	var relief:Image=block.station.Kit.relief.get_image()
 	check(relief.get_format()==Image.FORMAT_RGBA8 and relief.has_mipmaps(),"Filtered two-panel relief atlas")
 	var coverage:=[0,0,0,0]

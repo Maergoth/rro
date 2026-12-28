@@ -40,6 +40,7 @@ var _residential:=false
 var _last_meshes:={}
 var _poses:={}
 var _walls_and_fixtures:Batch
+var _shelter:=PackedByteArray()
 var _tables:={}
 var _box:=PackedVector3Array()
 var _round:=PackedVector3Array()
@@ -86,16 +87,63 @@ func _floor(out:Batch,view) -> void:
 	out.plane(Vector3(width*.25,view.WALL_HEIGHT,depth*.25),Vector3.RIGHT*(width*.25),
 		Vector3.BACK*(depth*.25),Color(.68,.57,.43,0))
 
-func _walls(out:Batch,view) -> void:
+# A commercial lot can contain long stretches of unbuilt land. Use one
+# plane per contiguous paving rectangle in its actual storey's world pose.
+func _paving(out:Batch,size:Vector2i,cells:Array,pose:Transform3D) -> void:
+	var surfaces:={}
+	for cell:Dictionary in cells:
+		if not surfaces.has(cell.surfaceId):surfaces[cell.surfaceId]={}
+		surfaces[cell.surfaceId][Vector2i(cell.x,cell.y)]=true
+	for finish:String in surfaces:
+		var tint:=preload("res://scripts/finishes.gd").tint(finish,Color(FLOOR_FINISHES.get(finish,"514d48"))).srgb_to_linear()
+		tint.a=FLOOR if FLOOR_FINISHES.has(finish) else 0
+		for strip in preload("res://scripts/home_envelope.gd").strips(surfaces[finish],size):
+			var mid:=Vector3(strip[0]+strip[2]*.5,0.,strip[1]+strip[3]*.5)*.5
+			out.plane(pose*mid,pose.basis.x*(strip[2]*.25),-pose.basis.z*(strip[3]*.25),tint)
+
+# The hardware pass shares the street's world coordinates. Pack a cell bit
+# per floor so it can reject the garden and see the actual rooms at any
+# district rotation or elevation. This is uploaded only with static geometry.
+static func _site_mask(site,pose:Transform3D) -> PackedByteArray:
+	var rows:=PackedFloat32Array()
+	var inverse:=pose.affine_inverse()
+	for i in 3:
+		rows.append_array(PackedFloat32Array([inverse.basis.x[i],inverse.basis.y[i],inverse.basis.z[i],inverse.origin[i]]))
+	var mask:=PackedInt32Array()
+	var area:int=site.dimensions.x*site.dimensions.y
+	mask.resize((area*(1+site.upper.size())+31)>>5)
+	for i in 1+site.upper.size():
+		var cover:Dictionary=site.roof if not i else site.upper[i-1].cover
+		for tile:Vector2i in cover:
+			var bit:int=i*area+tile.y*site.dimensions.x+tile.x
+			mask[bit>>5]|=1<<(bit&31)
+	var data:=rows.to_byte_array()
+	data.append_array(mask.to_byte_array())
+	return data
+
+func _commercial(out:Batch,view) -> void:
+	var site=view.commercial
+	_shelter=_site_mask(site,view.room.global_transform)
+	_paving(out,site.dimensions,view.staged_cells,view.room.global_transform)
+	# The actual vaulted lids, deck strips and open staircases already have
+	# the stairwell cut out. Never insert a rectangular roof behind them.
+	for model:MeshInstance3D in site.shell:
+		_mesh(out,model,model.global_transform,"shell/"+str(model.mesh.get_instance_id()))
+	for level:Dictionary in site.upper:
+		_paving(out,site.dimensions,level.cells,level.root.global_transform)
+		_walls(out,view,level.spans,level.edges)
+		for model:Node3D in level.fixtures:
+			_model(out,model,model.global_transform,model.get_meta("model_key"))
+
+func _walls(out:Batch,view,spans:Array,edges:Array) -> void:
 	# Panels receive a new name when instanced or batched. Recover solid
 	# wall finishes from the corresponding half-metre edge instead.
 	var styles:={}
-	var edges:Array=view.draft.plan.walls if view.residential else view.reflections.layout.get("walls",[])
 	for wall in edges:
 		var x:=int(wall.x)*2+int(wall.edge=="east")*2+int(wall.edge in ["north","south"])
 		var z:=int(wall.y)*2+int(wall.edge=="south")*2+int(wall.edge in ["west","east"])
 		styles[Vector2i(x,z)]=wall.wallStyleId
-	for span in view.walls:
+	for span in spans:
 		var node:Node3D=span[0]
 		var pose:=node.global_transform
 		if node.has_meta("cut_height"):
@@ -113,7 +161,7 @@ func _walls(out:Batch,view) -> void:
 		var tint:=preload("res://scripts/finishes.gd").tint(style,Color(WALL_TINT.get(style,"d2bfa6"))).srgb_to_linear()
 		tint.a=STEEL if style=="stainless-kitchen" else GLASS if style=="glass-partition" else 0
 		pose.basis.y=Vector3.UP
-		pose.origin.y=view.WALL_HEIGHT*.5
+		pose.origin.y+=view.WALL_HEIGHT*.5
 		_solid(out,pose,Vector3(.5,view.WALL_HEIGHT,.088),tint)
 
 func _pigment(raw:Color,kind:String,srgb:bool) -> Color:
@@ -224,8 +272,10 @@ func build(view) -> Dictionary:
 	_residential=view.residential
 	_meshes.clear()
 	_tables.clear()
-	_floor(out,view)
-	_walls(out,view)
+	_shelter=PackedByteArray()
+	if view.commercial:_commercial(out,view)
+	else:_floor(out,view)
+	_walls(out,view,view.walls,view.draft.plan.walls if view.residential else view.reflections.layout.get("walls",[]))
 	if view.residential:
 		# Home furniture lives outside the shell. Use its actual scaled and
 		# rotated silhouette. Exclude placement ghosts and short-lived effects.
@@ -271,7 +321,9 @@ func _with_tables() -> Dictionary:
 		var table:Dictionary=_tables[model]
 		table.pose=model.global_transform
 		out.add(table.batch,table.pose)
-	return out.data()
+	var data:=out.data()
+	if _shelter:data.shelter=_shelter
+	return data
 
 func reposition() -> Dictionary:
 	for model:Node3D in _tables:

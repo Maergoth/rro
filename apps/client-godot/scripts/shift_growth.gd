@@ -37,6 +37,8 @@ func _init() -> void:
 		caption.mouse_filter=MOUSE_FILTER_IGNORE
 		captions.append(caption)
 	bonus=UI.text(self,Rect2(),"",14,GOLD,770,HORIZONTAL_ALIGNMENT_CENTER)
+	bonus.clip_text=false
+	bonus.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	bonus.mouse_filter=MOUSE_FILTER_STOP
 
 func update(game,now:int) -> void:

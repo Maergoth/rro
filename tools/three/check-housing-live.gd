@@ -9,6 +9,9 @@ class Client:
 		api.server_url=OS.get_environment("RRO_TEST_URL")
 		api.session_token=OS.get_environment("RRO_TEST_TOKEN")
 		add_child(api)
+		phone_services=preload("res://scripts/phone_services.gd").new()
+		api.add_child(phone_services)
+		phone_services.setup(self)
 		sound.library.clear()
 		theme=make_theme()
 
@@ -40,10 +43,65 @@ func run() -> void:
 	picker.controls.next.pressed.emit()
 	var chosen:String=picker.address.text
 	picker.controls.confirm.pressed.emit()
-	assert(market.parcel.shape=="wide")
+	var trip=game.travel
+	while not is_instance_valid(trip.street):await process_frame
+	var street=trip.street
+	var requested:Dictionary=street.realty.selected
+	assert(requested.shape=="wide" and not game.directory_view and not street.driving)
+	var side:=-1. if fposmod(requested.point.y,40.)<20. else 1.
+	street.position_2d=requested.point+Vector2(0,1.6*side)
+	street.yaw=0. if side>0 else PI
+	street.pitch=-.21
+	street.stream()
+	while not street.realty.target:
+		await process_frame
+		street.nearest()
+	assert(street.realty.target==requested)
+	street.interact()
+	while not game.directory_view or game.directory_view.market.loading:await process_frame
+	market=game.directory_view.market
+	assert(market.parcel.shape=="wide" and market.parcel.address==chosen)
+	var pavement:Vector2=street.position_2d
+	market.controls.tour.pressed.emit()
+	while game.directory_view:await process_frame
+	assert(trip.tour and trip.street==street and street.position_2d==pavement)
+	var tour=trip.tour
+	var addressed:Dictionary=street.tour_place
+	assert(addressed.address==chosen and addressed.parcelShape=="wide" and not addressed.mine)
+	var key:=Vector2i(2,trip.threshold.staged.draft.entry.x)
+	var gate:Transform2D=street.house_entrances(addressed)[key]
+	street.position_2d=gate.origin+gate.y*.55
+	street.yaw=-Vector2.UP.angle_to(-gate.y)
+	street.pitch=0.
+	street.update_camera()
+	street.nearest()
+	assert(street.nearby==addressed)
+	street.interact()
+	while not tour.builder:await process_frame
+	assert(tour.builder.touring and not tour.builder.session and tour.builder.view.eye_view)
+	tour.builder.view.exit_door=key
+	tour.builder.exit_to_street()
+	while tour.builder:await process_frame
+	assert(street.visible and not street.frozen and trip.street==street)
+	street.position_2d=pavement
+	street.yaw=0. if side>0 else PI
+	street.pitch=-.21
+	street.update_camera()
+	street.nearest()
+	assert(street.realty.target==requested)
+	street.interact()
+	while not game.directory_view or game.directory_view.market.loading:await process_frame
+	market=game.directory_view.market
+	assert(market.parcel.address==chosen and market.selected=="studio")
 	market.controls.rent.pressed.emit()
 	market.controls.confirm.pressed.emit()
-	while market.busy:await process_frame
+	while game.directory_view:await process_frame
+	assert(not street.tour_place)
+	assert(is_instance_valid(trip.street) and game.bootstrap.housing.address==chosen)
+	game.show_home()
+	game.career_view.controls.Homes.pressed.emit()
+	market=game.career_view.housing_window
+	while market.loading:await process_frame
 	assert(market.state.home.tenure=="rent" and market.state.home.address==chosen)
 	assert(not market.controls.has("exterior"))
 	market.controls.build.pressed.emit()

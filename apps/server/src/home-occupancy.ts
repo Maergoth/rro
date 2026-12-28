@@ -1,6 +1,8 @@
 import {prepareOnce} from "./statements.js";
 import type {Database} from "./types.js";
 
+export const visitorLimit=8;
+
 // A character has exactly one source of furniture bonuses. Living at the
 // deed address is implicit until the character sleeps at another address.
 // Count persistent residents including offline ones, never current visitors.
@@ -27,7 +29,7 @@ const findSpawn=prepareOnce(`SELECT b.owner_id AS ownerId,s.region_id AS regionI
   WHERE b.character_id=? AND (b.owner_id=b.character_id OR (
     EXISTS(SELECT 1 FROM home_access a WHERE a.owner_id=b.owner_id AND a.visitor_id=b.character_id AND a.invite_until IS NULL)
     AND (SELECT count(*) FROM home_visitors v WHERE v.owner_id=b.owner_id AND v.character_id<>v.owner_id
-        AND v.character_id<>b.character_id AND v.expires_at>?)<8))`);
+        AND v.character_id<>b.character_id AND v.expires_at>?)<${visitorLimit}))`);
 export function sleepAddress(db:Database,id:string,now=Date.now()){
   const row=findSpawn(db).get(id,now);
   if(!row)return;

@@ -26,6 +26,7 @@ func run() -> void:
 		quit(1)
 		return
 	var view:=room as Home
+	view.player_visit=true
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://../../../run/housing-test/townhouse.json"))

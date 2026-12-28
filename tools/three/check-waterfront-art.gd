@@ -20,7 +20,7 @@ func _initialize() -> void:
 func build(pier:int) -> Block:
 	var places:=[]
 	if pier>=0:
-		var site:={"kind":"fishing","id":"pier-"+str(pier),"x":90.,"z":130.,"pier":float(pier)}
+		var site:={"kind":"fishing","id":"pier-"+str(pier),"x":90.,"z":130.,"facing":-1,"pier":float(pier)}
 		var chunk:={"x":0,"z":0,"buildings":[{"kind":"scenery","x":110,"z":150}]}
 		places=Preparation.partition({"chunks":[chunk]},[site])[CELL]
 		check(places==[site],"Suppress stale homes and shops on a dedicated pier")
@@ -45,23 +45,37 @@ func run() -> void:
 	for pier in 3:
 		var node:=build(pier)
 		var batches:=0
+		var groups:={}
 		var signs:=0
 		var boxes:=0
 		for child in node.get_children():
 			if child is MultiMeshInstance3D:
 				batches+=1
+				groups[child.multimesh.mesh]=true
 				if child.multimesh.mesh is BoxMesh:boxes=child.multimesh.instance_count
 			if child is Label3D and child.text==["Tide & Timber","Heron Quay","Lantern Basin"][pier]:
 				signs+=1
 				check(child.visibility_range_end<=58.,"Cull letters beyond the waterfront")
-		check(not node.is_processing() and batches==2,"Use the two static street batches")
+		check(not node.is_processing() and batches==3 and groups.has(Block.Grove.canopy()) and groups.has(Block.Grove.timber) and boxes>0,"Use the shared solid, leaf and bark batches")
 		check(signs==(3 if pier==0 else 2),"Branch signs face both streets")
-		check(node.solids[0].is_equal_approx(basin),"Water keeps the same swept boundary")
+		check(node.solids.has(basin),"Water keeps the same swept boundary")
+		# The two eastern trees give way to two rows of three parking
+		# spots. Only their signposts add collision to these walkways.
+		var expected:=solids.duplicate()
+		for end in [-1.,1.]:
+			var tree:=ORIGIN+Vector2(31.5,20.+end*8.)
+			expected.erase(Rect2(tree-Vector2(.21,.21),Vector2(.42,.42)))
+		for z in [7.22,23.42]:
+			var sign:=ORIGIN+Vector2(31.2-2.65,z)
+			expected.append(Rect2(sign-Vector2(.09,.09),Vector2(.18,.18)))
 		if pier==0:
 			check(not street.walkable(ORIGIN+Vector2(9.,10.)),"Solid shop")
 			check(street.walkable(ORIGIN+Vector2(10.,6.5)),"Counter is reachable")
 			check(not street.walkable(ORIGIN+Vector2(10.,7.6)),"Solid counter")
-		else:check(node.solids==solids,"Pier decor leaves the normal walkways open")
+		else:
+			check(node.solids.size()==expected.size(),"Pier decor added unexpected collision")
+			for obstacle:Rect2 in expected:
+				check(node.solids.any(func(r):return r.is_equal_approx(obstacle)),"Pier decor changed the walkway near "+str(obstacle))
 		for side:float in [-1.,1.]:
 			for i in 108:
 				var z:=6.5+i*.25

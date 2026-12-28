@@ -48,11 +48,36 @@ func _hide(node:Node3D) -> void:
 	if not _hidden.has(node):_hidden.append(node)
 	node.hide()
 
+func _clear_ceiling() -> void:
+	_hide(_view.interiors.high)
+	var structure=_view.get("commercial")
+	if structure:_hide(structure.high)
+	# The lot can have one combined occluder. Leaving it enabled after its
+	# panels are hidden can cull the counter and diners behind the wall.
+	_hide(_view.get("wall_occluder"))
+	# A retained street has an exterior roof above the ceiling. Clip
+	# neither the near tray nor the distant guests to get past it.
+	_hide(_view.get("street_canopy"))
+
+func _clear_counter(model:Node3D) -> void:
+	_clear_ceiling()
+	# Only transverse panels on the operator's side can obscure this oblique
+	# view. Test the plane, not its pivot, since a whole row can be batched.
+	var facing:=model.global_basis.z.normalized()
+	for span in _view.walls:
+		var wall:Node3D=span[0]
+		if absf(wall.global_basis.z.normalized().dot(facing))<.9:continue
+		var at:float=(wall.global_position-model.global_position).dot(facing)
+		if at>0. and at<3.:_hide(wall)
+
 func _clear_sightline(center:Vector3) -> void:
 	# The ceiling, walls, and staff are regenerated as room snapshots arrive.
 	# Only restore things which were visible before this camera hid them.
-	_hide(_view.interiors.high)
+	_clear_ceiling()
 	for span in _view.walls:_hide(span[0])
+	_clear_nearby(center)
+
+func _clear_nearby(center:Vector3) -> void:
 	for group:Dictionary in [_view.actors,_view.coworkers.crew,_view.diners.guests]:
 		for key in group:
 			var body:Node3D=group[key].actor

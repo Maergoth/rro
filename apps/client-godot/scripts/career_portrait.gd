@@ -5,6 +5,9 @@ var renderer
 var elapsed:=0.0
 
 func setup(appearance: Dictionary) -> void:
+	setup_look(load("res://runtime3d/appearance.gd").account(appearance))
+
+func setup_look(look:Dictionary,templates:Dictionary={}) -> void:
 	var view:=SubViewport.new()
 	view.own_world_3d=true
 	view.transparent_bg=true
@@ -16,12 +19,12 @@ func setup(appearance: Dictionary) -> void:
 	camera.rotation.x=-.037
 	view.add_child(camera)
 	renderer=load("res://runtime3d/look_render.gd").new()
+	renderer.wardrobe_templates=templates
 	view.add_child(renderer)
 	renderer.shaders()
 	actor=load("res://runtime3d/wardrobe.gd").new()
 	renderer.add_child(actor)
 	actor.setup(renderer.load_art)
-	var look: Dictionary=load("res://runtime3d/appearance.gd").account(appearance)
 	actor.equip(actor.outfit(look))
 	actor.style(look)
 	actor.rotation.y=.28

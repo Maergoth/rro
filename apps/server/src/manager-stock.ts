@@ -23,13 +23,13 @@ export function checkNpcStock(db:Database,house:string,shift:string,worker:strin
       return {p,need,units};
     }).sort((a,b)=>b.need-a.need || a.p.available-b.p.available);
     for(const {p,units} of orders){
-      if(p.available<p.unitMl && p.reserve>=p.unitMl)rack.push(p.label);
+      if((!p.available||"demand" in p) && p.reserve>=p.unitMl)rack.push(p.label);
       if(p.incoming){waiting.push(p.label);continue}
       if(!units)continue;
-      const count=Math.min(units,Math.floor(budget/p.cents));
+      const count=Math.min(units,Math.floor((budget+(p.creditCents??0))/p.cents));
       if(count<1){short.push(p.label);continue}
       buyBarStock(db,house,p.id,count,now);
-      budget-=count*p.cents;
+      budget-=count*p.cents-(p.creditCents??0);
       ordered.push(p.label);
     }
     const kitchen=proteinStock(db,house,worker,true);

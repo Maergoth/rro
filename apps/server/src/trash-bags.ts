@@ -1,6 +1,6 @@
 import {near} from "./floor-work.js";
 
-type Layout={width?:unknown;height?:unknown;walls?:unknown};
+type Layout={width?:unknown;height?:unknown;walls?:unknown;site?:unknown;cells?:unknown};
 type Wall={x:number;y:number;edge:string;openingType:string};
 type Point={x:number;y:number};
 type Exit=Point & {edge:string;label:string;reach:number};
@@ -11,11 +11,18 @@ export function exteriorDoors(layout:Layout):Exit[]{
   const width=Number(layout.width),height=Number(layout.height);
   if(!Array.isArray(layout.walls) || !Number.isInteger(width) || !Number.isInteger(height))return [];
   const service:Exit[]=[],front:Exit[]=[];
+  const paved=layout.site && Array.isArray(layout.cells)
+    ? new Set(layout.cells.filter(c=>c.roomTag!=="outdoor").map(c=>c.y*width+c.x)):undefined;
   for(const {x,y,edge,openingType} of layout.walls as Wall[]){
     if(!["door","service-door","arch"].includes(openingType))continue;
     if(!(x>=0 && x<width && y>=0 && y<height))continue;
-    if(!(edge==="north" && y===0 || edge==="west" && x===0 ||
-         edge==="south" && y===height-1 || edge==="east" && x===width-1))continue;
+    const outside=edge==="north" && y===0 || edge==="west" && x===0 ||
+         edge==="south" && y===height-1 || edge==="east" && x===width-1;
+    if(!outside){
+      const tile=y*width+x;
+      const neighbor=tile+(edge==="north"?-width:edge==="south"?width:edge==="west"?-1:1);
+      if(!paved?.has(tile) || paved.has(neighbor))continue;
+    }
     const back=openingType==="service-door";
     (back?service:front).push({x:x+.5,y:y+.5,edge,label:back?"the service exit":"the exit",reach:2});
   }

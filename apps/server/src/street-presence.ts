@@ -1,9 +1,12 @@
 import {sleepAddress} from "./home-occupancy.js";
+import {latestCity} from "./city-presence-store.js";
+import {CITY_REVISION} from "./city-world.js";
 import {vehicleAppearance} from "./vehicle-terms.js";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
 import {departStop,guestParking,streetStop} from "./street-parking.js";
 import {equippedStyles} from "./style-shop.js";
+import {parkedAtPump,visibleStop} from "./forecourt.js";
 import {ApiError,type Database} from "./types.js";
 
 // Other players on the street are presentation only. Each client on the
@@ -15,8 +18,8 @@ export const STREET_STALE_MS=5000;
 const PROFILE_MS=60_000;
 const MODES=["foot","car","bike"] as const;
 type Mode=typeof MODES[number];
-type Entry={regionId:string;x:number;z:number;yaw:number;vx:number;vz:number;mode:Mode;vehicle:string;paintSeed:number;damage:number;preview:boolean;at:number;
-  session:string;stopped:boolean;stationary:boolean;checkpoint:number;dirty:boolean;watch:boolean};
+type Entry={regionId:string;x:number;y:number;z:number;yaw:number;vx:number;vz:number;mode:Mode;vehicle:string;paintSeed:number;damage:number;preview:boolean;at:number;
+  session:string;stopped:boolean;stationary:boolean;checkpoint:number;dirty:boolean;watch:boolean;forecourt?:ReturnType<typeof parkedAtPump>};
 type Profile={name:string;look:ReturnType<typeof characterLook>;at:number};
 type Roster={entries:Map<string,Entry>;profiles:Map<string,Profile>};
 const rosters=new WeakMap<Database,Roster>();
@@ -54,11 +57,18 @@ export function streetPlayer(db:Database,id:string,now:number){
   return entry&&!entry.watch&&now-entry.at<=STREET_STALE_MS?entry:undefined;
 }
 
+// A passenger's report proves a current street view, never a location for
+// interactions. Only the matching driver's ride can supply that position.
+export function watchingStreet(db:Database,id:string,session:string,region:string,now:number){
+  const entry=roster(db).entries.get(id);
+  return !!entry?.watch&&entry.session===session&&entry.regionId===region&&now-entry.at<=STREET_STALE_MS;
+}
+
 function checkpoint(db:Database,id:string,entry:Entry){
   // Only update an existing street visit. Never replace a newer indoor
   // arrival or change legal parking because a delayed packet arrived.
-  if(entry.dirty)db.prepare(`UPDATE district_returns SET x=?,z=?,yaw=?,vehicle=?,site_id=''
-    WHERE character_id=? AND kind='street' AND region_id=?`).run(entry.x,entry.z,entry.yaw,entry.vehicle,id,entry.regionId);
+  if(entry.dirty)db.prepare(`UPDATE district_returns SET x=?,y=?,z=?,yaw=?,vehicle=?,site_id=''
+    WHERE character_id=? AND kind='street' AND region_id=?`).run(entry.x,entry.y||null,entry.z,entry.yaw,entry.vehicle,id,entry.regionId);
   entry.dirty=false;
   entry.checkpoint=entry.at;
 }
@@ -77,11 +87,13 @@ export function returnLocation(db:Database,id:string){
   const shift=db.prepare(`SELECT s.id AS shiftId,p.kind AS role,p.role_id AS roleId,s.restaurant_id AS siteId,r.region_id AS regionId
     FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
     WHERE p.character_id=? AND p.left_at IS NULL AND s.state IN ('open','crew-call','closing')`).get(id);
-  if(shift)return {kind:"restaurant",...shift};
+  const city=latestCity(db,id,CITY_REVISION);
+  if(shift)return {kind:"restaurant",...shift,...(city===shift.regionId?{city:true}:{})};
   // A chosen bed takes priority at character spawn, but never interrupts
   // a running shift or dining session. Street door entry is independent.
   const bed=sleepAddress(db,id);
   if(bed)return bed;
+  if(city)return {kind:"city",regionId:city,siteId:""};
   const prior=db.prepare("SELECT kind,region_id AS regionId,site_id AS siteId FROM district_returns WHERE character_id=?").get(id);
   if(!prior)return {};
   if(prior.kind==="home"){
@@ -108,9 +120,10 @@ export function nearbyStreetPlayers(db:Database,id:string,region:string,x:number
     const who=profile(db,profiles,other,now);
     if(!who){entries.delete(other);continue;}
     players.push({id:other,name:who.name,...(known.has(other)?{}:{look:who.look}),
-      x:entry.x,z:entry.z,yaw:entry.yaw,vx:entry.vx,vz:entry.vz,mode:entry.mode,vehicle:entry.vehicle,
+      x:entry.x,z:entry.z,...(entry.y?{y:entry.y}:{}),yaw:entry.yaw,vx:entry.vx,vz:entry.vz,mode:entry.mode,vehicle:entry.vehicle,
       ...(entry.stopped?{stopped:true}:{}),...(entry.paintSeed?{paintSeed:entry.paintSeed}:{}),
-      ...(entry.damage?{damage:entry.damage}:{}),ageMs:now-entry.at});
+      ...(entry.damage?{damage:entry.damage}:{}),ageMs:now-entry.at,
+      ...(entry.forecourt?{forecourt:visibleStop(db,other,now,entry,entry.forecourt)}:{})});
   }
   return players;
 }
@@ -164,9 +177,11 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
       fallback=streetStop(db,id,vehicle,region,now);
     const {paintSeed,damage}=!vehicle||body.mode!=="car"||preview?{paintSeed:preview?Number(body.previewPaint):0,damage:0}:
       prior?.vehicle===vehicle&&prior.mode==="car"&&!prior.preview&&prior.session===session?prior:vehicleAppearance(db,id,vehicle);
-    const entry:Entry={regionId:region,x:Math.max(-4,px),z:Math.max(-4,pz),yaw,vx:stationary?0:bounded(body.vx,60),vz:stationary?0:bounded(body.vz,60),
+    const y=body.mode==="foot"?Math.max(0,bounded(body.y,72)):0;
+    const entry:Entry={regionId:region,x:Math.max(-4,px),y,z:Math.max(-4,pz),yaw,vx:stationary?0:bounded(body.vx,60),vz:stationary?0:bounded(body.vz,60),
       mode:body.mode as Mode,vehicle,paintSeed,damage,preview,at:now,session,watch,stopped,stationary,
-      checkpoint:prior?.checkpoint??0,dirty:!prior||prior.dirty||prior.x!==px||prior.z!==pz||prior.yaw!==yaw||prior.vehicle!==vehicle};
+      checkpoint:prior?.checkpoint??0,dirty:!prior||prior.dirty||prior.x!==px||prior.y!==y||prior.z!==pz||prior.yaw!==yaw||prior.vehicle!==vehicle};
+    if(!watch&&entry.mode==="foot"&&body.forecourt)entry.forecourt=parkedAtPump(db,id,region,body,x,z);
     entries.set(id,entry);
     if(!prior||prior.mode!==entry.mode||prior.watch!==watch||now-entry.checkpoint>=20_000)checkpoint(db,id,entry);
   }

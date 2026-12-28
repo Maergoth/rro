@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {atSign,visitListing} from "./property-walk.mjs";
 import assert from "node:assert/strict";
 import {once} from "node:events";
 import {signup} from "../dist/server/auth.js";
@@ -62,7 +63,7 @@ test("a $3,500 post-shopping balance covers the furnished rural deposit and reta
   assert(getLayout(db,reg,id).objects.length>0);
 });
 
-test("HTTP ownership needs an explicit decision, authentic quote, cash and an available license",async t=>{
+test("HTTP ownership needs a visit, explicit decision, authentic quote, cash and an available license",async t=>{
   const {db,live,member,wallet}=fixture(t);
   const {account,sessionToken}=member("landlord");
   const server=createHttpServer(db,reg,live);
@@ -80,6 +81,16 @@ test("HTTP ownership needs an explicit decision, authentic quote, cash and an av
     assert.equal((await buy({ownerOptIn:true,plotId:generatePlots("other")[0].id})).status,400);
     assert.equal(wallet(account),reg.startingCashCents);
     const opts={plotId:p.id,ownerOptIn:true,priceCents:1,debtCents:0};
+    const get=async(path,body)=>{
+      const response=await fetch(url+path,{headers,method:body?"POST":"GET",body:JSON.stringify(body)});
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    assert.equal((await buy({...opts,finance:true})).status,400);
+    opts.site=await visitListing(db,regionId,get);
+    await get("commute",{action:"presence",leave:true});
+    assert.equal((await buy({...opts,finance:true})).status,409);
+    await visitListing(db,regionId,get);
     db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(p.priceCents-1,account.characterId);
     assert.equal((await buy(opts)).status,409);
     const response=await buy({...opts,finance:true});
@@ -166,6 +177,29 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   assert.equal(team.roles.length,6);
   assert.equal(team.roles.reduce((n,r)=>n+r.capacity,0),9);
   assert.deepEqual(team.roles.flatMap(r=>r.working).sort(),["linecook","waiter"]);
+  const faces=team.roles.flatMap(r=>r.faces);
+  const floor=live.snapshot(x.id);
+  const names=slots=>slots.filter(s=>s.staffing==="npc").map(s=>s.npc.name).sort();
+  assert.deepEqual(faces.filter(p=>p.npc).map(p=>p.name).sort(),names(floor.dutySlots));
+  assert.equal(faces.length,9);
+  for(const p of floor.presences){
+    const face=faces.find(f=>f.name===p.name);
+    assert(!face.npc);
+    for(const field of ["creator","accessories","equippedItemIds","hairStyle","hairColor","primaryColor","secondaryColor","skinTone"])
+      assert.deepEqual(face[field],p[field]);
+    assert(!("id" in face));
+  }
+  const cover=floor.dutySlots.find(s=>s.roleId==="server" && s.staffing==="npc");
+  db.prepare("UPDATE duty_slots SET cover_role='cook' WHERE id=?").run(cover.id);
+  const moved=live.crewBoard(a,first.id).roles.flatMap(r=>r.faces).find(p=>p.name===cover.npc.name);
+  assert.equal(moved.homeRoleId,"server");
+  assert.equal(moved.roleId,"cook");
+  db.prepare("UPDATE duty_slots SET cover_role=NULL WHERE id=?").run(cover.id);
+  db.prepare("UPDATE restaurants SET npc_staff=0 WHERE id=?").run(first.id);
+  const short=live.crewBoard(a,first.id);
+  assert.equal(short.roles.flatMap(r=>r.faces).length,2);
+  assert.equal(short.roles.reduce((n,r)=>n+r.vacancies,0),7);
+  db.prepare("UPDATE restaurants SET npc_staff=1 WHERE id=?").run(first.id);
   assert.equal(team.rivals.length,2);
   live.leave(server,x.id);
   assert(live.crewBoard(a,first.id).roles.some(r=>r.team.includes("waiter") && !r.working.length));
@@ -232,6 +266,11 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
     };
     const snapshots=await Promise.all(accounts.map(read));
     const site=snapshots[0].market.cells.find(c=>c.forSale).cell;
+    const {lot}=await (await fetch(url+"commute/parcel?regionId="+regionId+"&cell="+site,{headers:headers(accounts[0])})).json();
+    for(const p of accounts){
+      const visit=await fetch(url+"commute",{method:"POST",headers:headers(p),body:JSON.stringify(atSign(regionId,lot))});
+      assert.equal(visit.status,200);
+    }
     assert.deepEqual(snapshots[0].sites,snapshots[1].sites);
     assert(!snapshots[0].sites.some(h=>h.cell===site));
     const offers=accounts.map(p=>generatePlots(p.account.characterId).find(plot=>plot.area==="Rural" && plot.structure==="Furnished"));

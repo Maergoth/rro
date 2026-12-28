@@ -122,6 +122,35 @@ func drag(from:Vector2,to:Vector2) -> void:
 	pointer(to)
 	pointer(to,MOUSE_BUTTON_LEFT,false)
 
+func tool(kind:String) -> Vector2:
+	return panel.gestures._local(panel.camera.tool_at(kind))
+
+func scoop() -> void:
+	var n:int=panel.prep.scoops
+	drag(tool("ice"),tool("rim"))
+	assert(panel.prep.scoops==n+1)
+	panel._process(.6)
+
+func shake_drink() -> void:
+	var rim:=tool("rim")
+	pointer(tool("shaker"),MOUSE_BUTTON_LEFT,true)
+	pointer(rim)
+	assert(panel.prep.engaged)
+	panel._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(not panel.prep.held and panel._phase()=="shake")
+	panel._process(.6)
+	pointer(tool("shaker"),MOUSE_BUTTON_LEFT,true)
+	pointer(rim)
+	for i in panel.prep.shakes():
+		panel.prep.last_stroke-=95
+		pointer(rim+Vector2(80 if i%2==0 else -80,0))
+		assert(panel.prep.strokes==i+1)
+		pointer(rim+Vector2(79 if i%2==0 else -79,1))
+		assert(panel.prep.strokes==i+1)
+	pointer(rim,MOUSE_BUTTON_LEFT,false)
+	assert(panel._phase()=="garnish")
+	panel._process(.6)
+
 func press(i:int,ms:int) -> void:
 	var blend:bool=panel._phase()=="blend"
 	if blend:panel.taps[i].button_down.emit()
@@ -148,7 +177,7 @@ func run() -> void:
 	iso.set_process(false)
 	var recipe:={"id":"island","ingredients":[{"id":"rum","label":"Rum","ml":45,"mlPerSec":45},
 		{"id":"pineapple","label":"Pineapple","ml":120,"mlPerSec":90},{"id":"lime","label":"Lime","ml":15,"mlPerSec":45}],
-		"blendMs":3400,"garnish":"Lime","color":"ffab36","glass":"hurricane","alcoholic":true}
+		"blendMs":3400,"iceScoops":2,"garnish":"Lime","color":"ffab36","glass":"hurricane","alcoholic":true}
 	var ticket:={"id":"A","drinkId":"island","tableLabel":"T12","seat":2,"label":"Island punch",
 		"server":"Sasha","dueAt":81000,"recipe":recipe,"claimedByCharacterId":null,"wellId":null}
 	var next:=ticket.duplicate(true)
@@ -156,7 +185,7 @@ func run() -> void:
 		"recipe":{"ingredients":[{"id":"red-wine","label":"House red","ml":150,"mlPerSec":90}],"color":"902748",
 		"glass":"wine","blendMs":0,"garnish":"","alcoholic":true}},true)
 	var bar:={"tickets":[next,ticket],"ready":[],"inventory":[{"id":"rum","label":"Rum","available":300,
-		"capacity":1500,"reserve":1500,"unitMl":750}]}
+		"capacity":2000,"reserve":4000,"unitMl":2000}]}
 	latest_snapshot={"serverTime":4000,"shift":{"id":"test","openingQueue":[],"state":"open","openedAt":1000},
 		"layout":layout(),"restaurant":{"ownerCharacterId":"lead","isNpc":true},"parties":[],"bar":bar}
 	iso.update_snapshot(latest_snapshot)
@@ -176,9 +205,17 @@ func run() -> void:
 	assert(panel.row_servers[0].text=="Load Rum")
 	panel.rows[0].pressed.emit()
 	assert(sent.is_empty() and panel.stock and panel.rack[0].id=="rum")
+	bar.inventory[0].available=2000
+	panel.refresh(latest_snapshot)
+	assert(panel.rows[0].disabled and panel.row_status[0].text=="Full")
+	bar.inventory[0].available=1000
+	panel.refresh(latest_snapshot)
+	assert(not panel.rows[0].disabled and panel.row_status[0].text=="Swap")
+	assert(panel.row_servers[0].visible and panel.row_servers[0].text.contains("1000 ml"))
 	panel.rows[0].pressed.emit()
 	assert(sent.back()==["bar.restock",{"wellId":"well","item":"rum"}])
-	command_acknowledged.emit("1",{"loadId":"first","durationMs":20000})
+	command_acknowledged.emit("1",{"loadId":"first","durationMs":20000,"discardMl":980})
+	assert(panel.refill_cancel.text.contains("980 ml"))
 	assert(panel.refill_cancel.visible and panel.refill_cancel.text.contains("20s") and panel.rows[0].disabled)
 	panel.refill_cancel.pressed.emit()
 	assert(sent.back()[1].cancel and sent.back()[1].loadId=="first" and not panel.rows[0].disabled)
@@ -207,6 +244,18 @@ func run() -> void:
 	assert(panel._phase()=="pour" and panel.order[2].id=="rum")
 	assert(not panel.tools.visible and panel.taps.all(func(b):return not b.visible))
 	assert(panel.parts[0].text=="3   Rum" and panel.gestures.rack.size()==3)
+	for size in [Vector2i(3840,2160),Vector2i(800,450),Vector2i(1280,720),Vector2i(1600,900)]:
+		root.content_scale_size=size
+		for i in 3:await process_frame
+		assert(panel.size.is_equal_approx(Vector2(size)))
+		assert(panel.recipe_name.tooltip_text==ticket.label and panel.recipe_name.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+		for control in [panel.slip,panel.left,panel.leave]:
+			assert(panel.get_global_rect().grow(1.).encloses(control.get_global_rect()))
+		for i in panel.gestures.rack.size():
+			var grip:=panel.gestures._local(panel.camera.bottle_at(i))
+			pointer(grip)
+			assert(panel.gestures.hover==i,str([size,i,panel.gestures.hover]))
+	print("Verified real bottle projection, hover targets and recipe slip from 800 to 3840 logical width.")
 	panel.taps[0].button_down.emit()
 	assert(panel.gestures.held==-1 and panel.pressed==-1)
 	var spot:=panel.gestures._local(panel.camera.bottle_at(0))
@@ -226,7 +275,7 @@ func run() -> void:
 	return_to_rack()
 	panel.redo.pressed.emit()
 	press(2,450)
-	panel.redo.pressed.emit()
+	drag(tool("rim"),tool("sink"))
 	assert(sent.size()==2 and not panel.pours)
 	await shot("station")
 	grab(2)
@@ -241,6 +290,12 @@ func run() -> void:
 	return_to_rack()
 	press(1,1333)
 	press(0,333)
+	assert(panel._phase()=="ice")
+	drag(tool("ice"),Vector2(700,400))
+	assert(not panel.prep.scoops)
+	scoop()
+	assert(panel._phase()=="ice")
+	scoop()
 	assert(panel._phase()=="blend")
 	panel._down(0)
 	panel.started=Time.get_ticks_msec()-2300
@@ -284,6 +339,9 @@ func run() -> void:
 	assert(panel.keep.disabled and not panel.redo.disabled and panel.pours.size()==3)
 	panel.redo.pressed.emit()
 	assert(panel._phase()=="pour" and not panel.pours and not panel.blended and not panel.garnish)
+	assert(panel.prep.scoops==0)
+	scoop()
+	scoop()
 	for i in [2,1,0]:press(i,1000)
 	press(0,3400)
 	panel._down(0)
@@ -359,6 +417,8 @@ func _test_open_pour(recipe:Dictionary) -> void:
 	bar.preparing=[{"id":"solo","wellId":"well","openPour":true,"claimedByCharacterId":"bartender","recipe":recipe,"label":"Island punch"}]
 	panel.refresh(latest_snapshot)
 	assert(panel.active.openPour and panel._phase()=="pour")
+	scoop()
+	scoop()
 	press(2,1000)
 	press(1,1333)
 	press(0,333)
@@ -370,6 +430,10 @@ func _test_open_pour(recipe:Dictionary) -> void:
 	assert(not hand.staged and sent.size()==1)
 	drag(hand.glass,hand._local(panel.get_global_transform_with_canvas()*Vector2(1,panel.size.y*.54)))
 	assert(not hand.staged and sent.size()==1)
+	drag(hand.glass,hand.hand.get_center())
+	assert(sent.size()==2 and sent.back()[1].destination=="carry" and not sent.back()[1].has("slot"))
+	command_rejected.emit("2","Hands full")
+	sent.pop_back()
 	drag(hand.glass,hand.pads[4])
 	assert(sent.size()==2 and sent.back()[0]=="bar.keep")
 	var mix:Dictionary=sent.back()[1]
@@ -378,10 +442,12 @@ func _test_open_pour(recipe:Dictionary) -> void:
 	bar.preparing=[]
 	bar.ready=[{"id":"solo","wellId":"well","slot":5,"openPour":true,"drinkId":"island","label":"Island punch","seat":0}]
 	panel.refresh(latest_snapshot)
-	assert(panel.rack[0].id=="solo" and panel.row_status[0].text=="Discard")
+	assert(panel.rack[0].id=="solo" and panel.row_status[0].text=="Carry")
 	panel.rows[0].pressed.emit()
-	assert(panel.row_status[0].text=="Confirm" and sent.size()==2)
-	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.claim",{"wellId":"well","preparedId":"solo","slot":5,"destination":"carry"}])
+	command_rejected.emit("3","Hands full")
+	sent.pop_back()
+	drag(hand._local(panel.camera.anchor(panel.camera._view.bar_art._slot(4)+Vector3.UP*.066)),tool("sink"))
 	assert(sent.back()==["bar.keep",{"wellId":"well","preparedId":"solo","slot":5,"destination":"discard"}])
 	command_rejected.emit("3","A guest just ordered it.")
 	bar.tickets=[{"id":"C","tableLabel":"Bar","seat":2,"label":"Island punch","recipe":recipe,
@@ -420,6 +486,8 @@ func _test_training() -> void:
 	panel=drills.workspace
 	await process_frame
 	assert(panel.training and not panel.left.visible)
+	scoop()
+	scoop()
 	press(2,1000)
 	press(1,1333)
 	press(0,333)
@@ -433,6 +501,17 @@ func _test_training() -> void:
 	panel.retry_drill.emit()
 	for i in 3:await process_frame
 	assert(drills.workspace.training and drills.workspace.pours.is_empty())
+	panel=drills.workspace
+	panel.recipe=practice_recipe.merged({"id":"sunset","glass":"tall","blendMs":0,"iceScoops":1,"shakeStrokes":4},true)
+	panel._recipe()
+	panel._fresh()
+	panel._process(.6)
+	press(2,1000)
+	scoop()
+	press(1,1333)
+	press(0,333)
+	assert(panel._phase()=="shake")
+	shake_drink()
 	drills.leave()
 	for i in 3:await process_frame
 	assert(drills.panel.visible and drills.options.has("draw") and sent.size()==n)
@@ -447,6 +526,8 @@ func _test_training() -> void:
 	panel=menu.workspace
 	await process_frame
 	assert(panel.training and panel.recipe.id=="island" and panel.leave.text=="Back to menu")
+	scoop()
+	scoop()
 	press(2,1000)
 	press(1,1333)
 	press(0,333)
@@ -485,9 +566,11 @@ func _test_pos() -> void:
 	controls._seat(2)
 	var drink=func():return controls.find_children("*","Button",true,false).filter(func(b):return "Lager" in b.text)[0]
 	assert(drink.call().disabled)
+	assert(controls.find_children("*","Label",true,false).any(func(l):return "Check ID at the guest" in l.text))
+	assert(not controls.find_children("*","Button",true,false).any(func(b):return "Check ID" in b.text))
+	var n:=sent.size()
 	controls._send_bar(2,"",false)
-	assert(sent.back()==["bar.id",{"partyId":"g","seat":2,"objectId":"terminal"}])
-	command_acknowledged.emit(state.pending,{})
+	assert(sent.size()==n and not state.get("pending"))
 	data.bar.ids.append({"partyId":"g","seat":2,"age":30,"allowed":true,"cutOff":false})
 	controls._show_table(["T1"])
 	assert(not drink.call().disabled)

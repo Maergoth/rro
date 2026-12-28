@@ -4,6 +4,8 @@ import {worldDate} from "./calendar.js";
 import {transaction} from "./database.js";
 import {withdrawRide} from "./shared-ride.js";
 import {ApiError,type AuthenticatedAccount,type Database} from "./types.js";
+import type {ContentRegistry} from "./content.js";
+import {quitJob} from "./job-market.js";
 
 function checkObligations(db:Database,id:string,now:number){
   if(db.prepare(`SELECT 1 FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
@@ -26,9 +28,10 @@ function checkObligations(db:Database,id:string,now:number){
     throw new ApiError(409,"Wait for the current trip to finish first.");
 }
 
-function releaseCharacter(db:Database,id:string,now:number){
-  db.prepare("UPDATE employments SET status='quit',quit_at=? WHERE character_id=? AND status='active'").run(now,id);
+function releaseCharacter(db:Database,id:string,now:number,reg?:ContentRegistry){
   db.prepare("UPDATE employment_applications SET status='closed',decided_at=? WHERE character_id=? AND status='pending'").run(now,id);
+  quitJob(db,reg,id,now);
+  db.prepare("DELETE FROM hiring_scores WHERE character_id=?").run(id);
   db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND state IN ('earned','open')").run(id);
   db.prepare("DELETE FROM crews WHERE leader_id=?").run(id);
   db.prepare("DELETE FROM character_mutes WHERE character_id=? OR target_id=?").run(id,id);
@@ -58,7 +61,7 @@ function releaseCharacter(db:Database,id:string,now:number){
 
 // Keep the ID and name for service history, public receipts and per-account
 // auction limits. The roster, authentication and selection exclude it forever.
-export function retireCharacter(db:Database,account:AuthenticatedAccount,token:string,body:Record<string,unknown>){
+export function retireCharacter(db:Database,account:AuthenticatedAccount,token:string,body:Record<string,unknown>,reg?:ContentRegistry){
   const {id,confirmName}=body;
   if(typeof id!=="string"||!id)throw new ApiError(400,"Choose a character to delete.");
   const selected=transaction(db,()=>{
@@ -78,7 +81,7 @@ export function retireCharacter(db:Database,account:AuthenticatedAccount,token:s
     checkObligations(db,id,now);
     const remaining=current.characterId===id?selectCharacter(db,current,token,String(other.id)):current;
     db.prepare("DELETE FROM sessions WHERE character_id=?").run(id);
-    releaseCharacter(db,id,now);
+    releaseCharacter(db,id,now,reg);
     db.prepare("UPDATE characters SET retired_period=?,creator_json=NULL,home_region_id=NULL WHERE id=?")
       .run(worldDate(now).period,id);
     return remaining;

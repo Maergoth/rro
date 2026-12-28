@@ -49,6 +49,23 @@ func run() -> void:
 	await display("career-tray-eye")
 	if host.serving.get_parent()!=view.lens:return fail("Missing first-person drink")
 	if not level_carry(view,"host"):return fail("Looking around tipped the drink or moved it out of the server's hands")
+	var held:Dictionary=frame.tasks[1].duplicate(true)
+	var berry:={"id":"berry","glass":"rocks","color":"b9386a","iceScoops":1,"modifiers":[],"garnish":"lime"}
+	held.phaseIndex=1
+	held.context.merge({"drinks":[berry],"traySize":"","freePour":true,"looseBar":true,
+		"drinkRun":held.id,"trayPositions":[252*1024+540]},true)
+	frame.tasks[1]=held
+	view.update_snapshot(frame)
+	view.lens.rotation=Vector3.ZERO
+	view.serving_trays.pose(view,host)
+	if host.serving.mesh or host.serving.get_child_count()!=1:return fail("Hand pickup created a phantom tray or glass")
+	var cup:MeshInstance3D=host.serving.get_child(0)
+	if cup.mesh!=preload("res://scripts/bar_glass.gd").make(view.serving_trays,berry,6):return fail("Hand pickup lost the bar glass")
+	for i in 8:
+		if not view.lens.is_position_in_frustum(cup.global_transform*cup.get_aabb().get_endpoint(i)):return fail("Handheld glass clipped at level eye")
+	held.context={"drinkOnly":true,"drinkCarried":true,"drinkId":"orange"}
+	held.phaseIndex=0
+	view.update_snapshot(frame)
 	host.actor.show()
 	view.serving_trays.pose(view,host)
 	if host.serving.get_parent()!=host.actor or not host.serving.rotation.is_zero_approx():return fail("First-person orientation leaked into the runner pose")

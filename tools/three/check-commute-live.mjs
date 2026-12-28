@@ -59,8 +59,9 @@ const service=setInterval(()=>{
   live.emitSnapshot(row.service_shift_id);
 },150);
 async function checkClient(name,env){
-  const rendered=name==="street-loading"&&process.argv.includes("--rendered");
-  const mode=name==="street-loading"?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus","--position","-32000,-32000"]:["--headless"]),
+  const profiling=name==="street-loading"||name==="street-materials";
+  const rendered=profiling&&process.argv.includes("--rendered");
+  const mode=profiling?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus","--position","-32000,-32000"]:["--headless"]),
     "--resolution","3840x2160",...(process.argv.includes("--verbose")?["--verbose"]:[])]:
     process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
   const path=rendered?"run/rtx-test/client":"apps/client-godot";
@@ -83,6 +84,15 @@ try{
       AND id NOT IN (SELECT restaurant_id FROM employments WHERE character_id=?) LIMIT 1`).get(regionId,guest).id;
     const shift=live.visitNpc(restaurant,diner.account).id;
     if(!db.prepare("SELECT 1 FROM parties WHERE service_shift_id=?").get(shift))live.createParty(shift,"npc",null,2);
+    const other=signup(db,reg,{username:"TripPatron",password:"TestingTrip123",email:"patron@test.invalid",displayName:"Avery"}).account;
+    train(db,reg,other.characterId,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+    buyStartingCar(db,reg,other.characterId,{bike:true});
+    db.prepare("UPDATE characters SET home_region_id=?,cash_cents=9000000,primary_color='94332d' WHERE id=?").run(regionId,other.characterId);
+    db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+      .run("job-patron",other.characterId,venue,regionId,Date.now());
+    live.join(other,shift,{kind:"guest",partySize:1});
+    const heartbeat=setInterval(()=>live.heartbeat(other,shift),2000);
+    heartbeat.unref();
     live.snapshot(shift);
     const log=await checkClient("commute-live",{
       RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:sessionToken,RRO_TEST_DINER:diner.sessionToken,
@@ -90,6 +100,9 @@ try{
     assert.match(log,/Restaurant walk-in complete/);
     assert.equal(visit.get(guest).stage,"paid");
     assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,2);
+    clearInterval(heartbeat);
+    assert.deepEqual(db.prepare("SELECT character_id FROM shift_presences WHERE left_at IS NULL").all().map(p=>p.character_id),[other.characterId]);
+    live.leave(other,shift);
     assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,0);
   }else if(process.argv.includes("--profile-street")){
     // Keep the same server-supplied neighbourhood for both cold entries.
@@ -126,7 +139,7 @@ try{
     // Run the isolated material pass in its own process. No probe work or
     // counters run during the normal home and rejoin timing samples.
     for(const kind of materials?["materials"]:["rejoin","home"]){
-      const timing=await checkClient("street-loading",{RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,
+      const timing=await checkClient(kind==="materials"?"street-materials":"street-loading",{RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,
         RRO_TEST_TOKEN:sessionToken,RRO_TEST_STREET:kind,RRO_TEST_NEIGHBORS:neighbors?"1":""});
       assert.match(timing,materials?/Outdoor materials complete/:/Cold load /);
     }
@@ -144,7 +157,10 @@ try{
   assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,0);
   assert.equal(db.prepare("SELECT count(*) n FROM street_parking WHERE character_id=?").get(id).n,2);
   const purchased = log.match(/Bought and boarded ([\w-]+)/)?.[1];
-  assert.match(purchased, /^puddlejumper-city-car-0[0-5]$/);
+  // The six-hour lot rotates through model and finish pairs (00, 01,
+  // 10, 11, 20, 21). Verify against the actual car's catalogue.
+  const compact=reg.supplies.find(item=>item.bay==="personal"&&item.id==="puddlejumper-city-car");
+  assert.ok(compact.variants.some(v=>v.key===purchased),"Unexpected first showroom vehicle "+purchased);
   assert.deepEqual(db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? AND selected=1").all(id).map(row=>row.sku),[purchased]);
   assert.equal(db.prepare("SELECT count(*) n FROM property_exteriors").get().n,1);
   }

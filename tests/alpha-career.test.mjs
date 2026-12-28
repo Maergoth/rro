@@ -62,34 +62,49 @@ test("CHAR-01 / CHAR-02 · a new worker can recover both paid choices and clock 
     await api("character/starting-car",ride,409);
     assert.equal(paid.cashCents,reg.startingCashCents-car.priceCents);
     assert.equal((await api("commute",lot)).vehicle,car.sku);
-    const studio=resumed.housingOptions.listings.find(row=>row.id==="studio"&&row.regionId===regionId&&row.area==="suburb");
-    const address={action:"rent",regionId,area:studio.area,listingId:studio.id,revision:paid.draftRevision,expectedCents:studio.rentCents};
-    await api("character/starting-home",{...address,expectedCents:1},409);
+    const market=await api("housing?regionId="+regionId+"&city=true&area=city");
+    const studio=market.cityListings.find(row=>row.id==="studio");
+    const address={action:"visit",regionId,area:studio.area,parcel:studio.parcel,revision:paid.draftRevision};
+    const lease={action:"rent",listingId:studio.id,regionId,area:studio.area,parcel:studio.parcel,
+      version:market.version,apartmentFloor:studio.parcel.availableUnits[0],expectedCents:-studio.rentCents};
+    await api("character/starting-home",{...lease,revision:paid.draftRevision},409);
     assert.equal((await api("bootstrap")).returnLocation.siteId,"car-shop");
     await api("character/starting-home",address);
-    // The client dies before entering the new home. Recover from server state alone.
+    const viewing=await reopen();
+    assert.equal(viewing.returnLocation.kind,"city");
+    assert.equal(viewing.housing,null);
+    assert.equal(viewing.character.cashCents,paid.cashCents);
+    await api("housing",lease,409);
+    const start=await api("city",{action:"start",regionId});
+    const [x,z]=studio.parcel.sign;
+    assert.ok(Math.hypot(start.spawn.x-x,start.spawn.z-z)<3.5);
+    await api("city",{action:"presence",regionId,revision:start.revision,mode:"foot",x,z,y:start.spawn.y,yaw:start.spawn.yaw});
+    await api("housing",{...lease,expectedCents:-1},409);
+    await api("housing",lease);
     const moved=await reopen();
-    assert.equal(moved.returnLocation.siteId,moved.housing.siteId);
-    assert.equal(moved.returnLocation.ownerId,id);
+    assert.equal(moved.housing.parcel.id,studio.parcel.id);
+    assert.equal(moved.returnLocation.regionId,regionId);
     assert.equal(moved.character.movingIn,false);
     assert.equal(moved.character.startingCar.pending,false);
     await api("character/starting-home",address,409);
     assert.equal(moved.character.cashCents,paid.cashCents-studio.rentCents);
+    const street=await api("city",{action:"start",regionId});
+    await api("city",{action:"presence",regionId,revision:street.revision,mode:"foot",x,z,y:street.spawn.y,yaw:street.spawn.yaw});
     const inside=await api("housing/visits",{action:"enter",ownerId:id});
     assert.equal(inside.data.home.siteId,moved.housing.siteId);
+    await api("housing/visits",{action:"leave",ownerId:id});
     const stock=await api("character/inventory/catalog");
     const pen=stock.items.find(row=>row.id==="server-click-pen");
-    assert.equal(pen.priceCents,Math.round(reg.roleEquipmentById.get(pen.id).priceCents*(100-off)/100));
+    // The furnished apartment contributes a permanent Charisma bonus on both builds.
+    const furnishingDiscount=Math.floor(inside.data.bonuses.charisma*2);
+    assert.equal(furnishingDiscount,1);
+    assert.equal(pen.priceCents,Math.round(reg.roleEquipmentById.get(pen.id).priceCents*(100-off-furnishingDiscount)/100));
     const purchase={roleId:"server",itemId:pen.id,expectedQuantity:0,expectedPriceCents:pen.priceCents,requestId:randomUUID()};
     await api("character/inventory/purchase",purchase,201);
     assert.equal((await api("bootstrap")).character.cashCents,moved.character.cashCents-pen.priceCents);
-    const street=await api("commute",{action:"start",originId:moved.housing.siteId,regionId});
     const district=await api("regions/"+regionId+"/restaurants");
     const site=district.restaurants.find(r=>r.isNpc&&r.jobOpenings.includes("server"));
-    const door=street.places.find(place=>place.id===site.id);
-    const parked={action:"park",regionId,kind:"street",vehicle:car.sku,x:door.x,
-      z:Math.round(door.z/40)*40-door.facing*2.8,yaw:Math.PI/2};
-    await api("commute",parked);
+    assert.ok(street.project.walks.find(w=>w.restaurantId===site.id)?.access.path.length);
     const route="restaurants/"+site.id;
     await api(route+"/shifts",{},403);
     const {employment}=await api(route+"/apply",{roleId:"server"},201);
@@ -98,7 +113,8 @@ test("CHAR-01 / CHAR-02 · a new worker can recover both paid choices and clock 
     const {snapshot}=await api("shifts/"+shift.id+"/join",{kind:"employee",roleId:"server"});
     assert.ok(snapshot.presences.some(p=>p.characterId===id && p.roleId==="server"));
     const hp=snapshot.vitals;
-    assert.deepEqual([hp.physicalMax,hp.mentalMax,hp.speed],[physicalMax,mentalMax,speed]);
+    // Both builds occupy the same model apartment, adding three to each cap.
+    assert.deepEqual([hp.physicalMax,hp.mentalMax,hp.speed],[physicalMax+3,mentalMax+3,speed]);
     readings.push({name,id,pen,bootstrap:moved,
       snapshot:{serverTime:snapshot.serverTime,vitals:hp,presences:snapshot.presences,layout:snapshot.layout}});
     await api("shifts/"+shift.id+"/leave",{});
@@ -120,7 +136,7 @@ test("CHAR-04 · a wrong-seat drink in a drill and in service has different cons
   live.join(account,shiftId,{kind:"employee",roleId:"server"});
   const party=live.createParty(shiftId,"npc",null,2);
   db.prepare("UPDATE parties SET special_guest='regular' WHERE id=?").run(party);
-  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.npcChoice','$.plan.dessert') WHERE party_id=?").run(party);
+  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.npcChoice','$.npcDrinks','$.plan.dessert') WHERE party_id=?").run(party);
   const mood=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(party).satisfaction;
   const tips=()=>serverTips(db,shiftId,id);
   const xp=()=>db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id='server'").get(id).xp;

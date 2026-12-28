@@ -5,6 +5,7 @@ const Shading=preload("res://scripts/rt_shading.gd")
 const MAX_LIGHTS:=96
 const LIGHT_FLOATS:=12
 const HEADER:=48 # two camera matrices, settings, sun axis, linear light, room extents
+const SITE_OFFSET:=(HEADER+LIGHT_FLOATS*MAX_LIGHTS)*4
 # An inline query has no hit shaders. NVIDIA's TLAS validator still requires
 # a nonempty range (one record, offset zero) on every instance.
 const QUERY_RANGE:=1<<32
@@ -45,6 +46,7 @@ var stopped:=false
 var dispatches:=0
 var builds:=0
 var inputs:=PackedFloat32Array()
+var site_capacity:=64 # three rows of the world-to-lot transform and cell bits
 
 func _init() -> void:
 	effect_callback_type=EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
@@ -75,7 +77,7 @@ func _prepare() -> bool:
 	if not shader.is_valid():return false
 	pipeline=rd.compute_pipeline_create(shader)
 	sampler=rd.sampler_create(RDSamplerState.new())
-	params=rd.storage_buffer_create((HEADER+LIGHT_FLOATS*MAX_LIGHTS)*4)
+	params=rd.storage_buffer_create(SITE_OFFSET+site_capacity)
 	return pipeline.is_valid() and sampler.is_valid() and params.is_valid()
 
 func _build(target:Geometry,batch:Dictionary,dynamic:bool) -> bool:
@@ -120,6 +122,16 @@ func update_scene(room:Dictionary,panels:Dictionary,persons:Dictionary) -> void:
 		_fail("Could not create the ray-query pipeline")
 		return
 	if room:
+		var shelter:PackedByteArray=room.get("shelter",PackedByteArray())
+		inputs[47]=0. if not shelter else 1.
+		if shelter.size()>site_capacity:
+			site_capacity=nearest_po2(shelter.size())
+			rd.free_rid(params)
+			params=rd.storage_buffer_create(SITE_OFFSET+site_capacity)
+			lights_changed=true
+		if not params.is_valid() or (shelter and rd.buffer_update(params,SITE_OFFSET,shelter.size(),shelter)!=OK):
+			_fail("Could not upload the restaurant shelter mask")
+			return
 		if not _build(fixed,room,false):
 			_fail("Invalid room geometry")
 			return

@@ -122,7 +122,7 @@ func escape_menu() -> void:
 func market_ready() -> bool:
 	return await until(func():
 		var panel=game.directory_view
-		return panel and panel.market and not panel.market.loading and panel.market.controls.has("tour"),"housing market")
+		return panel and panel.market and not panel.market.loading and (panel.market.controls.has("route") or panel.market.controls.has("tour") or panel.market.controls.has("buy")),"housing market")
 
 func basic_phone() -> void:
 	var character:Dictionary=game.bootstrap.character
@@ -219,7 +219,7 @@ func upgraded_phone() -> void:
 	await tile("Maps")
 	var map=launcher.body
 	if not await until(func():return not map.places.is_empty(),"indoor atlas"):return
-	check(map.points.size()>0 and map.route.disabled,"district roads with no initial route")
+	check(map.city.directions.streets.edges.size()>0 and map.city.parcels and map.route.disabled,"district roads with no initial route")
 	await press_control(map.chart,"zoom",MOUSE_BUTTON_WHEEL_UP)
 	check(map.zoom>1.,"map zoom")
 	await press_control(map.chart,"drop pin",MOUSE_BUTTON_RIGHT)
@@ -349,15 +349,9 @@ func run() -> void:
 		return
 	check(not game.directory_view.phone.visible,"put phone away while browsing")
 	var remote=game.directory_view.market
-	remote.controls.tour.pressed.emit()
-	if not await until(func():return is_instance_valid(remote.builder),"walk through home"):
-		quit(1)
-		return
-	await shot("local-home-tour")
-	check(remote.builder.touring and not remote.builder.can_move,"read only tour")
-	if remote.builder.looking:await escape_menu()
-	await escape_menu()
-	check(not remote.builder and remote.page.visible,"leave tour to listings")
+	check(remote.controls.has("route") and not remote.controls.has("tour") and not remote.controls.has("rent") and not remote.controls.has("buy"),"remote listings give directions without entering a building or signing a lease")
+	check(not remote.builder and remote.page.visible,"browsing leaves the player on the street")
+	await shot("local-home-listings")
 	await escape_menu()
 	check(game.directory_view.phone.visible and game.directory_view.basket.size()==1,"resume phone and retain cart")
 	# The active home or its cabinet count may have changed since sign-in.
@@ -418,108 +412,125 @@ func run() -> void:
 	print("Local directory checks ",errors)
 	quit(1 if errors else 0)
 
+func walk(city,goal:Vector2) -> bool:
+	var start:Vector2=city.player
+	var n:=ceili(start.distance_to(goal)/.065)
+	for step in range(1,n+1):
+		var p:=start.lerp(goal,float(step)/n)
+		var next:Vector2=city.district.walk(city.player,p-city.player)
+		if next.distance_to(p)>.002:
+			print("Walk blocked at ",p," toward ",goal," from ",start," height ",city.district.gallery)
+			return false
+		city.player=next
+	return true
+
+func enter_apartment(city,lot:Dictionary) -> Array:
+	var street=city.district
+	var stair=street.active[lot.id].apartments_by_id[lot.id]
+	var flat=street.tours[lot.id]
+	var turn:float=stair.TURN+.62
+	var porch:Vector2=stair.point(2.35,.85)
+	var path:=[city.player,Vector2(porch.x,city.player.y),porch,stair.point(-.78,.85),
+		stair.point(-.78,turn),stair.point(.78,turn),stair.point(.78,.85),stair.point(0.,.85)]
+	for p in path:
+		if not walk(city,p):return []
+	for i in 18:street.tick(city.player,.02,city.camera)
+	if not walk(city,flat.door-Vector2(0.,flat.side*.75)):return []
+	if not flat.bounds.has_point(city.player) or absf(street.gallery-flat.base)>.05:return []
+	path.reverse()
+	return path
+
+func arrive_at(start:String):
+	game.clear_screen()
+	for i in 8:await process_frame
+	var reply:={}
+	game.api.get_json("/v1/bootstrap?directoryFixture="+start,func(ok,data,_status):
+		if ok:reply.merge(data))
+	if not await until(func():return reply.has("character"),"fixture "+start):return null
+	game.bootstrap=reply
+	game.step_outside(reply.housing.siteId,reply.character.homeRegionId)
+	var city=game.city
+	if not await until(func():return city.connected and not city.pending,"street setup "+start):return null
+	city.focused=true
+	return city
+
 func shop_on_street() -> void:
-	var region:String=game.bootstrap.character.homeRegionId
-	var old:String=game.bootstrap.housing.siteId
-	game.step_outside(old,region)
-	var trip=game.travel
-	if not await until(func():return trip.street and is_instance_valid(trip.street.car),"street setup"):return
-	var street=trip.street
-	street.focused=true
-	check(not game.phone_services.pending and street.destination.get("name")=="Lantern Cafe","indoor stop loaded on street")
-	street.position_2d=street.boarding_point()
-	street.take_seat()
-	check(not trip.choice,"No automatic menu on boarding")
-	trip.choose_destination()
-	if not await until(func():return trip.choice and trip.choice.buttons.has("homes"),"shop homes on GPS"):return
-	push(trip,"back")
-	street.hud.open_phone()
+	var city=await arrive_at("driver")
+	if not city:return
+	check(not game.phone_services.pending and city.destination.get("name")=="Lantern Cafe","indoor stop loaded on street")
+	if not city.car or not city.car.near_door(city.player):
+		check(false,"start beside the parked car")
+		return
+	city.interact()
+	if not await until(func():return not city.pending and city.driving(),"board parked car"):return
+	check(not game.directory_view and not city.nearest_sign(),"no automatic menu or sign shopping in a car")
+	city.release()
+	game.read_local("phone",city.capture,{},city.camera)
 	if not await until(func():return game.directory_view and not game.directory_view.busy and game.directory_view.phone.lift==1.,"tablet in vehicle"):return
 	check(game.directory_view.phone.model=="harbor","purchased tablet is held")
 	await tile("Maps")
 	var chart=game.directory_view.launcher.body
-	check(chart.source==street.position_2d and chart.roads==street.roads,"driver map reuses street")
+	check(chart.source==city.player and chart.city==city and chart.places.size()>=city.parcels.size(),"driver map reuses street and shows homes")
+	await shot("local-gps")
+	chart.center=Vector2(city.district.trip.unit.sign[0],city.district.trip.unit.sign[1])
 	await press_control(chart.chart,"driver pin",MOUSE_BUTTON_RIGHT)
 	await press_control(chart.route,"route to pin")
-	check(not game.directory_view and not game.phone_services.pending and street.destination.get("id")=="pin","tablet hands off to driver GPS")
-	trip.choose_destination()
+	check(not game.directory_view and not game.phone_services.pending and city.destination.get("id")=="pin","tablet hands off to driver GPS")
+	if game.directory_view:return
 	print("Driver tablet and GPS ",errors)
-	var parked:Dictionary=street.parking.duplicate()
-	var paper:int=street.doorstep.get_instance_id()
-	await shot("local-gps")
-	push(trip,"homes")
-	check(street.driving and street.free_roam and not trip.choice and not game.directory_view,"looking for homes keeps control of the car")
-	if not await until(func():return not street.realty.parcels.is_empty(),"nearby properties"):return
-	check(street.parking==parked,"shopping kept parking")
-	street.disembark()
-	if street.exit_motion:street.arrival.custom_step(2.)
-	# Inspect both kinds in a residential neighborhood. Aiming the other
-	# way, or approaching in a vehicle, must not open a remote quote.
-	street.position_2d=Vector2(640.,960.)
-	street.stream()
-	var request:int=trip.request_number
-	if not await until(func():return not street.pending and street.realty.shown,"neighborhood signs"):return
-	var home:Dictionary={}
-	var plot:Dictionary={}
-	for block in street.realty.parcels:
-		if block not in street.map_blocks:continue
-		for offer in street.realty.parcels[block]:
-			if offer.listingId=="plot":
-				if not plot or plot.shape=="single":plot=offer
-			elif not home or offer.listingId=="studio":home=offer
-	check(home and plot,"street includes homes and vacant parcels")
-	if not home or not plot:return
+	var parked:Vector2=city.car.center
+	city.interact()
+	if not await until(func():return not city.pending and not city.driving(),"park at court"):return
+	var old:String=game.bootstrap.housing.siteId
 	var expected:=0
-	for offer:Dictionary in [plot,home]:
-		var side:=-1. if fposmod(offer.point.y,40.)<20. else 1.
-		street.position_2d=offer.point+Vector2(0,1.6*side)
-		street.stream()
-		street.yaw=PI if side>0 else 0.
-		street.pitch=-.21
-		street.nearest()
-		check(not street.realty.target,"sign is behind player")
-		street.yaw+=PI
-		if not await until(func():
-			street.nearest()
-			return street.realty.target.get("lot")==offer.lot,"aim at "+offer.title):return
-		check(street.realty.shown.size()<=9,"only nearby signs are built")
-		street.interact()
+	for start in ["plot","apartment"]:
+		city=await arrive_at(start)
+		if not city:return
+		check(city.car.center.distance_to(parked)<.01,"shopping kept parking")
+		city.aim+=PI
+		city.tilt=-.21
+		check(not city.nearest_sign(),"sign is behind player")
+		city.aim-=PI
+		var offer:Dictionary=city.nearest_sign()
+		if not offer:
+			check(false,"aim at "+start)
+			return
+		check(offer.model==("plot" if start=="plot" else "studio"),"street includes homes and vacant parcels")
+		check(city.district.parcels.boards.size()<city.parcels.size(),"only nearby signs are built")
+		city.interact()
 		if not await market_ready():return
 		var market=game.directory_view.market
-		check(market.parcel.lot==offer.lot and market.parcel.shape==offer.shape and market.selected==offer.listingId,"offer matches board")
+		check(market.parcel.lot==offer.lot and market.parcel.shape==offer.shape and market.selected==offer.model,"offer matches board")
 		check(not market.controls.has("parcel") and not market.controls.has("visits"),"quote tied to its physical lot")
-		if offer==plot:
+		if start=="plot":
+			check(market.controls.has("buy") and not market.controls.has("rent"),"vacant lot for purchase")
 			await escape_menu()
-			check(not game.directory_view and not street.driving and not street.frozen,"back at sign")
+			check(not game.directory_view and not city.driving() and not city.blocked(),"back at sign")
 			continue
 		await shot("local-homes")
 		market.controls.rent.pressed.emit()
 		await escape_menu()
-		check(not market.prompt and not trip.choice,"escape closes quote only")
-		var terms:Dictionary=market.state.listings.filter(func(row):return row.id==home.listingId)[0]
+		check(not market.prompt and game.directory_view.market==market,"escape closes quote only")
+		var terms:Dictionary=market.state.listings.filter(func(row):return row.id==offer.model)[0]
 		expected=int(market.state.cashCents-terms.rentCents)
 		market.controls.rent.pressed.emit()
 		market.controls.confirm.pressed.emit()
-	if not await until(func():return not game.directory_view and game.bootstrap.housing.siteId!=old,"lease signed"):return
-	check(not street.driving and not street.frozen and not trip.choice,"stayed on foot")
+	if not await until(func():return not game.directory_view and game.bootstrap.housing.siteId!=old and city.owned.get("id")==city.district.trip.unit.id,"lease signed"):return
+	check(not city.driving() and not city.blocked(),"stayed on foot")
 	check(game.bootstrap.inventory.cashCents==expected and game.bootstrap.housing.tenure=="rent","lease charged once")
-	if not await until(func():
-		return not street.realty.parcels.values().any(func(group):return group.any(func(o):return o.lot==home.lot)),"occupied parcel removed"):return
-	check(trip.request_number>request,"refreshed chunk after move")
+	var lot:Dictionary=city.owned
+	check(city.homes.any(func(home):return home.mine and home.lot==lot.lot),"refreshed occupancy after move")
 	print("Street lease ",errors)
-	var new_id:String=game.bootstrap.housing.siteId
-	check(old!=new_id and street.places.any(func(p):return p.mine and p.id==new_id),"new home available on GPS")
-	check(street.doorstep and street.doorstep.get_instance_id()!=paper,"paper delivered to new address")
-	# Enter through the district arrival flow so the builder reuses its
-	# street and the old travel session is retired before opening the phone.
-	var front:Dictionary=street.places.filter(func(p):return p.mine and p.id==new_id)[0]
-	trip.arrive(front)
-	if not await until(func():return game.career_view and game.career_view.housing_window.builder,"enter new home"):return
-	var renter=game.career_view.housing_window.builder
-	if not await until(func():return not renter.pending and game.career_view.housing_window.frontage.street,"rental frontage"):return
-	var old_room:int=renter.get_instance_id()
-	renter.read_local("phone")
+	if not enter_apartment(city,lot):
+		check(false,"walk through the common stairs to the rented home")
+		return
+	city.release()
+	game.read_local("phone",city.capture,{},city.camera)
 	if not await until(func():return game.directory_view and game.directory_view.phone.lift==1.,"phone in new home"):return
+	await tile("Maps")
+	var atlas=game.directory_view.launcher.body
+	check(atlas.places.any(func(p):return p.get("id")==lot.id and p.name=="My home"),"new home available on GPS")
+	await dock("Home")
 	await tile("Apps")
 	await tile("Store")
 	await tile("Homes")
@@ -529,11 +540,11 @@ func shop_on_street() -> void:
 	var rental=game.directory_view.market
 	rental.controls.leave.pressed.emit()
 	rental.controls.confirm.pressed.emit()
-	if not await until(func():return not rental.busy and rental.state.home==null,"lease ended"):return
+	if not await until(func():return not rental.busy and (not rental.state.home or rental.state.home.tenure=="family"),"lease ended"):return
 	await escape_menu()
-	if not await until(func():
-		return not is_instance_id_valid(old_room) and not game.directory_view and game.career_view.housing_window.builder,"enter family home"):return
-	check(game.bootstrap.housing.tenure=="family","no stale home session after moving")
+	if not await until(func():return (not game.bootstrap.housing or game.bootstrap.housing.tenure=="family") and city.owned.get("id")!=lot.id,"no stale home session after moving"):return
+	await dock("Close")
+	check(game.city==city and not game.directory_view,"same shared street after moving")
 
 func use_item(id:String,from:Vector2,target_height:float) -> void:
 	var furniture:Dictionary=room.draft.plan.objects.filter(func(item):return item.definitionId==id)[0]
@@ -612,6 +623,25 @@ func try_camera() -> void:
 	check(panel.apps.framing() and panel.apps.zoom==1.,"reopen camera")
 
 func home_visit() -> void:
+	# The indoor builder is still a supported place to open the camera and
+	# order food. Confirm the actual family address before the builder visit.
+	var region:String=game.bootstrap.character.homeRegionId
+	var route:Dictionary=game.phone_services.pending
+	game.phone_services.pending={}
+	game.open_city(region,{"home":true})
+	var city=game.city
+	if not await until(func():return city.connected and not city.pending,"family address"):return
+	city.set_process(false)
+	city.release()
+	city.hide()
+	var point:Vector2=city.player+Vector2.UP.rotated(-city.aim)*3.8
+	if not walk(city,point):
+		check(false,"family home walkway")
+		return
+	if city.reporting:await city.received
+	city.report()
+	if not await until(func():return not city.reporting,"walk up to family home"):return
+	game.phone_services.pending=route
 	var request:={"action":"enter","ownerId":game.bootstrap.character.id}
 	game.api.post_json("/v1/housing/visits",request,func(ok,data,_status):
 		if ok:visit=data)
@@ -686,15 +716,11 @@ func home_visit() -> void:
 	await until(func():return not kitchen.ordering,"ate breakfast")
 	check(kitchen.pantry.earned==75 and not kitchen.meal and not kitchen.cooked,"bonus and consumed plate")
 	await shot("local-finished")
-	await television()
+	await television(city)
 	room.free()
 	for i in 8:await process_frame
 
-func television() -> void:
-	var frontage:=preload("res://scripts/home_frontage.gd").new()
-	room.add_child(frontage)
-	frontage.setup(room,null)
-	if not await until(func():return is_instance_valid(room.interactions.district),"frontage"):return
+func television(city) -> void:
 	use_item("tv",Vector2(13.5,10.5),.98)
 	var item:Dictionary=room.draft.plan.objects.filter(func(obj):return obj.definitionId=="tv")[0]
 	var tv:Node3D=room.view.furnishings.get_node(item.id)
@@ -704,9 +730,11 @@ func television() -> void:
 		return
 	check(channel.channels==["Weather","Dining","Breakfast","Reef"],"district and pantry guides")
 	var nearest:=INF
-	for place in frontage.street.places:
-		if place.kind=="restaurant":nearest=minf(nearest,channel.offset(place).length())
-	check(channel.center==Vector2(frontage.origin.x,frontage.origin.z),"guide centered on home")
+	for place in city.district.project.walks:
+		if place.get("restaurantId") and place.get("built",true) and place.access.path:
+			var p:Array=place.access.path[-1]
+			nearest=minf(nearest,channel.center.distance_to(Vector2(p[0],p[1])))
+	check(channel.center==Vector2(city.owned.sign[0],city.owned.sign[1]),"guide centered on home")
 	check(is_equal_approx(channel.offset(channel.spots[0]).length(),nearest),"nearest real restaurant first")
 	var wheel:=InputEventMouseButton.new()
 	wheel.pressed=true

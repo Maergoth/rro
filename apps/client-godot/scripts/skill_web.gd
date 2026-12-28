@@ -10,7 +10,7 @@ const TINT:=Color("bdd2e3")
 signal learned
 signal settled
 var graph:Graph
-var finder:=Finder.new()
+var finder:Finder
 var fit_all:Button
 var roles:Dictionary={}
 var groups:Dictionary={}
@@ -129,12 +129,14 @@ func _inspector()->void:
 	UI.primary(spend)
 	route=UI.button(pane,Rect2(20,507,393,53),"",_follow,17)
 	route.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	# The character sheet can close without ever opening Profession.
+	finder=Finder.new()
 	UI.place(self,finder,pane.get_rect())
 	finder.setup(self,graph,pane)
 	finder.chosen.connect(_locate)
 
 func _input(event:InputEvent)->void:
-	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):return
+	if not finder or not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):return
 	if event.keycode==KEY_ESCAPE and (finder.visible or finder.field.has_focus()):
 		finder.dismiss()
 		graph.grab_focus()

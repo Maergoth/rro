@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
 import {randomUUID} from "node:crypto";
+import {atSign} from "./property-walk.mjs";
+import {housingParcels} from "../dist/server/housing.js";
 import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
@@ -10,7 +12,7 @@ import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {migrateStyles,styleRatings} from "../dist/server/style-shop.js";
 import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
-
+import {walkToFamily} from "./property-walk.mjs";
 const registry=loadContent();
 const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary:"ffffff",
   hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
@@ -41,11 +43,15 @@ async function fixture(t) {
   async function wardrobe(count=1){
     if(count>1){
       const regionId="us-mid-atlantic";
-      const studio=await request("housing",{action:"rent",version:0,regionId,listingId:"studio"});
+      const {vacant:[lot],listings}=housingParcels(db,regionId,"city","single");
+      await request("commute",atSign(regionId,lot));
+      const studio=await request("housing",{action:"rent",version:0,regionId,area:"city",listingId:"studio",
+        parcel:{lot,shape:"single"},expectedCents:-listings.find(l=>l.id==="studio").rentCents});
       const layout=studio.home.layout;
       for(let i=0;i<count;i++)layout.objects.push({id:"new-"+i,definitionId:"wardrobe",x:i%3*2,y:Math.floor(i/3)*2,rotation:0});
       await request("housing",{action:"save",version:studio.version,regionId,layout});
     }
+    if(count===1)walkToFamily(db,{account,sessionToken});
     const {visitId,version,data}=await request("housing/visits",{action:"enter",ownerId:id});
     const cabinets=data.home.layout.objects.filter(o=>o.definitionId==="wardrobe");
     assert.equal(cabinets.length,count);

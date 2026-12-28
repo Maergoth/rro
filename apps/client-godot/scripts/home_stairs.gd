@@ -5,6 +5,84 @@ const OAK:="b16b3f"
 const BRASS:="f6c16b"
 const TREADS:=16
 const Finish=preload("res://scripts/home_finish.gd")
+# Metres. A 2 x 2 opening and the reserved row immediately south of it
+# remain the whole footprint, including the approach and the step off.
+const START:=PI*.3125
+const SWEEP:=TAU-START*2.
+const RADIUS:=.326
+const RUN_IN:=.16
+const RUN_OUT:=1.-RUN_IN
+const LENGTH:=4.05
+const HOME_EYE:=preload("res://scripts/local_walk.gd").EYE
+var lower:=-1
+var opening:=Rect2i()
+var progress:=0.
+var facing:=0.
+var low_entry:=Vector2.ZERO
+var high_entry:=Vector2.ZERO
+
+func walking() -> bool:
+	return lower>=0
+
+func leave() -> void:
+	lower=-1
+
+func start(steps:Rect2i,level:int,count:int,at:Vector2,north:float,reach:float) -> bool:
+	if count<2 or not steps.has_area() or north<.3:return false
+	var offset:=at-Vector2(steps.get_center())
+	if offset.y<1.32 or offset.y>1.+reach or absf(offset.x)>.72:return false
+	# At a through landing the lower treads rise on the right and the last
+	# treads of the flight below meet the landing on the left.
+	var up:=level==0 or (level<count-1 and offset.x>=0.)
+	opening=steps
+	lower=level if up else level-1
+	progress=0. if up else 1.
+	facing=0. if up else PI
+	low_entry=offset if up else Vector2(.50,1.5)
+	high_entry=Vector2(-.50,1.5) if up else offset
+	return true
+
+func turn() -> float:
+	# Follow the curve. Mouse-look remains a separate, reversible offset.
+	var t:=clampf(inverse_lerp(RUN_IN,RUN_OUT,progress),0.,1.)
+	var curve:=START+SWEEP*t-PI*.5
+	if progress<RUN_IN:return lerpf(0.,curve,smoothstep(0.,RUN_IN,progress))
+	if progress>RUN_OUT:return lerpf(curve,PI,smoothstep(RUN_OUT,1.,progress))
+	return curve
+
+func point() -> Vector2:
+	var center:=Vector2(opening.get_center())
+	var t:=clampf(inverse_lerp(RUN_IN,RUN_OUT,progress),0.,1.)
+	var angle:=START+SWEEP*t
+	var arc:=Vector2(sin(angle),cos(angle))*(2.*RADIUS)
+	if progress<RUN_IN:return center+low_entry.lerp(arc,progress/RUN_IN)
+	if progress>RUN_OUT:return center+arc.lerp(high_entry,(progress-RUN_OUT)/RUN_IN)
+	return center+arc
+
+static func rise(t:float) -> float:
+	# Smooth continuous walking surface immediately above the tread noses.
+	return clampf(inverse_lerp(.09,.91,t),0.,1.)
+
+func elevation(level:int,height:float) -> float:
+	return (lower-level+rise(progress))*height
+
+func storey(height:float) -> int:
+	return lower+int(rise(progress)*height+HOME_EYE>=height)
+
+# Invert the path using the existing visitor pose. Observers never need
+# a new network field or altitude messages for each step.
+static func visitor(point:Vector2,steps:Rect2i,level:int,count:int,height:float) -> Vector2:
+	if count<2 or not steps.has_area():return Vector2(level,0.)
+	var offset:=point-Vector2(steps.get_center())
+	if offset.y>=1.32 or absf(offset.x)>1. or offset.y< -1.:return Vector2(level,0.)
+	var angle:=fposmod(atan2(offset.x,offset.y),TAU)
+	var t:=lerpf(RUN_IN,RUN_OUT,clampf((angle-START)/SWEEP,0.,1.))
+	if angle<START:t=remap(offset.y,1.5,cos(START)*RADIUS*2.,0.,RUN_IN)
+	elif angle>TAU-START:t=remap(offset.y,1.5,cos(START)*RADIUS*2.,1.,RUN_OUT)
+	var feet:=rise(t)*height
+	var base:=clampi(level-int(feet+HOME_EYE>=height),0,count-2)
+	return Vector2(base,feet)
+
 var slab_size:=Vector2.ZERO
 var slab_opening:=Rect2()
 
@@ -15,43 +93,68 @@ func _part(shape:String,at:Vector3,radii:Vector3,tint:String,angles:=Vector3.ZER
 func _rail(a:Vector3,b:Vector3) -> void:
 	_part("box",(a+b)*.5,Vector3(.024,.024,a.distance_to(b)*.5+.008),OAK,Basis.looking_at(b-a).get_euler())
 
+# Taper the inner end into the spine without leaving rectangular gaps
+# between successive noses. Retain wood and metal finish tags in the batch.
+func _winder(angle:float,y:float) -> void:
+	_prepare_shape("box")
+	var box:Array=parts.box
+	var basis:=Basis(Vector3.UP,angle)
+	var slope:=tan(SWEEP/(TREADS-2)*.5)
+	surface.set_color(Color(OAK))
+	surface.set_uv(Vector2(Finish.WOOD,0.))
+	for i in box[Mesh.ARRAY_INDEX]:
+		var v:Vector3=box[Mesh.ARRAY_VERTEX][i]
+		var n:Vector3=box[Mesh.ARRAY_NORMAL][i]
+		var z:=.26+v.z*.215
+		surface.set_normal(basis*Vector3(n.x,n.y,n.z-absf(n.x)*slope).normalized())
+		surface.add_vertex(basis*Vector3(v.x*(z*slope+.004),y+.032*(v.y-1.),z))
+	var edge:=angle-SWEEP/(TREADS-2)*.5
+	var out:=Vector3(sin(edge),0,cos(edge))
+	_part("box",Vector3.UP*(y-.012)+out*.267,Vector3(.005,.012,.213),BRASS,Vector3(0,edge,0))
+
 func spiral(above:bool,height:float,cutaway:bool,whole_house:=false,through:=false) -> Mesh:
 	var key:="through" if through else "upstairs" if above else "downstairs"
 	if cutaway:key+="-plan"
 	if whole_house:key+="-through"
 	if meshes.has(key):return meshes[key]
 	_start()
-	var offset:=-height if above else 0.
-	var bottom:=-.54 if above and cutaway else offset
-	# When the street sees both floors together, the lower run already
-	# supplies every tread. The upper level contributes the guard only.
-	if whole_house and above:bottom=0.
+	var bottom:=-.54 if above and cutaway else -height if above and not whole_house else 0.
 	var top:=.91 if above and not through else height
-	var post_base:=Vector3.UP*bottom
-	_part("disk",post_base,Vector3(.14,.044,.14),IRON)
+	_part("disk",Vector3.UP*bottom,Vector3(.14,.044,.14),IRON)
 	_part("disk",Vector3.UP*(top+bottom)*.5,Vector3(.052,(top-bottom)*.5,.052),IRON)
-	var previous:=Vector3.ZERO
-	# A middle landing exposes the last flight below the opening as well
-	# as the next one above it. Keep the rail continuous across the join.
-	var count:=TREADS*2 if through else TREADS
-	for index:int in range(1,count+1):
-		var turn:=TAU*index/TREADS
-		var rise:=offset+height*index/TREADS
-		if rise<bottom+.06:continue
-		var outward:=Vector3(sin(turn),0,cos(turn))
-		var center:=Vector3.UP*rise
-		var angle:=Vector3(0,turn,0)
-		_part("box",center+outward*.236-Vector3.UP*.035,Vector3(.097,.035,.225),OAK,angle)
-		_part("box",center+outward*.236-Vector3.UP*.02+outward.cross(Vector3.UP)*.097,Vector3(.004,.012,.224),BRASS,angle)
-		_part("disk",center,Vector3(.069,.022,.069),BRASS)
-		var spindle:=center+outward*.437
-		var length:=minf(.86,top-rise)
-		if length<=0.:continue
-		_part("disk",spindle+Vector3.UP*length*.5,Vector3(.013,length*.5,.013),IRON)
-		var end:=spindle+Vector3.UP*length
-		if previous!=Vector3.ZERO:_rail(previous,end)
-		_part("pearl",end,Vector3.ONE*.036,BRASS)
-		previous=end
+	# Both flights use the exact same geometry when crossing the slab.
+	# The south entry and exit remain clear. No false ceiling or shaft cap.
+	for flight in range(-1 if above and not whole_house else 0,1 if through or not above else 0):
+		var base:float=height*flight
+		var previous:=Vector3.ZERO
+		var stringer:=Vector3.ZERO
+		for index in TREADS:
+			var y:float=base+height*(index+1)/TREADS
+			if y<bottom:continue
+			var angle:=START+SWEEP*(index-.5)/(TREADS-2)
+			var spindle:=Vector3(sin(angle)*.456,y,cos(angle)*.456)
+			if index==0 or index==TREADS-1:
+				var side:=1. if index==0 else -1.
+				var p:=Vector3(.25*side,y,.368)
+				spindle=p+Vector3(.204*side,0,.081)
+				_part("box",p-Vector3.UP*.032,Vector3(.235,.032,.135),OAK)
+				_part("box",p+Vector3(0,-.01,.135*side),Vector3(.235,.01,.005),BRASS)
+			else:_winder(angle,y)
+			_part("disk",Vector3.UP*y,Vector3(.069,.022,.069),BRASS)
+			var joint:=spindle-Vector3.UP*.06
+			if stringer!=Vector3.ZERO:
+				_part("box",(joint+stringer)*.5,Vector3(.022,.031,joint.distance_to(stringer)*.5+.012),IRON,Basis.looking_at(joint-stringer).get_euler())
+			stringer=joint
+			var end:=spindle+Vector3.UP*.86
+			_part("button",spindle+Vector3.UP*.43,Vector3(.013,.43,.013),IRON)
+			if previous!=Vector3.ZERO:_rail(previous,end)
+			_part("pearl",end,Vector3.ONE*.032,BRASS)
+			previous=end
+		if not cutaway:
+			for index in 4:
+				var angle:=index*PI*.5
+				var trim:=Vector3(sin(angle)*.51,base+height-.055,cos(angle)*.51)
+				_part("box",trim,Vector3(.53,.036,.03),OAK,Vector3(0,angle,0))
 	if above and not through:
 		_part("pearl",Vector3.UP*top,Vector3.ONE*.069,BRASS)
 		# Guard the opening on the three sides away from the landing.
@@ -62,22 +165,8 @@ func spiral(above:bool,height:float,cutaway:bool,whole_house:=false,through:=fal
 			_rail(edge-along+Vector3.UP*.86,edge+along+Vector3.UP*.86)
 			for i:int in range(6 if index==2 else 5):
 				var p:=edge+along*(1.-i*.4)
-				_part("disk",p+Vector3.UP*.43,Vector3(.018,.43,.018),IRON)
+				_part("button",p+Vector3.UP*.43,Vector3(.018,.43,.018),IRON)
 				_part("pearl",p+Vector3.UP*.86,Vector3.ONE*.035,BRASS)
-		if whole_house:return _finish(key)
-	if above and not whole_house:
-		# A short shaft behind the steps hides the unloaded floor beneath.
-		_part("box",post_base,Vector3(.5,.012,.5),"24232b")
-		for index in 4:
-			var angle:=index*PI*.5
-			var panel:=Vector3(sin(angle)*.5,bottom*.5,cos(angle)*.5)
-			_part("box",panel,Vector3(.51,-bottom*.5,.012),"50362d",Vector3(0,angle,0))
-	if (not above or through) and not cutaway:
-		if not whole_house:_part("box",Vector3.UP*(height-.031),Vector3(.515,.019,.515),"24232b")
-		for index in 4:
-			var angle:=index*PI*.5
-			var trim:=Vector3(sin(angle)*.51,height-.055,cos(angle)*.51)
-			_part("box",trim,Vector3(.53,.036,.03),OAK,Vector3(0,angle,0))
 	return _finish(key)
 
 func slab(size:Vector2,opening:Rect2) -> Mesh:

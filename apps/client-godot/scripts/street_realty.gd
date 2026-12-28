@@ -12,6 +12,55 @@ const BASE:="16334b"
 var parcels:Dictionary={}
 var shown:Dictionary={}
 var target:Dictionary={}
+var selected:Dictionary={}
+
+static func sign_at(lot:int,columns:int) -> Vector2:
+	var ix:=lot%columns
+	var iz:=floori(float(lot)/columns)
+	return Vector2(10+20*ix+(1.38 if ix%2==0 else -1.38),10+20*iz+(5.48 if iz%2 else -5.48))
+
+static func pin(parcel:Dictionary,listing:String,columns:int) -> Dictionary:
+	var point:=sign_at(parcel.lot,columns)
+	var title:String=LAND[parcel.shape] if listing=="plot" else NAMES[listing]
+	return {"id":"pin","kind":"pin","name":parcel.address,"x":point.x,"z":point.y,
+		"realty":{"lot":parcel.lot,"shape":parcel.shape,"listingId":listing,"point":point,"title":title}}
+
+static func commercial(lot:int,cell:int,address:String) -> Dictionary:
+	var point:=sign_at(lot,150)
+	return {"id":"pin","kind":"pin","name":address,"x":point.x,"z":point.y,
+		"realty":{"lot":lot,"cell":cell,"listingId":"restaurant","point":point,"title":"Restaurant site "+address}}
+
+# A street sign can group four lots. The map can select a different
+# frontage or size in the same block. Only pin land still in the sale feed.
+static func cells(offer:Dictionary,columns:int) -> Array[int]:
+	var lot:=int(offer.lot)
+	var side:=1 if lot%2==0 else -1
+	var back:=columns if floori(float(lot)/columns)%2==0 else -columns
+	var result:Array[int]=[lot]
+	if offer.shape!="deep" and offer.shape!="single":result.append(lot+side)
+	if offer.shape!="wide" and offer.shape!="single":result.append(lot+back)
+	if offer.shape=="block":result.append(lot+side+back)
+	return result
+
+func match_selection(columns:int) -> void:
+	if not selected:return
+	var block:=Vector2i((selected.point/40.).floor())
+	# Commercial land is reserved separately from residential inventory.
+	if selected.has("cell"):
+		if not parcels.has(block):parcels[block]=[]
+		parcels[block].append(selected)
+		return
+	if not parcels.has(block):return
+	var remaining:=cells(selected,columns)
+	for offer in parcels[block]:
+		for lot in cells(offer,columns):remaining.erase(lot)
+	if remaining:return
+	var chosen:=cells(selected,columns)
+	var retained:=[]
+	for offer in parcels[block]:
+		if not cells(offer,columns).any(func(lot):return lot in chosen):retained.append(offer)
+	retained.append(selected)
+	parcels[block]=retained
 
 func read(chunks:Array,columns:int) -> void:
 	parcels.clear()
@@ -25,11 +74,12 @@ func read(chunks:Array,columns:int) -> void:
 			var iz:=floori(float(lot)/columns)
 			var block:=Vector2i(ix>>1,iz>>1)
 			if not parcels.has(block):parcels[block]=[]
-			var point:=Vector2(10+20*ix+(1.38 if ix%2==0 else -1.38),10+20*iz+(5.48 if iz%2 else -5.48))
+			var point:=sign_at(lot,columns)
 			var caption:String=LAND[sale[1]] if sale[2]=="plot" else NAMES[sale[2]]
 			if apartments.has("lot-"+str(lot)):caption="Loft apartment" if sale[2]=="loft" else "Studio apartment"
 			parcels[block].append({"lot":lot,"shape":sale[1],"listingId":sale[2],"point":point,
 				"title":caption})
+	match_selection(columns)
 
 func refresh(street) -> void:
 	for key:Vector2i in shown.keys():
@@ -41,6 +91,7 @@ func refresh(street) -> void:
 			shown.erase(key)
 	if not street.shopping_homes:
 		target={}
+		selected={}
 		parcels.clear()
 		return
 	for x in range(-1,2):

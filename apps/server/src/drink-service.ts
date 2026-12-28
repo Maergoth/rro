@@ -160,23 +160,35 @@ export function otherOnTray(db:Database,shift:string,worker:string,id:string,run
     AND json_extract(context_json,'$.drinkRun')=? ORDER BY created_at,rowid`).all(shift,worker,id,run);
 }
 
-export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,worker:any,taskId:string,objectId:string){
-  const shift=worker.service_shift_id;
-  const tray=db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=? AND claimed_by_character_id=?
-    AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index=1 AND party_id IS NULL
-    AND json_extract(context_json,'$.freePour')=1 AND json_extract(context_json,'$.drinkCarried')=1`)
-    .get(taskId,shift,worker.character_id);
-  if(!tray)throw new ApiError(409,"Pick up the drinks first.");
+export function servingParty(db:Database,reg:ContentRegistry,layout:Context,worker:any,objectId:string){
   const guest=db.prepare(`SELECT p.id FROM parties p JOIN party_tables pt ON pt.party_id=p.id
     LEFT JOIN party_group_tables g ON g.party_id=p.id
     WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state NOT IN ('waiting','walked-out','departed')
     AND coalesce(g.object_id,pt.object_id)=?
     AND (coalesce(g.second_stool,0)=? OR instr(g.table_label,'+')>0)`)
-    .get(shift,counterId(objectId),Number(objectId!==counterId(objectId)));
+    .get(worker.service_shift_id,counterId(objectId),Number(objectId!==counterId(objectId)));
   markWorkPoints(layout,reg);
   const stop=workStop(layout,reg,"",{},0,objectId);
   if(!guest || !stop || !near(worker,stop,layout))throw new ApiError(409,"Approach a seated party.");
+  return guest;
+}
+
+export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,worker:any,taskId:string,objectId:string){
+  const shift=worker.service_shift_id;
+  const tray=db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=? AND claimed_by_character_id=?
+    AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index=1
+    AND (party_id IS NULL OR json_extract(context_json,'$.looseBar')=1)
+    AND json_extract(context_json,'$.freePour')=1 AND json_extract(context_json,'$.drinkCarried')=1`)
+    .get(taskId,shift,worker.character_id);
+  if(!tray)throw new ApiError(409,"Pick up the drinks first.");
+  const guest=servingParty(db,reg,layout,worker,objectId);
   const ctx=JSON.parse(String(tray.context_json));
+  // Opening a table is only a preview for an unassigned cocktail. Keep tray
+  // (or a rejected ID) must leave it available for another guest. Never
+  // redirect an order once any glass has actually been handed out.
+  if(ctx.firstHandoffAt || ctx.partialDelivery || ctx.handedOut?.some(Boolean))
+    throw new ApiError(409,"Finish serving this table first.");
+  if(tray.party_id)return {tray,ctx,party:String(guest.id),match:undefined};
   // Two pours can share a request after a station reservation expires.
   // Match loose glasses on this tray together. Started handoffs and
   // glasses on another worker's tray still reserve their own requests.
@@ -184,6 +196,7 @@ export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,
   const open=requests(db,shift,loose.map(row=>String(row.id))).filter(o=>o.row.party_id===guest.id);
   for(const candidate of loose){
     const c=JSON.parse(String(candidate.context_json));
+    if(c.looseBar)continue;
     const item=drink(c.drinkId,c.board);
     const poured=glass(c);
     const match=open.find(o=>{
@@ -205,6 +218,7 @@ export function retireDrinkTrays(db:Database,at:number,party?:string){
       context_json=json_remove(context_json,'$.drinkCarried')
     WHERE ${party?"tray.party_id=?":"tray.party_id IS NOT NULL"} AND tray.state IN ('open','claimed')
       AND tray.activity_id='server-delivery-seat-match' AND json_extract(tray.context_json,'$.freePour')=1
+      AND json_extract(tray.context_json,'$.looseBar') IS NOT 1
       AND NOT EXISTS (SELECT 1 FROM service_tasks AS request
         WHERE request.id=json_extract(tray.context_json,'$.roundId') AND request.party_id=tray.party_id
           AND request.activity_id=? AND request.state IN ('open','claimed'))`)

@@ -1,0 +1,150 @@
+import {brotliDecompressSync} from "node:zlib";
+import {businessLots} from "./district-lots.js";
+import {weeklyListings} from "./market-sites.js";
+import {cityCatalog,cityPlans,surveyRevision} from "./city-atlas.generated.js";
+import {ApiError,type Database} from "./types.js";
+import type {HomeLayout,furnishings} from "./home-layout.js";
+import type {homeSnapshot} from "./home-snapshot.js";
+import type {modelFacade} from "./exterior.js";
+
+
+
+// These numbers are persistent region prefixes. Append new districts, never
+// renumber existing ones. Legacy 20 m cells cannot alias a parcel here.
+const regions=["ca-british-columbia","ca-great-lakes","fr-idf","fr-provence","gb-london","gb-northwest",
+  "jp-kansai","jp-kanto","mx-central","mx-yucatan","us-gulf-coast","us-mid-atlantic","us-pacific-northwest"];
+export const CITY_REVISION="district-1-"+surveyRevision;
+export function isCityLot(lot:unknown):lot is number {
+  return typeof lot==="number"&&Number.isSafeInteger(lot)&&lot>=100000;
+}
+type Point=[number,number];
+type Site={id:string;x:number;z:number;width:number;depth:number;padCm:number;side?:string;variant?:number};
+export type CityLot=Site & {
+  lot:number;revision:string;region:string;address:string;centerX:number;centerZ:number;road:number;
+  facing:1|-1;sign:Point;entrance:Point;shape:"single";area:"city"|"suburb"|"country";
+  model:"studio"|"house"|"plot"|"manor";stories:number;use:string;
+};
+type Access={entrance:Point;driveway:Point;padCm:number;doorNormal:Point;parkingNormal:Point;path:Point[];front:string;walkM:number};
+type Walk={venue:{cell:number;lot:number;park:string};access:Access};
+type Itinerary=Walk&{route:Point[];unit:CityLot;estate:string;shore:string};
+type City={region:string;revision:string;ordinary:CityLot[];lots:CityLot[];trip:Itinerary;walks:Walk[];
+  network:{nodes:Point[];edges:[number,number,number,number,number][];names:string[];water:Point[][][]};
+  venues:Walk[];facilities:{x:number;z:number;level:number;entrance:Point}[];
+  pads:(Pick<Site,"x"|"z"|"width"|"depth"|"padCm">&{entrance:Point})[];publicSites:string[];
+  terrain:{junctionCm:number[];datumCm:number;peakGradePercent:number};
+  belt:{lots:CityLot[];waterBeyondM:number;outlets:{side:string;start:number;end:number}[]}};
+type CatalogueHome={layout:HomeLayout;snapshot:ReturnType<typeof homeSnapshot>;stories:number;
+  furniture:typeof furnishings;exterior:NonNullable<ReturnType<typeof modelFacade>>};
+const unpack=(data:string)=>JSON.parse(brotliDecompressSync(Buffer.from(data,"base64")).toString());
+export const cityHouses:{studio:CatalogueHome;manors:CatalogueHome[]}=unpack(cityCatalog);
+export function cityHome(site:CityLot){
+  if(site.model==="plot")return;
+  return site.model==="manor"?cityHouses.manors[site.variant!]:cityHouses.studio;
+}
+
+const loaded=new Map<string,City>();
+const sites=new Map<number,CityLot>();
+const households=new WeakMap<City,Uint8Array>();
+
+// Interpolate the number of homes on neighbouring streets. A shopfront
+// or a flat should never flip an entire district to a different land rate.
+// Count the survey's permanent housing stock, independent of who is online.
+export function localLandFactor(site:CityLot){
+  const region=getCity(site.region);
+  let stock=households.get(region);
+  if(!stock){
+    stock=new Uint8Array(75*56);
+    for(const p of region.ordinary){
+      const block=Math.floor(p.x/160)+75*Math.floor(p.z/160);
+      stock[block]=stock[block]!+(p.model==="studio"?p.stories-1:p.model==="house"?1:0);
+    }
+    households.set(region,stock);
+  }
+  const x=(site.x+site.width/2)/160-.5,z=(site.z+site.depth/2)/160-.5;
+  let count=0;
+  // The triangular weights sum to 16, including unbuilt land at the edge.
+  for(let j=Math.floor(z)-1;j<=Math.floor(z)+2;j++)
+    for(let i=Math.floor(x)-1;i<=Math.floor(x)+2;i++)
+      if(i>=0&&j>=0&&i<75&&j<56)count+=stock[i+j*75]!*(2-Math.abs(i-x))*(2-Math.abs(j-z));
+  return .75+.65*Math.sqrt(count/(16*60));
+}
+export function getCity(region:string):City {
+  const current=loaded.get(region);
+  if(current)return current;
+  const prefix=(regions.indexOf(region)+1)*100000;
+  const source=cityPlans[region];
+  if(!prefix||!source)throw new ApiError(404,"Choose a surveyed region.");
+  const {ordinary:parcels,trip,...data}=unpack(source);
+  const revision=CITY_REVISION;
+  const ordinary:CityLot[]=parcels.map((p:Site&{facing:1|-1;streetName:number;model:CityLot["model"];road:number;entrance:Point},i:number)=>{
+    const {x,width,z,depth,road,facing,model,streetName}=p;
+    const avenue=data.network.names[streetName]||"Local Road";
+    const centerX=x+width*.5,centerZ=model==="plot"?z+depth/2:road-facing*(model==="studio"?17:21);
+    return {...p,revision,region,lot:prefix+i,centerX,centerZ,address:(101+i)+" "+avenue,
+      stories:model==="studio"?4:model==="plot"?0:1,sign:[centerX+facing*4.2,road-facing*10.6],
+      shape:"single",area:model==="studio"?"city":width>=55?"country":"suburb",
+      use:model==="plot"?"vacant":"residential"};
+  });
+  function large(p:Site&{entrance:Point;use:string},i:number):CityLot {
+    const [ex,ez]=p.entrance,cx=p.x+p.width*.5,cz=p.z+p.depth*.5;
+    const lateral=p.side==="east"||p.side==="west";
+    const facing=ez>cz?1:-1;
+    const manor=p.use==="manor";
+    const road=lateral?ex:ez;
+    const sign:Point=lateral?[ex+Math.sign(cx-ex)*10.6,ez+6]:[ex+6,ez-facing*10.6];
+    const name=p.side?p.side[0]!.toUpperCase()+p.side.slice(1)+" Ridge Road":"Parkland Drive";
+    return {...p,lot:prefix+(p.side?90000:85000)+i,revision,region,address:(101+i*2)+" "+name,
+      area:p.side?"country":"suburb",shape:"single",model:manor?"manor":"plot",stories:manor?2:0,
+      centerX:cx,centerZ:cz+(manor?1.5*facing:0),facing,road,sign};
+  }
+  const lots:CityLot[]=data.lots.map(large);
+  const belt:City["belt"]={...data.belt,lots:data.belt.lots.map(large)};
+  const unit=ordinary.find(p=>p.id===trip.unit);
+  if(!unit)throw new Error("Missing arrival address in "+region);
+  const city:City={...data,revision,ordinary,lots,belt,trip:{...trip,unit}};
+  for(const lot of [...ordinary,...lots,...belt.lots])sites.set(lot.lot,lot);
+  loaded.set(region,city);
+  return city;
+}
+export function cityLot(region:string,lot:number):CityLot {
+  getCity(region);
+  const p=sites.get(lot);
+  if(!p||p.region!==region)throw new ApiError(404,"That address is not in this region.");
+  return p;
+}
+// Restaurants keep the market cell even as owners and concepts change.
+// Reserve each address before any land is sold, including vacant listings.
+export function businessWalk(region:string,cell:number,lot:number):Walk{
+  const walk=getCity(region).venues[cell];
+  if(!walk||walk.venue.lot!==lot)throw new ApiError(404,"That business site is outside the survey.");
+  return walk;
+}
+export function cityBusinesses(db:Database,region:string,now=Date.now()){
+  const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)?.capacity);
+  const lots=businessLots(region,capacity);
+  const rows=db.prepare(`SELECT d.cell,d.restaurant_id,r.name,r.build_width,r.build_height,c.revision AS planRevision FROM district_sites d JOIN restaurants r ON r.id=d.restaurant_id LEFT JOIN commercial_sites c ON c.restaurant_id=r.id
+    WHERE d.region_id=? ORDER BY d.cell`).all(region);
+  const occupied=new Set(rows.map(r=>Number(r.cell)));
+  const walks=rows.map(r=>{
+    const cell=Number(r.cell);
+    return {...businessWalk(region,cell,lots[cell]!),restaurantId:String(r.restaurant_id),name:String(r.name),built:!!r.build_width&&!!r.build_height,...(r.planRevision?{planRevision:String(r.planRevision)}:{})};
+  });
+  const commercial=Array.from(weeklyListings(region,capacity,occupied,now).listed,cell=>{
+    const lot=lots[cell]!,walk=businessWalk(region,cell,lot);
+    const address=String.fromCharCode(65+cell%10)+(1+Math.floor(cell/10));
+    return {id:region+"/commercial/"+cell,lot,cell,sign:walk.access.path.at(-1)!,address,
+      model:"restaurant",stories:0,title:"Restaurant site "+address,revision:CITY_REVISION};
+  });
+  return {walks,commercial};
+}
+export function cityRestaurant(db:Database,region:string,restaurantId?:string){
+  const {trip}=getCity(region);
+  const walks=cityBusinesses(db,region).walks.filter(w=>w.built);
+  const found=restaurantId?walks.find(w=>w.restaurantId===restaurantId):walks.find(w=>w.venue.cell===trip.venue.cell)??walks[0];
+  if(!found)throw new ApiError(404,"That restaurant is no longer at this address.");
+  return {...trip,...found};
+}
+
+export function cityRestaurants(db:Database,region:string){
+  return cityBusinesses(db,region).walks;
+}

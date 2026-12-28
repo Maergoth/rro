@@ -1,11 +1,17 @@
 extends MultiMeshInstance3D
 ## One instanced batch for the movable nozzle, retractable line and inlet.
 ## All coordinates are district-local, including during a window visit.
+const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const SEGMENTS:=18
-const BLACK:=Color("1a2835d3")
-const STEEL:=Color("bdcbd2d2")
-const DARK:=Color("4e6274d2")
-var accent:Color
+# Preconvert once. The moving line uses the same rubber for all 18 links.
+static var rubber:=Color("1a2835"+Tag.RUBBER).srgb_to_linear()
+static var steel:=Color("bdcbd2"+Tag.BRUSHED).srgb_to_linear()
+static var dark:=Color("4e6274"+Tag.BRUSHED).srgb_to_linear()
+var accent:Color:
+	set(pigment):
+		accent=pigment
+		grip=Color(pigment,Color("ffffff"+Tag.MOULDING).a).srgb_to_linear()
+var grip:Color
 var electric:=false
 var lane:=0
 var side:=0.
@@ -21,13 +27,14 @@ var pose:Transform3D
 var has_port:=false
 var socket_open:=false
 var returning:Tween
+var held_by:=""
 
 func setup(surface:ShaderMaterial,x:float,z:float,flank:float,ev:bool) -> void:
 	side=flank
 	lane=int(-side if ev else side)
 	electric=ev
 	if ev:units="kWh"
-	accent=Color("35e2ced5" if ev else "ffb339d5")
+	accent=Color("35e2ce" if ev else "ffb339")
 	var edge:=-1. if ev else 1.
 	holster=Transform3D(Basis(Vector3.UP,side*PI*.5),Vector3(x+side*.312,1.283,z+.628*edge))
 	outlet=Vector3(x+side*.196,1.805,z+.596*edge)
@@ -81,7 +88,7 @@ func part(at:Transform3D,a:Vector3,b:Vector3,width:float,tone:Color) -> void:
 	var delta:=b-a
 	var axes:=Basis(Quaternion(Vector3.UP,delta.normalized()))*Basis.from_scale(Vector3(width,delta.length()+.004,width))
 	multimesh.set_instance_transform(cursor,at*Transform3D(axes,(a+b)*.5))
-	multimesh.set_instance_color(cursor,tone.srgb_to_linear())
+	multimesh.set_instance_color(cursor,tone)
 	cursor+=1
 
 func band(at:Transform3D,z:float,depth:float,width:float,tone:Color) -> void:
@@ -99,18 +106,18 @@ func move(at:Transform3D,pressed:=false) -> void:
 	pose=at
 	squeezing=pressed
 	# The nose slides into the cup. The trigger pivots toward the grip.
-	band(at,0.,.128,.062 if electric else .029,BLACK if electric else STEEL)
-	band(at,.068,.027,.082 if electric else .052,STEEL)
-	band(at,.106,.042,.101,BLACK)
-	band(at,.14,.128,.112,accent)
-	band(at,.257,.04,.097,DARK)
-	band(at,.294,.012,.079,BLACK)
-	part(at,Vector3(0,-.014,.244),Vector3(0,-.207,.289),.075,BLACK)
-	part(at,Vector3(0,-.018,.15),Vector3(0,-.185,.165),.019,accent)
-	part(at,Vector3(0,-.185,.165),Vector3(0,-.199,.292),.024,accent)
-	part(at,Vector3(0,-.031,.219),Vector3(0,-.142,.232 if pressed else .185),.023,STEEL)
-	part(at,Vector3(0,-.19,.284),Vector3(0,-.233,.312),.071,DARK)
-	part(at,Vector3(0,-.233,.312),Vector3(0,-.261,.331),.061,BLACK)
+	band(at,0.,.128,.062 if electric else .029,rubber if electric else steel)
+	band(at,.068,.027,.082 if electric else .052,steel)
+	band(at,.106,.042,.101,rubber)
+	band(at,.14,.128,.112,grip)
+	band(at,.257,.04,.097,dark)
+	band(at,.294,.012,.079,rubber)
+	part(at,Vector3(0,-.014,.244),Vector3(0,-.207,.289),.075,rubber)
+	part(at,Vector3(0,-.018,.15),Vector3(0,-.185,.165),.019,grip)
+	part(at,Vector3(0,-.185,.165),Vector3(0,-.199,.292),.024,grip)
+	part(at,Vector3(0,-.031,.219),Vector3(0,-.142,.232 if pressed else .185),.023,steel)
+	part(at,Vector3(0,-.19,.284),Vector3(0,-.233,.312),.071,dark)
+	part(at,Vector3(0,-.233,.312),Vector3(0,-.261,.331),.061,rubber)
 	var end:=at*Vector3(0,-.261,.331)
 	var slack:=clampf(1.-outlet.distance_to(end)/6.,0.,1.)
 	var edge:=-1. if electric else 1.
@@ -120,15 +127,15 @@ func move(at:Transform3D,pressed:=false) -> void:
 	for i in range(1,SEGMENTS+1):
 		var point:=outlet.bezier_interpolate(a,b,end,float(i)/SEGMENTS)
 		point.y=maxf(.24,point.y)
-		part(Transform3D.IDENTITY,last,point,.052 if electric else .039,BLACK)
+		part(Transform3D.IDENTITY,last,point,.052 if electric else .039,rubber)
 		last=point
 	if has_port:
-		band(socket,-.19,.192,.18,DARK)
-		band(socket,.002,.012,.165,accent)
-		band(socket,.014,.015,.134,BLACK)
+		band(socket,-.19,.192,.18,dark)
+		band(socket,.002,.012,.165,grip)
+		band(socket,.014,.015,.134,rubber)
 		if socket_open:
-			band(socket,.028,.014,.093,STEEL)
-			band(socket,.041,.005,.07,BLACK)
-			band(socket.translated_local(Vector3(.154,0,0)),.022,.025,.139,DARK)
-		else:band(socket,.027,.015,.108,DARK)
+			band(socket,.028,.014,.093,steel)
+			band(socket,.041,.005,.07,rubber)
+			band(socket.translated_local(Vector3(.154,0,0)),.022,.025,.139,dark)
+		else:band(socket,.027,.015,.108,dark)
 	multimesh.visible_instance_count=cursor

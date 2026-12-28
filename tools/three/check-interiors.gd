@@ -2,9 +2,17 @@ extends SceneTree
 ## node tools/three/coworker-fixture.mjs --interiors [--render]
 var room:=preload("res://scripts/iso_room.gd").new()
 var tools:=preload("res://scripts/floor_equipment.gd").new()
+const Video=preload("res://scripts/video_settings.gd")
+var materials:=""
 
 func _initialize() -> void:
-	create_timer(22.).timeout.connect(quit.bind(1))
+	root.unfocusable=true
+	root.gui_disable_input=true
+	var args:=OS.get_cmdline_user_args()
+	if "--materials" in args:
+		materials=args[args.find("--materials")+1]
+		DirAccess.make_dir_recursive_absolute(materials)
+	create_timer(90. if materials else 22.).timeout.connect(quit.bind(1))
 	run.call_deferred()
 
 func shot(tag:String,from:Vector3,toward:Vector3) -> void:
@@ -14,10 +22,17 @@ func shot(tag:String,from:Vector3,toward:Vector3) -> void:
 	room.renderer.strokes.set_shader_parameter("key_direction",room.lens.basis.inverse()*room.sunlight.basis.z)
 	for i in 5:await process_frame
 	await RenderingServer.frame_post_draw
-	var folder:=ProjectSettings.globalize_path("res://../../run/models")
+	var folder:=materials if materials else ProjectSettings.globalize_path("res://../../run/models")
 	assert(room.viewport_3d.get_texture().get_image().save_png(folder.path_join("interior-"+tag+".png"))==OK)
 
 func run() -> void:
+	if materials:
+		if DisplayServer.get_name()!="headless":root.position=Vector2i(-25000,-25000)
+		root.unfocusable=true
+		Video.read_preferences(ConfigFile.new(),root)
+		Video.reset_appearance()
+		Video.preset("Ultra")
+		Video.apply_quality(root)
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])).active
 	# Use the opening layout with staff and guests removed to inspect work surfaces.
 	var diners:Array=data.parties
@@ -37,6 +52,11 @@ func run() -> void:
 	var art:=room.interiors
 	assert(art.high.visible and art.minute_hands.size()==1 and art.receipts.size()==7)
 	assert(art.meshes.has("Fountain") and art.meshes.has("HostSign") and art.meshes.has("Extractor"))
+	for item in ["Fountain","Extractor","TicketRail"]:
+		var mesh:ArrayMesh=art.meshes[item]
+		assert(mesh.get_surface_count()==1 and mesh.surface_get_material(0)==art.fixture_paint)
+		var uvs:PackedVector2Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+		assert(uvs.has(Vector2(art.Finish.ALLOY,0.)) and uvs.has(Vector2(art.Finish.PLAIN,0.)))
 	var pictures:=0
 	for key in art.PRINTS:
 		if art.meshes.has(key):pictures+=1
@@ -87,7 +107,41 @@ func run() -> void:
 			seated+=1
 	assert(seated>=2)
 	await shot("served",Vector3(2.85,1.31,2.12),Vector3(2.5,.94,.9))
+	if materials:await well(data)
 	print("Verified interiors on a live opening layout, ",art.meshes.size()," unique meshes, reactive ticket rail and local clock.")
 	room.queue_free()
 	await process_frame
 	quit()
+
+# Use the existing restaurant camera, sky and lamp positions. Replace one
+# dining table with a mounted bar for this material comparison only.
+func well(data:Dictionary) -> void:
+	var layout:Dictionary=data.layout.duplicate(true)
+	layout.objects=layout.objects.filter(func(o):return o.x!=9 or o.y!=5)
+	layout.objects.append({"id":"service-well","definitionId":"bar-well","x":9,"y":5,"rotation":0})
+	room.stage(layout,data.restaurant)
+	room.eye_level(true)
+	var panel:=room.placed["service-well"] as MeshInstance3D
+	var cocktail:={"glass":"tall","drinkId":"berry-cooler","color":"e06c80","garnish":"Mint","iceScoops":1}
+	var pickup=panel.get_node("Pickup1")
+	pickup.fill_bar(cocktail,6,room.serving_trays)
+	pickup.show()
+	var floor_view=preload("res://scripts/restaurant_floor.gd").new()
+	floor_view.iso=room
+	var camera:=preload("res://scripts/bar_camera.gd").new()
+	assert(camera.begin(floor_view,"service-well",Rect2(Vector2.ZERO,room.size)))
+	camera.update(.5)
+	camera.set_ice(1)
+	camera.paint(cocktail,.66,-1,Color.WHITE,0.,false,false)
+	assert(camera._shell.is_visible_in_tree() and camera.implements.cup_ice.visible)
+	for span in room.walls:
+		if panel.to_local(span[0].global_position).z<-.5:assert(span[0].visible)
+	var pose:=room.lens.global_transform
+	await shot("bar",pose.origin,pose.origin-pose.basis.z)
+	room.lens.near=.035
+	await shot("ice",panel.to_global(Vector3(-.59,1.32,.64)),panel.to_global(Vector3(-.56,1.01,.076)))
+	await shot("drink",panel.to_global(Vector3(.078,1.20,.47)),panel.to_global(Vector3(.04,1.038,.16)))
+	camera.finish()
+	for span in room.walls:assert(span[0].visible)
+	floor_view.iso=null
+	floor_view.free()

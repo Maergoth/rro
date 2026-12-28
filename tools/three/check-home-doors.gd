@@ -197,7 +197,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 	market.page=Control.new()
 	market.add_child(market.page)
 	market.arriving_street=b
-	market.enter(false,{},"host")
+	market.enter(false,"host")
 	check(requested.get("door",[])==[key.x,key.y],"Send the precise entrance in the authenticated visit")
 	market.free()
 	var builder:=Builder.new()
@@ -260,8 +260,30 @@ func round_trip(data:Dictionary,index:int) -> void:
 	b.free()
 	await process_frame
 
+func inset_doors() -> void:
+	# The yard surrounds this 4 m square. North and west walls are stored
+	# on the adjacent yard tiles. A merged south door spans two handles.
+	var panels:=[[6,2,1,0,"door"],[10,6,0,1,"door"],[6,10,2,0,"door"],[2,6,0,1,"door"],[5,4,0,1,"door"]]
+	var cells:=[Vector2i(6,2),Vector2i(9,6),Vector2i(6,9),Vector2i(2,6),Vector2i(7,9)]
+	for side in [-1.,1.]:
+		var b:=Street.Block.new()
+		var bounds:=Transform2D(Vector2.RIGHT*side*.45,Vector2.DOWN*side*.45,Vector2(20,30))
+		for panel in panels:b.inset_entries("shed",bounds,22,panel,[[2,2,8,8]])
+		var doors:Dictionary=b.house_doors.shed
+		check(doors.size()==5,"Separate merged doors and ignore partitions")
+		for i in cells.size():
+			var cell:Vector2i=cells[i]
+			var face:=i if i<4 else 2
+			var normal:=Vector2(Draft.SIDES[face])
+			var key:=Vector2i(face,-1-cell.y*22-cell.x)
+			var frame:Transform2D=doors[key]
+			var center:=bounds*(Vector2(cell)+Vector2(.5,.5)+normal*.5)
+			check(frame.origin.is_equal_approx(center) and frame.y.is_equal_approx(normal*side),"Inset door landed on wrong side "+str(key))
+		b.free()
+
 func run() -> void:
 	if not configure_benchmark():return
+	inset_doors()
 	var data:=owned_studio()
 	home.id=data.home.siteId
 	expanded_doors(data.snapshot)

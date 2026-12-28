@@ -4,13 +4,18 @@ extends "res://scripts/iso_room.gd"
 ## never rebuilds the walls, lighting or the meshes for the other pieces.
 const Draft=preload("res://scripts/home_draft.gd")
 var art:=preload("res://scripts/home_furniture.gd").new()
+signal floor_crossed(index:int)
 var stairs:=preload("res://scripts/home_stairs.gd").new()
 var spiral:MeshInstance3D
 var stair_target:AABB
 var built_steps:=Rect2i()
 var through_stairs:=false
 var current_level:=-1
+var _landing:Node3D
+var _landing_index:=-1
+const FloorTiles=preload("res://scripts/floor_tiles.gd")
 var live_address:=false
+var player_visit:=false
 const Walking=preload("res://scripts/local_walk.gd")
 var motion:=Walking.new()
 var walk_scale:=1.
@@ -31,6 +36,7 @@ enum Approach { NONE, SHELL, COLLISION, CAMERA, SHADOWS, READY }
 var approach:=Approach.NONE
 var _ground_key:int
 var _walk_speed:float
+var _static_boxes:int
 
 # Only file names from the material library cross the thread boundary.
 # Keep two decoded pages at most. Texture creation stays on this thread.
@@ -143,18 +149,23 @@ func setup(data:Draft,staging:=false,sliced:=false) -> void:
 			_plan_pages()
 		else:refresh_shell()
 		return
-	for relative in data.state.home.get("parents",[]):
-		var index:=parents.size()
-		var look:Dictionary=appearance.visitor(str(data.state.home.get("siteId","family")),index)
-		look.merge({"broad":index==1,"head":3 if index==0 else 14,"hair":0 if index==0 else 7,
-			"hair_primary":"735448" if index==0 else "695c54","hair_secondary":"b9a39a",
-			"earrings":index==0,"beard":0 if index==0 else 2},true)
-		parents.append(relative.merged({"id":"parent-%d"%index,"displayName":relative.name,"kind":"parent",
-			"appearance":{"creator":look}}))
+	parents=family_members(data.state.home)
 	return_to_door()
 	if reuse:_sync_walk(false)
 	else:refresh()
 	if parents:occupants([],"")
+
+func family_members(home:Dictionary) -> Array[Dictionary]:
+	var family:Array[Dictionary]=[]
+	for relative in home.get("parents",[]):
+		var index:=family.size()
+		var look:Dictionary=appearance.visitor(str(home.get("siteId","family")),index)
+		look.merge({"broad":index==1,"head":3 if index==0 else 14,"hair":0 if index==0 else 7,
+			"hair_primary":"735448" if index==0 else "695c54","hair_secondary":"b9a39a",
+			"earrings":index==0,"beard":0 if index==0 else 2},true)
+		family.append(relative.merged({"id":"parent-%d"%index,"displayName":relative.name,"kind":"parent",
+			"appearance":{"creator":look}}))
+	return family
 
 func _plan_pages() -> void:
 	var level:int=library.relief.level
@@ -257,7 +268,6 @@ func finish_approach(until:int) -> bool:
 	# pristine floor has no deletions to reconcile, visitors or edits.
 	if approach==Approach.COLLISION:
 		_sync_walk()
-		_ground_key=hash(draft.plan)
 		approach=Approach.CAMERA
 		if Time.get_ticks_usec()>=until:return false
 	if approach==Approach.CAMERA:
@@ -272,7 +282,16 @@ func finish_approach(until:int) -> bool:
 var saved_shades:Dictionary={}
 
 func stow(actions) -> void:
+	_clear_landing()
+	player_visit=false
+	leave_stairs()
 	walking_out=false
+	# Preserve the actual collision grid and furniture when the street
+	# retains a completed floor. Parent blockers belong to one visit only.
+	# _same_ground still checks the committed plan and catalogue on return.
+	if current_level==0 and not moving and not prepared_room:
+		motion.map.boxes.resize(_static_boxes)
+		approach=Approach.READY
 	parents.clear()
 	occupants([],"")
 	saved_shades=actions.shades
@@ -288,6 +307,7 @@ func stow(actions) -> void:
 	viewport_3d.size=Vector2i(2,2)
 
 func return_to_door() -> void:
+	stairs.leave()
 	motion.position=Vector2(draft.entry)+Vector2(.5,.5)
 	motion.snap()
 	yaw=PI if draft.level else 0.
@@ -296,7 +316,7 @@ func return_to_door() -> void:
 
 func aiming_at_exit() -> bool:
 	exit_door=Vector2i(-1,-1)
-	if draft.level or not eye_view or pitch<-.93 or pitch>.87:return false
+	if stairs.walking() or draft.level or not eye_view or pitch<-.93 or pitch>.87:return false
 	var look_direction:=Vector2.UP.rotated(-yaw)
 	var best:float=.94/doorway_fit
 	for key:Vector2i in exits:
@@ -315,9 +335,15 @@ func occupants(people:Array,local_id:String) -> void:
 	occupied_baths.clear()
 	var stamp:=Time.get_ticks_msec()
 	for person in people+parents:
-		if person.id==local_id or int(person.get("floor",0))!=draft.level:continue
+		if person.id==local_id:continue
+		var level:=int(person.get("floor",0))
+		var point:=Vector2(person.x,person.y)
+		var here:=stairs.visitor(point,draft.steps,level,draft.floors.size(),WALL_HEIGHT)
+		var elevation:float=(here.x-draft.level)*WALL_HEIGHT+here.y
+		if level!=draft.level:
+			if not eye_view or here.y<=0. or here.y>=WALL_HEIGHT or draft.level not in [int(here.x),int(here.x)+1]:continue
 		var id:String=person.id
-		nearby[id]=Vector2(person.x,person.y)
+		nearby[id]=point
 		var face:=wrapf(float(person.yaw)+PI,-PI,PI)
 		var activity:String=person.get("activity","")
 		var tub:Node3D
@@ -342,6 +368,7 @@ func occupants(people:Array,local_id:String) -> void:
 					child.no_depth_test=false
 					child.visible=person.get("kind")!="parent"
 			model.rotation.y=face
+			model.position.y=elevation
 			actors[id]={"actor":model,"goal":model.position,"path":[],"stride":0.,"weight":0.,"coast":0.,"walk_at":stamp}
 			actors[id].appearance=person.appearance
 			actors[id].activity=activity
@@ -362,7 +389,10 @@ func occupants(people:Array,local_id:String) -> void:
 		var entry:Dictionary=actors[id]
 		entry.yaw=face
 		entry.look=Vector2(face,0.)
-		Walk.track_player(entry,person,stamp,false)
+		if not is_zero_approx(elevation):
+			var target:=Vector3(point.x*.5,elevation,point.y*.5)
+			Walk.queue_walk(entry,[] if target.is_equal_approx(entry.goal) else [target],stamp)
+		else:Walk.track_player(entry,person,stamp,false)
 	for id in actors.keys():
 		if not nearby.has(id):
 			actors[id].actor.free()
@@ -370,6 +400,7 @@ func occupants(people:Array,local_id:String) -> void:
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():return
+	var sample:=Time.get_ticks_usec()
 	if eye_view and shadow_fading:_update_shadows(false,null,delta)
 	if eye_view and is_instance_valid(front_leaf):
 		var gap:float=motion.position.distance_squared_to(Vector2(draft.entry)+Vector2(.5,1.))
@@ -388,27 +419,53 @@ func _process(delta:float) -> void:
 		# the inside of a friend's head when their camera overlaps ours.
 		var point:Vector3=entry.actor.position
 		entry.actor.visible=not eye_view or motion.position.distance_to(Vector2(point.x,point.z)*2.)>.63
+	Hitches.record(&"home_light_and_motion",sample)
 	super._process(delta)
 	for entry in actors.values():
 		if entry.has("private_pose") and entry.actor.visible:
 			if entry.activity=="shower":entry.actor.position.y=.126
 			entry.private_pose.animate(lens,delta)
-	if hardware.effect:hardware.update(self,delta)
+	if hardware.effect:
+		sample=Time.get_ticks_usec()
+		hardware.update(self,delta)
+		Hitches.record(&"rt_scene",sample)
+
+func player_camera() -> bool:
+	return player_visit and eye_view
+
+func home_stats() -> Dictionary:
+	return {"zone":"home","level":current_level+1,"first_person":eye_view,"visible":is_visible_in_tree(),
+		"furniture":placements.size(),"occupants":actors.size(),"lights":ray_lights.size(),
+		"shadow_atlas":viewport_3d.positional_shadow_atlas_size,"rt_mask":Video.rt_mask() if hardware.effect else 0}
 
 func floor_base() -> Mesh:
+	if draft.plan.get("sparse",false):
+		# The street provides the earth. Never stretch a wooden base or
+		# an upstairs slab across the whole deed between detached rooms.
+		if live_address or draft.level:return null
+		var soil:=BoxMesh.new()
+		soil.size=Vector3(map_size.x,.158,map_size.y)
+		var surface:=StandardMaterial3D.new()
+		surface.albedo_color=Color("53684e")
+		surface.roughness=1.
+		soil.material=surface
+		return soil
 	if not draft.level:return super.floor_base()
 	return stairs.slab(map_size,Rect2(Vector2(draft.steps.position)*.5,Vector2(draft.steps.size)*.5))
 
 # The saved substrate carries the construction charge and light circuit.
 # Substitute only the visible skin, once per rebuild of this storey.
 func surface_finishes(layout:Dictionary,_venue:Dictionary) -> Dictionary:
+	return _skins(layout,current_level,false)
+
+func _skins(layout:Dictionary,storey:int,preview:bool) -> Dictionary:
 	var raw:={}
 	var tiles:Array=layout.cells.duplicate()
 	for index in tiles.size():
 		var cell:Dictionary=tiles[index]
 		if not cell.get("unfinished",false):continue
 		raw[Vector2i(cell.x,cell.y)]=true
-		tiles[index]=cell.merged({"surfaceId":"site-slab" if current_level else "site-earth"},true)
+		tiles[index]=cell.merged({"surfaceId":"site-slab" if storey else "site-earth"},true)
 	if not raw:return layout
 	if not ids.has("site-earth"):finishes.register_shell(ids,library.index)
 	var sides:Array=layout.walls.duplicate()
@@ -418,7 +475,7 @@ func surface_finishes(layout:Dictionary,_venue:Dictionary) -> Dictionary:
 		var other:Vector2i=tile+Draft.SIDES[Draft.EDGES.find(panel.edge)]
 		if not draft.limit.has_point(other) and raw.has(tile) and panel.wallStyleId=="painted-plaster":
 			sides[index]=panel.merged({"wallStyleId":"site-plaster"},true)
-	if not current_level:_scrub()
+	if not preview and not storey:_scrub()
 	return {"cells":tiles,"walls":sides}
 
 const Grove:=preload("res://scripts/street_grove.gd")
@@ -481,15 +538,19 @@ func has_ceiling() -> bool:
 	return not open_site or not covered_tiles.is_empty() or through_stairs or (draft.level==0 and draft.steps.has_area())
 
 func refresh_shell(sliced:=false) -> void:
+	_clear_landing()
 	var through:=draft.level>0 and draft.level+1<draft.floors.size()
+	if stairs.walking() and (stairs.opening!=draft.steps or stairs.lower+1>=draft.floors.size() or stairs.storey(WALL_HEIGHT)!=draft.level):
+		leave_stairs()
 	if current_level!=draft.level:
 		if current_level>=0:
 			occupants([],"")
-			# Keep facing the next flight on a through landing. At either
-			# end, step off facing into the room. Undo may remove the shaft.
-			motion.position=Vector2(draft.landing if draft.steps.has_area() else draft.entry)+Vector2(.5,.5)
-			yaw=0. if through or not draft.steps.has_area() else PI
-			pitch=-1.05 if through and draft.level<current_level else -.25
+			# Only a direct floor selection in the editor or a restored visit
+			# needs a new pose. A walk across the slab keeps its world pose.
+			if not stairs.walking():
+				motion.position=Vector2(draft.landing if draft.steps.has_area() else draft.entry)+Vector2(.5,.5)
+				yaw=0. if through or not draft.steps.has_area() else PI
+				pitch=-.25
 			if dark_floors.get(current_level,{})!=dark_floors.get(draft.level,{}):map_hash=-1
 		current_level=draft.level
 		scenery.position.y=-WALL_HEIGHT*current_level
@@ -543,6 +604,10 @@ func refresh_shell(sliced:=false) -> void:
 				var normal:Vector2i=Draft.SIDES[side]
 				if not draft.limit.has_point(tile+normal):
 					exits[Vector2i(side,tile.y if side%2 else tile.x)]=Vector2(tile)+Vector2(.5,.5)+Vector2(normal)*.5
+				elif open_site and covered_tiles.has(tile)!=covered_tiles.has(tile+normal):
+					var before:=covered_tiles.has(tile)
+					var key:=Envelope.inset_key(draft.limit.size.x,tile if before else tile+normal,normal if before else -normal)
+					exits[key]=Vector2(tile)+Vector2(.5,.5)+Vector2(normal)*.5
 		if not draft.level:
 			var key:=Vector2i(2,draft.entry.x)
 			if exits.has(key):
@@ -555,7 +620,7 @@ func refresh_shell(sliced:=false) -> void:
 				var right:=_edge_offset({},at,Vector2i.RIGHT*2)
 				front_leaf.position.x+=(right-left)*.5
 				front_leaf.scale.x=(.5+left+right)/Door.FRAME
-			elif open_site:
+			elif open_site and exits.is_empty():
 				exits[key]=Vector2(draft.entry)+Vector2(.5,1.)
 		_update_eye_fixtures()
 		refresh_camera()
@@ -614,6 +679,8 @@ func _sync_walk(rebuild:=true) -> void:
 	if rebuild:
 		motion.map=draft.collision()
 		_walk_speed=motion.map.speed
+		_static_boxes=motion.map.boxes.size()
+		if current_level==0:_ground_key=hash(draft.plan)
 	motion.map.speed=_walk_speed*walk_scale
 	motion.snap()
 	if rebuild:
@@ -624,6 +691,7 @@ func _sync_walk(rebuild:=true) -> void:
 	# Undoing a move after walking into the vacated space must never leave
 	# the player embedded in the restored object.
 	for box in motion.map.boxes:
+		if stairs.walking():break
 		var p:Vector2=motion.position
 		if p.x>box[0] and p.y>box[1] and p.x<box[2] and p.y<box[3]:
 			return_to_door()
@@ -635,7 +703,43 @@ func refresh_lighting() -> void:
 	if library:art.refresh_surfaces(library.relief)
 	if is_instance_valid(spiral):spiral.material_override=art.paint
 	# Stage clears the old lights before the new shell and furniture are ready.
-	if eye_view and overhead:hardware.configure(self)
+	if not camera_active() or not Video.rt_mask():hardware.stop(self)
+	elif overhead:hardware.configure(self)
+
+func _ceiling(lid:MeshInstance3D,layout:Dictionary,covered:Dictionary,opening:bool) -> bool:
+	if layout.get("sparse",false):
+		var ceiling_tiles:=covered.duplicate()
+		if opening:
+			for y in range(draft.steps.position.y,draft.steps.end.y):
+				for x in range(draft.steps.position.x,draft.steps.end.x):ceiling_tiles.erase(Vector2i(x,y))
+		lid.mesh=Envelope.ceiling(ceiling_tiles,Vector2i(layout.width,layout.height),WALL_HEIGHT+.026) if ceiling_tiles else null
+		lid.position=Vector3.ZERO
+		return not ceiling_tiles.is_empty()
+	if opening or not covered.is_empty():
+		var tiles:=covered.duplicate()
+		# A full storey overhead supplies the ceiling of an open building
+		# site as well, minus the exact same four cells as the upper floor.
+		if opening:
+			for y in int(layout.height):
+				for x in int(layout.width):
+					var cell:=Vector2i(x,y)
+					if draft.steps.has_point(cell):tiles.erase(cell)
+					else:tiles[cell]=true
+		lid.mesh=Envelope.ceiling(tiles,Vector2i(layout.width,layout.height),WALL_HEIGHT+.026)
+		lid.position=Vector3.ZERO
+	elif layout.get("buildSite",false) and layout.walls.is_empty():
+		lid.mesh=null
+		return false
+	elif not lid.mesh is BoxMesh or lid.mesh.size!=Vector3(map_size.x,.06,map_size.y):
+		var ceiling:=BoxMesh.new()
+		ceiling.size=Vector3(map_size.x,.06,map_size.y)
+		var plaster:=StandardMaterial3D.new()
+		plaster.albedo_color=Color("e2d6bf")
+		plaster.roughness=.94
+		ceiling.material=plaster
+		lid.mesh=ceiling
+		lid.position=Vector3(map_size.x*.5,WALL_HEIGHT+.026,map_size.y*.5)
+	return true
 
 func place_lights(layout:Dictionary) -> void:
 	super.place_lights({"objects":[]})
@@ -646,19 +750,7 @@ func place_lights(layout:Dictionary) -> void:
 		if tile!=null:switches.set_on(tile,false)
 	if not canopy.get_child_count():canopy.add_child(MeshInstance3D.new())
 	var lid:=canopy.get_child(0) as MeshInstance3D
-	if open_site and not covered_tiles.is_empty():
-		lid.mesh=Envelope.ceiling(covered_tiles,Vector2i(layout.width,layout.height),WALL_HEIGHT+.026)
-		lid.position=Vector3.ZERO
-	elif not lid.mesh is BoxMesh or lid.mesh.size!=Vector3(map_size.x,.06,map_size.y):
-		var ceiling:=BoxMesh.new()
-		ceiling.size=Vector3(map_size.x,.06,map_size.y)
-		var plaster:=StandardMaterial3D.new()
-		plaster.albedo_color=Color("e2d6bf")
-		plaster.roughness=.94
-		ceiling.material=plaster
-		lid.mesh=ceiling
-		lid.position=Vector3(map_size.x*.5,WALL_HEIGHT+.026,map_size.y*.5)
-		canopy.hide()
+	_ceiling(lid,layout,covered_tiles,draft.level+1<draft.floors.size())
 	var lit_tiles:Dictionary=switches.circuits
 	if open_site:
 		lit_tiles={}
@@ -811,7 +903,7 @@ func rebound() -> void:
 		light.light_energy*=open/bays.size()
 		light.visible=light.light_energy>.003
 	var high:=int(Video.values.get("lighting",2))>0
-	var trace:=(Video.rt_mask()&1)!=0
+	var trace:=camera_active() and (Video.rt_mask()&1)!=0
 	ray_lights.clear()
 	var lit:=0
 	for i in overhead.size():
@@ -850,6 +942,9 @@ func rebound() -> void:
 	_update_shadows(true)
 
 func perspective(first:bool) -> void:
+	if not first:
+		_clear_landing()
+		leave_stairs()
 	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first,false,through_stairs)
 	if first and not live_address and not scenery.get_child_count():
 		load_supplies()
@@ -859,6 +954,7 @@ func perspective(first:bool) -> void:
 	if is_instance_valid(front_leaf):front_leaf.visible=first
 	switches.visible=first
 	scenery.visible=first
+	if first and eye_view and player_visit:rebound()
 	eye_level(first)
 	if first:
 		Walking.standing_lens(lens)
@@ -869,28 +965,119 @@ func perspective(first:bool) -> void:
 		lens.keep_aspect=Camera3D.KEEP_WIDTH
 		lens.near=.05
 		refresh_camera()
-	hardware.configure(self)
+	# A staged room can retain its projection and its screen dimensions.
+	# Re-evaluate camera ownership even without a resize or projection change.
+	_camera_visibility()
 
 func eye_camera() -> void:
 	var point:=motion.camera_point()
 	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,Walking.EYE,point.y*.5)
+	if stairs.walking():lens.position.y+=stairs.elevation(draft.level,WALL_HEIGHT)
+	if eye_view and draft.steps.has_area():_near_landing(point)
 	# Camera3D drops inherited scale. Keep pitch identical through a
 	# compressed legacy frame, including the first frame across the door.
 	lens.basis=room.basis.inverse()*room.basis.orthonormalized()*Basis.from_euler(Vector3(pitch,yaw,0))
 	_update_shadows()
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 
-func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_up","move_down")) -> bool:
+func _clear_landing() -> void:
+	if is_instance_valid(_landing):_landing.free()
+	_landing_index=-1
+
+func _near_landing(point:Vector2) -> void:
+	# Through the aperture show the committed wall, flooring and furnishings
+	# of one neighbouring level. No extra viewport, lights or simulation.
+	var offset:=point-Vector2(draft.steps.get_center())
+	if not stairs.walking() and offset.length_squared()>(36. if _landing_index>=0 else 25.):
+		if _landing_index>=0:_clear_landing()
+		return
+	var next:=current_level+1 if current_level==0 else current_level-1
+	if stairs.walking():next=stairs.lower+int(current_level==stairs.lower)
+	elif through_stairs and offset.x>=(-.16 if _landing_index>current_level else .16):next=current_level+1
+	if next==_landing_index or next<0 or next>=draft.floors.size():return
+	_clear_landing()
+	_landing_index=next
+	_landing=Node3D.new()
+	_landing.name="NextLanding"
+	_landing.position.y=(next-current_level)*WALL_HEIGHT
+	room.add_child(_landing)
+	var plan:Dictionary=draft.floors[next]
+	var skins:=_skins(plan,next,true)
+	place_walls(skins.walls,{},null,_landing)
+	var cells:Array=skins.cells
+	if next:cells=cells.filter(func(cell):return not draft.steps.has_point(Vector2i(cell.x,cell.y)))
+	FloorTiles.new().advance(self,cells,0,_landing)
+	var shaft:=Vector2(draft.steps.get_center())
+	for obj in plan.objects:
+		var r:=draft.footprint(obj)
+		if r.get_center().distance_squared_to(shaft)>144.:continue
+		var model:=art.place(self,_landing,draft.catalog[obj.definitionId],true)
+		position_piece(model,r,obj.rotation)
+	if next>current_level:
+		var continuation:=MeshInstance3D.new()
+		continuation.mesh=stairs.spiral(next==draft.floors.size()-1,WALL_HEIGHT,false,true,false)
+		continuation.material_override=art.paint
+		continuation.position=Vector3(shaft.x,0,shaft.y)*.5
+		_landing.add_child(continuation)
+		var lid:=MeshInstance3D.new()
+		var covered:=Envelope.covered(plan) if plan.get("buildSite",false) else {}
+		if (not plan.get("buildSite",false) or covered or next<draft.floors.size()-1) and _ceiling(lid,plan,covered,next<draft.floors.size()-1):_landing.add_child(lid)
+		else:lid.free()
+
+func leave_stairs() -> void:
+	if not stairs.walking():return
+	stairs.leave()
+	motion.position=Vector2(draft.landing if draft.steps.has_area() else draft.entry)+Vector2(.5,.5)
+	motion.snap()
+	if eye_view:eye_camera()
+
+func _climb(delta:float,walk:Vector2) -> void:
+	# Use the tangent of the rail as the forward axis. Holding forward
+	# follows the bend. Letting go stops, walking back retraces each tread.
+	var push:=-walk.rotated(stairs.facing-yaw).y
+	if absf(push)<.001:return
+	var travel:float=clampf(delta,0.,.1)*float(motion.map.speed)*.35/stairs.LENGTH
+	var previous:float=stairs.progress
+	stairs.progress=clampf(previous+push*travel,0.,1.)
+	var next:=stairs.storey(WALL_HEIGHT)
+	var heading:=stairs.turn()
+	motion.position=stairs.point()
+	motion.snap()
+	yaw+=heading-stairs.facing
+	stairs.facing=heading
+	if next!=draft.level:
+		if floor_crossed.has_connections():floor_crossed.emit(next)
+		else:
+			draft.select_level(next)
+			refresh()
+		# A modal save or conflicting edit may have preempted this frame.
+		if next!=draft.level:
+			leave_stairs()
+			return
+	if stairs.progress<=0. or stairs.progress>=1.:stairs.leave()
+	eye_camera()
+
+func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_up","move_down"),allow_stairs:=true) -> bool:
+	if stairs.walking():
+		_climb(delta,walk)
+		return false
 	var direction:=walk.rotated(-yaw)
 	if motion.advance(direction,delta):eye_camera()
-	if draft.level or direction.is_zero_approx():return false
-	# The solver clamps at .35 tiles. A float32 clamp can round just outside
-	# its bounds, so allow the last valid 60 Hz step before the threshold.
-	var reach:float=.3501+float(motion.map.speed)/motion.HZ
+	if direction.is_zero_approx():return false
+	# Approach only through the reserved landing. Side and back walls keep
+	# their ordinary collision, including when moving along the shaft.
+	var reach:float=float(motion.map.speed)/motion.HZ
+	if allow_stairs and eye_view and not seated_eye and stairs.start(draft.steps,draft.level,draft.floors.size(),motion.position,-direction.y,.3301+reach):
+		exit_door=Vector2i(-1,-1)
+		motion.snap()
+		eye_camera()
+		return false
+	if draft.level:return false
+	reach+=.3501
 	for key:Vector2i in exits:
 		var normal:=Vector2(Draft.SIDES[key.x])
 		var offset:Vector2=exits[key]-motion.position
-		if direction.dot(normal)>.3 and offset.dot(normal)<=reach and absf(offset.cross(normal))<.84/doorway_fit:
+		if direction.dot(normal)>.3 and absf(offset.dot(normal))<=reach and absf(offset.cross(normal))<.84/doorway_fit:
 			exit_door=key
 			return true
 	return false
@@ -952,18 +1139,14 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)
 	var origin:Vector3=room.to_local(lens.project_ray_origin(uv))
 	var ray:Vector3=(room.global_basis.inverse()*lens.project_ray_normal(uv)).normalized()
+	return target_from(origin,ray,wall_distance(),seat)
+
+func target_from(origin:Vector3,ray:Vector3,wall:float,seat:="") -> Dictionary:
 	# Only the TV remote is available while seated.
-	var best:=minf(8. if seat else 2.65,wall_distance())
+	var best:=minf(8. if seat else 2.65,wall)
 	var selected:Dictionary={}
 	var distance:=stair_distance(origin,ray)
-	if not seat and distance<best and draft.floors.size()>1:
-		best=distance
-		var down:=draft.level>0 and (not through_stairs or ray.y<-.5)
-		var destination:=draft.level+(-1 if down else 1)
-		var hint:="Go downstairs" if down else "Go upstairs"
-		if through_stairs:
-			hint+=" to floor %d   ·   %s"%[destination+1,"Look up to climb" if down else "Look down to descend"]
-		selected={"kind":"stairs","name":hint,"destination":destination}
+	if not seat:best=minf(best,distance)
 	for obj in draft.plan.objects:
 		if obj.id==seat:continue
 		var hit:Variant=targets[obj.id].intersects_ray(origin,ray)

@@ -28,7 +28,8 @@ void fragment() {
 	vec3 dx = dFdx(point), dy = dFdy(point);
 	float dist = abs(PROJECTION_MATRIX[3].w)<.5 ? length(VERTEX) : 1600./(abs(PROJECTION_MATRIX[1].y)*VIEWPORT_SIZE.y);
 	float fade = 1.-smoothstep(2.8,8.,dist);
-	float rough = kind==1 ? .74 : kind==2 ? .48 : kind==3 ? .92 : .58;
+	float rough = kind==1 ? .74 : kind==2 ? .39 : kind==3 ? .92 : kind==4 ? .35 : kind==5 ? .52 : .63;
+	float cavity=0.;
 	if (quality>0 && fade>.001 && kind>0) {
 		vec3 n = abs(axis);
 		bool top = n.y>max(n.x,n.z);
@@ -76,6 +77,7 @@ void fragment() {
 			}
 		}
 		float grain=(detail.b-.55)*fade;
+		if (kind==1 || kind==3) cavity=max(-grain,0.)*.23;
 		base*=1.+grain*contrast;
 		rough-=grain*.21;
 		if (quality>=2) {
@@ -85,7 +87,8 @@ void fragment() {
 		}
 	}
 	ALBEDO=base;
-	ROUGHNESS=clamp(rough,.35,1.);
-	METALLIC=kind==2 ? .28 : 0.;
-	SPECULAR=kind==3 ? .08 : kind==1 ? .16 : .36;
+	AO=1.-cavity;
+	ROUGHNESS=clamp(rough,.28,1.);
+	METALLIC=kind==2 ? .46 : 0.;
+	SPECULAR=kind==3 ? .08 : kind==1 ? .16 : kind==2 || kind==4 ? .46 : .27;
 }

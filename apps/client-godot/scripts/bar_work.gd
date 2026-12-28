@@ -1,4 +1,5 @@
 extends Control
+const Clearance=preload("res://scripts/shift_clearance.gd")
 const Bindings=preload("res://scripts/control_bindings.gd")
 ## Measure and move bottles locally. Only a validated handoff or break
 ## changes the stock in a live shift.
@@ -22,6 +23,7 @@ var game
 var well_id:=""
 var camera:=Camera.new()
 var gestures:=preload("res://scripts/bar_handoff.gd").new()
+var prep:=preload("res://scripts/bar_prep.gd").new()
 var stage:=Control.new()
 var left:=Panel.new()
 var slip:=Panel.new()
@@ -34,7 +36,7 @@ var page_number:Label
 var page:=0
 var stock:=false
 var mixing:=false
-var discard_id:=""
+var lifted:={}
 var requested_recipe:=""
 var rack:Array[Dictionary]=[]
 var rows:Array[Button]=[]
@@ -159,7 +161,9 @@ func _setup_controls() -> void:
 	_fit()
 	add_child(rotor)
 	_build()
+	_fit_controls()
 	gestures.setup(self)
+	prep.setup(self)
 	get_tree().call_group("rro_audio","play_effect","paper")
 
 func _fit() -> void:
@@ -196,12 +200,14 @@ func _build() -> void:
 	UI.place(stage,slip,Rect2(1274,65,304,488))
 	slip.add_theme_stylebox_override("panel",UI.box(PAPER,Color("e1c89f"),16))
 	recipe_name=UI.text(slip,Rect2(19,12,266,46),"",24,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
+	recipe_name.mouse_filter=MOUSE_FILTER_PASS
 	recipe_note=UI.text(slip,Rect2(19,55,266,27),"",16,SEA,770)
 	UI.block(slip,Rect2(18,94,268,2),Color("dfd1b7"))
 	for i in 5:
 		parts.append(UI.text(slip,Rect2(19,107+i*47,184,40),"",18,INK,720))
 		amounts.append(UI.text(slip,Rect2(203,107+i*47,82,40),"",16,INK,680,END))
-	hint=UI.text(slip,Rect2(18,350,268,39),"",16,SEA,780,MIDDLE)
+	hint=UI.text(slip,Rect2(18,348,268,55),"",16,SEA,780,MIDDLE)
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	redo=_button(slip,Rect2(17,410,103,55),"Redo",_redo)
 	keep=_button(slip,Rect2(130,410,156,55),"Check mix",_keep)
 	keep.visible=training
@@ -230,7 +236,6 @@ func _build() -> void:
 func _tab(which:int) -> void:
 	stock=which==1
 	mixing=which==2
-	discard_id=""
 	page=0
 	for i in tabs.size():
 		if i==which:UI.skin(tabs[i],SEA,MINT,SEA,12)
@@ -238,7 +243,6 @@ func _tab(which:int) -> void:
 	_list()
 
 func _turn(change:int) -> void:
-	discard_id=""
 	page+=change
 	_list()
 
@@ -303,32 +307,41 @@ func _list() -> void:
 		stock_levels[i].visible=stock
 		row_details[i].position.y=39 if stock else 32
 		row_servers[i].visible=not stock
+		row_servers[i].position.y=56
 		var mine:=false
 		if stock:
 			var available:=int(item.available)
 			var reserve:=int(item.reserve)
 			var capacity:=maxi(1,int(item.capacity))
 			row_details[i].text="%d / %d ml"%[available,capacity]
-			var full:=available+int(item.unitMl)>capacity
-			row_status[i].text="Full" if full else "Load" if reserve>0 else "En route" if item.get("incoming") else "Office"
+			var full:=available>=capacity
+			var swap:=not full and available>0 and reserve>=int(item.unitMl)
+			row_status[i].text="Full" if full else "Swap" if swap else "Load" if reserve>0 else "En route" if item.get("incoming") else "Office"
 			row_status[i].add_theme_color_override("font_color",MINT if reserve>0 else GOLD)
-			row.disabled=pending!="" or not refill.is_empty() or reserve<=0 or full or occupied
+			row.disabled=pending!="" or not refill.is_empty() or reserve<int(item.unitMl) or full or occupied
 			stock_levels[i].size.x=248.*clampf(float(available)/capacity,0.,1.)
 			stock_levels[i].color=MINT if available>capacity*.25 else GOLD
-			var unit:="keg" if item.id in ["lager","amber-ale"] else "bottle"
-			row.tooltip_text="%d ml in reserve   ·   %d ml per %s   ·   20 seconds to load"%[reserve,int(item.unitMl),unit]
-			if not reserve:
+			row.tooltip_text="%d ml in reserve   ·   %d ml per pack   ·   20 seconds to replace"%[reserve,int(item.unitMl)]
+			if swap:
+				row_details[i].position.y=29
+				row_servers[i].visible=true
+				row_servers[i].position.y=49
+				row_servers[i].text="Discards %d ml"%available
+				row_servers[i].add_theme_color_override("font_color",GOLD)
+				row.tooltip_text+="\nReplacing now discards the remaining %d ml."%available
+			if full:row.tooltip_text="This pack is full."
+			elif reserve<int(item.unitMl):
 				row.tooltip_text="On the way" if item.get("incoming") else "Reserve empty. Order from the office."
 			if occupied:row.tooltip_text="Another employee is working here."
 		elif mixing:
 			var staged:bool=item.get("openPour",false)
 			var assigned:bool=staged and bar.tickets.any(func(job):return job.get("preparedId")==item.id)
 			mine=active.get("openPour",false) and active.recipe.id==item.id
-			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or _start_next or not refill.is_empty() or assigned or (full_rail and not staged)
+			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or _start_next or not refill.is_empty() or assigned
 			row_details[i].text="Pad %d"%int(item.slot) if staged else "Alcohol" if item.alcoholic else "Zero proof"
-			row_servers[i].text="Pair under Tickets" if assigned else "Discard this glass?" if discard_id==item.id else "Open pour" if staged else "Clear a pad first" if full_rail else "Blend over ice" if item.frozen else "Pour without a ticket"
+			row_servers[i].text="Pair under Tickets" if assigned else "Drag pad glass to sink to empty" if staged else "Hand carry only" if full_rail else "Blend over ice" if item.frozen else "Pour without a ticket"
 			row_servers[i].add_theme_color_override("font_color",GOLD if staged else MUTED)
-			row_status[i].text="Held" if assigned else "Confirm" if discard_id==item.id else "Discard" if staged else "Mix"
+			row_status[i].text="Held" if assigned else "Carry" if staged else "Mix"
 			row_status[i].add_theme_color_override("font_color",GOLD if staged else MINT)
 			row.tooltip_text="Another employee is working here." if occupied else row_servers[i].text
 		else:
@@ -360,20 +373,13 @@ func _update_time() -> void:
 func _pick(i:int) -> void:
 	if i>=rack.size() or rows[i].disabled or not _available():return
 	if stock:
-		refill={"item":rack[i].id,"label":rack[i].label}
+		refill={"item":rack[i].id,"label":rack[i].label,"discardMl":int(rack[i].available)}
 		_send("restock",{"item":rack[i].id})
 	elif mixing:
 		var item:Dictionary=rack[i]
 		if item.get("openPour"):
-			if discard_id!=item.id:
-				discard_id=item.id
-				_message("Select again to discard. Stock will not be returned.")
-				_list()
-				return
-			discard_id=""
-			_send("keep",{"preparedId":item.id,"slot":item.slot,"destination":"discard"})
+			_send("claim",{"preparedId":item.id,"slot":item.slot,"destination":"carry"})
 		else:
-			discard_id=""
 			requested_recipe=item.id
 			selection=item.id
 			_send("claim",{"recipeId":item.id})
@@ -413,7 +419,8 @@ func _update_refill() -> void:
 		_send("restock",{"item":refill.item,"loadId":refill.loadId})
 		return
 	refill_progress.size.x=462.*(1.-float(remaining)/refill.duration)
-	refill_cancel.text="Loading %s   ·   %ds   ·   Cancel"%[refill.label,ceili(remaining*.001)]
+	var waste:="   ·   Discard %d ml"%refill.discardMl if refill.discardMl else ""
+	refill_cancel.text="%s%s   ·   %ds   ·   Cancel"%[refill.label,waste,ceili(remaining*.001)]
 	refill_cancel.show()
 
 func _claim(id:String) -> void:
@@ -459,11 +466,15 @@ func _ack(id:String,result:Dictionary) -> void:
 		return
 	pending=""
 	if result.get("discarded"):
+		if lifted:
+			camera.drain_glass()
+			lifted={}
+		get_tree().call_group("rro_audio","play_effect","splash")
 		_message("Cleared pad %d"%int(result.slot))
 	elif result.get("paired"):
 		_message("Ticket paired with pad %d"%int(result.slot))
 		get_tree().call_group("rro_audio","play_effect","paper")
-	elif operation=="keep":
+	elif operation=="keep" or result.get("carrying"):
 		get_tree().call_group("rro_audio","play_effect","glass_load")
 		if result.get("carrying"):
 			operation=""
@@ -478,11 +489,13 @@ func _ack(id:String,result:Dictionary) -> void:
 	elif operation=="restock":
 		if result.has("loadId"):
 			refill.loadId=result.loadId
+			refill.discardMl=int(result.get("discardMl",refill.discardMl))
 			refill.duration=int(result.durationMs)
 			refill.deadline=Time.get_ticks_msec()+refill.duration
 			_update_refill()
 		else:
-			_message("%s restocked"%refill.label)
+			var waste:=int(result.get("discardedMl",0))
+			_message("%s restocked"%refill.label+("   ·   %d ml discarded"%waste if waste else ""))
 			refill.clear()
 			get_tree().call_group("rro_audio","play_effect","rack_slide")
 	operation=""
@@ -491,6 +504,7 @@ func _ack(id:String,result:Dictionary) -> void:
 
 func _rejected(id:String,message:String) -> void:
 	if finished or _cleanup or id!=pending:return
+	_lower_pad_glass()
 	if operation=="break":
 		gestures.breaking(gestures.BREAK_TIME)
 		camera.replace_bottle()
@@ -606,6 +620,7 @@ func _recipe() -> void:
 
 func _reset() -> void:
 	_stop()
+	prep.clear()
 	active={}
 	recipe={}
 	selection=""
@@ -617,8 +632,15 @@ func _redo() -> void:
 	_fresh()
 	get_tree().call_group("rro_audio","play_effect","splash")
 
+func _drain() -> void:
+	if not _available() or not active:return
+	camera.drain_glass()
+	_redo()
+	_message("Glass emptied. Start the same recipe again.")
+
 func _fresh() -> void:
 	_stop()
+	prep.clear()
 	if failed_measure:_recipe()
 	failed_measure=false
 	notice.hide()
@@ -636,6 +658,8 @@ func _fresh() -> void:
 func _phase() -> String:
 	if not active:return ""
 	if gestures.held>=0 or pours.size()<recipe.ingredients.size():return "pour"
+	if prep.scoops<prep.ice():return "ice"
+	if prep.strokes<prep.shakes() or prep.held=="shaker":return "shake"
 	if recipe.blendMs and not blended:return "blend"
 	if recipe.garnish and garnish.is_empty():return "garnish"
 	return "done"
@@ -676,7 +700,8 @@ func _controls() -> void:
 		parts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
 		amounts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
 	hint.text="Poured / target (ml)" if failed_measure else "Left-drag a bottle to the rim" if pouring else "Blend over ice" if phase=="blend" else "Add garnish" if phase=="garnish" else "Check your mix" if training else "Guest, pad or screen edge" if at_counter(active) else "Drag glass to screen edge" if _slots()<=0 else "Glass + ticket on one pad"
-	if active.get("openPour") and phase=="done" and not failed_measure:hint.text="Drag glass to a free pad" if _slots()>0 else "Waiting for a free pad"
+	if active.get("openPour") and phase=="done" and not failed_measure:hint.text="Drag glass to hand or pad" if _slots()>0 else "Drag glass to hand"
+	if prep.instruction():hint.text=prep.instruction()
 	if gestures.held>=0:hint.text=gestures.bottle_hint()
 	if failed_measure:
 		for i in pours.size():
@@ -686,7 +711,7 @@ func _controls() -> void:
 	keep.disabled=not enabled or phase!="done" or failed_measure or not missing.is_empty() or not reserved.is_empty()
 	if keep.disabled and gestures.dragging:gestures.reset()
 	gestures.layout()
-	redo.disabled=not enabled or gestures.held>=0 or (pours.is_empty() and pressed<0)
+	redo.disabled=not enabled or gestures.held>=0 or prep.held!="" or (pours.is_empty() and prep.scoops==0 and pressed<0)
 	if _keyboard and not _keyboard.is_visible_in_tree():_keyboard=null
 
 func _garnish_ink(name_in:String) -> Color:
@@ -702,6 +727,7 @@ func _ink(part:Dictionary) -> Color:
 	return Color(str(recipe.color)).lightened(.17)
 
 func can_pick(i:int) -> bool:
+	if prep.held:return false
 	if not _available() or not camera.settled or camera.framing() or pressed>=0:return false
 	if _phase()!="pour" or i<0 or i>=order.size() or _shortage(recipe):return false
 	return not pours.any(func(p):return p.id==order[i].id)
@@ -723,7 +749,7 @@ func _down(i:int) -> void:
 		"pour":
 			if not can_pick(i) or gestures.held!=i or not gestures.aimed:return
 			_goal=float(recipe.ingredients[pours.size()].ml)
-			get_tree().call_group("rro_audio","play_effect","pour")
+			get_tree().call_group("rro_audio","play_effect","bottle_pour")
 		_:return
 	pressed=i
 	started=Time.get_ticks_msec()
@@ -751,6 +777,7 @@ func finish_step() -> void:
 	if _phase()=="done":get_tree().call_group("rro_audio","play_effect","glass")
 
 func _stop() -> void:
+	prep.cancel()
 	gestures.reset()
 	_end_measure()
 
@@ -763,6 +790,7 @@ func _end_measure() -> void:
 	gauge.hide()
 
 func _interrupt() -> void:
+	if not pending:_lower_pad_glass()
 	if gestures.held>=0:
 		_end_measure()
 		gestures.start_return(true)
@@ -778,7 +806,7 @@ func _keep() -> void:
 		retry_drill.emit()
 		return
 	if keep.disabled or failed_measure or not _available() or _phase()!="done" or _shortage(recipe):return
-	var mix:={"pours":pours.duplicate(true),"blendMs":blended,"garnish":garnish}
+	var mix:={"pours":pours.duplicate(true),"blendMs":blended,"garnish":garnish,"iceScoops":prep.scoops,"shakeStrokes":prep.strokes}
 	if training:
 		operation="keep"
 		pending="practice"
@@ -786,7 +814,7 @@ func _keep() -> void:
 		_controls()
 		drill_ready.emit(mix)
 		return
-	if active.get("openPour") and gestures.destination!="pass":return
+	if active.get("openPour") and gestures.destination not in ["pass","carry"]:return
 	if gestures.destination=="guest":
 		if not at_counter(active):return
 		mix.seat=int(active.seat)
@@ -868,8 +896,20 @@ func _motor() -> void:
 	rotor.volume_db=-80.
 	rotor.play()
 
+func _fit_controls() -> void:
+	# Leave projected bottle, mat and glass positions in camera space.
+	var limits:=Clearance.band(stage,game)
+	Clearance.fit(left,limits,65.,772.)
+	Clearance.fit(leave,limits,65.,772.,717.)
+	Clearance.fit(assessment,limits,65.)
+	Clearance.fit(slip,limits,65.)
+	Clearance.fit(notice,limits,73.,111.)
+	Clearance.fit(refill_cancel,limits,73.,111.,53.)
+	Clearance.fit(tools,limits,748.)
+
 func _process(delta:float) -> void:
 	if finished:return
+	if is_instance_valid(leave):_fit_controls()
 	if operation=="break":
 		if gestures.breaking(delta):return
 		if _cleanup:
@@ -898,12 +938,12 @@ func _process(delta:float) -> void:
 	if not active or not camera.settled:return
 	var signature:=[camera._rig.get_instance_id(),size]
 	if signature!=_last_render:
-		if _last_render and (gestures.carrying or gestures.dragging):_interrupt()
+		if _last_render and (gestures.carrying or gestures.dragging or prep.held):_interrupt()
 		_last_render=signature
 		gestures.rack.clear()
 		_controls()
 		_paint()
-	if not _available() and (pressed>=0 or gestures.carrying or gestures.dragging):
+	if not _available() and (pressed>=0 or gestures.carrying or gestures.dragging or prep.held):
 		_interrupt()
 		return
 	if gestures.carrying:gestures.lower()
@@ -920,9 +960,37 @@ func _process(delta:float) -> void:
 		_last_sample=elapsed
 		_paint()
 
+func _lower_pad_glass() -> void:
+	if not lifted:return
+	lifted={}
+	camera.carry_glass(Vector2.INF)
+
+func _pad_glass(event:InputEvent) -> bool:
+	if training or active or selection or not camera.settled or not event is InputEventMouse:return false
+	if not lifted:
+		if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:return false
+		var nearest:=46.
+		for cup in bar.get("ready",[]):
+			if not cup.get("openPour") or cup.wellId!=well_id or bar.tickets.any(func(t):return t.get("preparedId")==cup.id):continue
+			var anchor:Vector3=camera._view.bar_art._slot(int(cup.slot)-1)
+			var distance:float=gestures._local(camera.anchor(anchor+Vector3.UP*.066)).distance_to(gestures._local(event.position))
+			if distance<nearest:
+				lifted=cup
+				nearest=distance
+		if not lifted:return false
+		_message("Drag to the sink to discard. Stock won't be refunded.")
+	camera.carry_glass(event.position,int(lifted.slot))
+	if event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if camera.on_tool("sink",event.position):
+			_send("keep",{"preparedId":lifted.id,"slot":lifted.slot,"destination":"discard"})
+		else:
+			_lower_pad_glass()
+			notice.hide()
+	return true
+
 func _input(event:InputEvent) -> void:
 	if finished or not is_visible_in_tree() or not _available():return
-	if gestures.handle(event):get_viewport().set_input_as_handled()
+	if _pad_glass(event) or prep.handle(event) or gestures.handle(event):get_viewport().set_input_as_handled()
 
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not event is InputEventKey or event.echo or not _available():return
@@ -945,7 +1013,7 @@ func _unhandled_key_input(event:InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what:int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and (pressed>=0 or gestures.carrying or gestures.dragging):
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and (pressed>=0 or gestures.carrying or gestures.dragging or prep.held or lifted):
 		_interrupt()
 
 func close() -> void:

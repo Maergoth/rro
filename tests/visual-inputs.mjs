@@ -1,3 +1,17 @@
+// Verify only what a player can see on each card, including replacements.
+export function inspectCards(submit){
+  let result=submit({});
+  for(let i=0;result.idCard && i<48;i++){
+    const {today,born,expires,photoKey,partyId,seat,number}=result.idCard;
+    const age=Number(today.slice(0,4))-Number(born.slice(0,4))-Number(today.slice(5)<born.slice(5));
+    const valid=age>=21 && expires>=today && photoKey===partyId+"/"+(seat-1);
+    result=submit({idNumber:number,idDecision:valid?"accept":"refuse"});
+    if(!result.idResult?.correct)throw new Error("Correct ID decision failed: "+JSON.stringify(result));
+  }
+  if(!result.idsChecked)throw new Error("ID check did not finish.");
+  return result;
+}
+
 // Simulate reading the same facial reactions available to the player.
 export function greetingPicks({approaches},target=100){
   const smiles=approaches.filter(a=>a.preference>0);
@@ -13,8 +27,8 @@ export function pourTime(challenge) {
 // Keep commits one complete training glass, including any later taps.
 export function practicePour({challenge,drink},first=visualAnswer(challenge)){
   if(drink.well){
-    const {ingredients,garnish,blendMs}=drink.well;
-    return {pours:ingredients.map(p=>({id:p.id,ms:Math.round(p.ml*1000/p.mlPerSec)})),garnish,blendMs};
+    const {ingredients,garnish,blendMs,iceScoops,shakeStrokes}=drink.well;
+    return {pours:ingredients.map(p=>({id:p.id,ms:Math.round(p.ml*1000/p.mlPerSec)})),garnish,blendMs,iceScoops,shakeStrokes};
   }
   return [first,...drink.more.map(step=>step.sequence)].map(inputs=>({
     inputs,elapsedMs:inputs.at(-1)+(challenge.brew?.method==="tea"?inputs[2]:0)

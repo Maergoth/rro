@@ -12,6 +12,7 @@ func drag(board,index:int,slot:int) -> void:
 	board._gui_input(up)
 
 func run() -> void:
+	create_timer(20.).timeout.connect(quit.bind(1))
 	root.size=Vector2i(1600,900)
 	root.add_child(view)
 	view.size=root.get_visible_rect().size
@@ -70,6 +71,13 @@ func run() -> void:
 	if room.soap.visible or room.paper.visible or not room.empty.visible:return fail("Missing empty soap cue")
 	room.restock_state({})
 	if not room.soap.visible or not room.paper.visible or room.indicator.visible:return fail("Did not refill dispensers")
+	var stock:={"soap":12,"towels":18,"paper":0,"capacity":24,"cleanliness":64}
+	room.restock_state({"sanitation":{"restroom":stock}})
+	if not room.pumps[0].global_position.is_equal_approx(Vector3(5.735,.874,1.836)):return fail("Soap pump aim moved")
+	if not room.pumps[0].visible or not is_equal_approx(room.soap.scale.y,.5):return fail("Half fill window")
+	if room.paper.visible or not room.paper.get_parent().visible:return fail("Empty roll still present or missing holder")
+	if not is_equal_approx(room.reserve.scale.y,.75) or not room.indicator.visible or room.empty.visible:return fail("Independent towel supply")
+	if not room.splashes[0].visible or room.splashes[0].scale.x>=1.:return fail("Missing splash buildup")
 	frame.layout.restroom={"x":0,"y":0,"width":12,"height":4,"sinks":[{"x":1,"y":.75},{"x":3,"y":.75}],
 		"sink":{"x":1,"y":.75},"stalls":[{"x":5},{"x":7},{"x":9},{"x":11}]}
 	view.update_snapshot(frame)
@@ -82,6 +90,20 @@ func run() -> void:
 	room.restock_state({"serverTime":20,"presences":workers})
 	if room.taps[0].visible or room.taps[1].visible:return fail("Distant wash opened a tap")
 	if room.cubicles.size()!=4 or room.dispensers.size()!=6:return fail("Missing cubicles or sinks")
+	var levels:={"soap":0,"towels":6,"paper":16,"capacity":24,"cleanliness":0}
+	room.restock_state({"sanitation":{"restroom":levels}})
+	if room.pumps.size()!=2 or room.rolls.size()!=4 or room.towels.size()!=2:return fail("Missing working dispenser")
+	if not room.empty.visible or room.liquids.any(func(item):return item.visible):return fail("Empty soap cartridge")
+	for pump in room.pumps:
+		if not pump.visible or pump.mesh!=room.pumps[0].mesh:return fail("Inaccessible pump or uncached mesh")
+	for sheet in room.rolls:
+		if not sheet.visible or not (sheet.scale.z<1. and sheet.scale.z>.65 and sheet.scale.z==sheet.scale.y):return fail("Incorrect paper roll")
+	for stack in room.towels:
+		if not stack.visible or not is_equal_approx(stack.scale.y,.25):return fail("Towels out of sync")
+	var prior:Mesh=room.towels[0].mesh
+	room.restock_state({"sanitation":{"restroom":{"soap":24,"towels":24,"paper":24,"capacity":24,"cleanliness":100}}})
+	if room.splashes.any(func(item):return item.visible) or room.indicator.visible or room.empty.visible:return fail("Missing cleaned room")
+	if prior!=room.towels[0].mesh or room.towels[0].scale.y!=1.:return fail("Stack was not reused")
 	view.eye_view=true
 	view.lens.position=Vector3(3.6,1.57,.75)
 	room.animate(view,.4)
@@ -95,12 +117,26 @@ func run() -> void:
 	var board=preload("res://scripts/cleanup_games.gd").new()
 	root.add_child(board)
 	board.setup({"kind":"restock","seed":3,"target":2,"sequence":[2,0,1],"variant":0,"tolerance":0},0)
+	board.restroom_levels(stock)
+	for i in 3:
+		if board.quantity(i)!=stock[board.STOCK_KEYS[board._order[i]]]:return fail("Refill levels mislabelled")
 	await process_frame
 	drag(board,0,0)
 	if board.sorting.drops[0]!=-1:return fail("Wrong refill stayed in dispenser")
 	drag(board,1,0)
+	if board.quantity(0)!=24:return fail("Fitted refill preview")
 	drag(board,0,2)
 	drag(board,2,1)
 	if not board._done or board._inputs!=[2,0,1]:return fail("Wrong refill result")
+	var wash:=preload("res://scripts/wash_station.gd").new()
+	root.add_child(wash)
+	wash.setup({"kind":"scrub","seed":3,"target":0,"sequence":[80914,82020],"variant":0,"tolerance":0,
+		"scrubRadius":32,"surface":"restroom","surfaceName":"Restroom sink"},0)
+	wash.restroom_levels(stock)
+	if not is_equal_approx(wash.clean_fraction(),.64):return fail("Room started at wrong cleanliness")
+	wash.remaining.pop_back()
+	if not is_equal_approx(wash.clean_fraction(),.82):return fail("Wrong cleanliness progress")
+	wash.remaining.clear()
+	if not is_equal_approx(wash.clean_fraction(),1.):return fail("Room not fully cleaned")
 	print("PASS Restroom door, supply levels and dispenser drag matching")
 	quit()

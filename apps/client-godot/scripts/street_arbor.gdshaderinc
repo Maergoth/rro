@@ -20,6 +20,14 @@ void arbor_bark(vec2 coord, float dist, inout vec3 base, inout vec3 n) {
 // Low-frequency changes model the shadows between shoots. The blades
 // carry their own bend across the midrib. Keep the transmitted component
 // in direct light so that cast shadows and clouds attenuate it too.
+// Each face samples its broadest plane. A fixed diagonal projection
+// stretches the leaf colour into long streaks on the sides of a bush.
+vec2 leaf_plane(vec3 p, vec3 n) {
+	vec3 axis=abs(n);
+	if(axis.y>=max(axis.x,axis.z))return p.xz;
+	return axis.x>axis.z ? p.zy : p.xy;
+}
+
 void arbor_light(vec2 coord, vec3 p, vec3 n, vec3 solar, float beam,
 		float dist, vec3 pigment, inout vec3 sky, inout vec3 direct) {
 	float blade=step(0.,coord.x);
@@ -34,7 +42,7 @@ void arbor_light(vec2 coord, vec3 p, vec3 n, vec3 solar, float beam,
 	vec3 transmitted=vec3(mix(pigment.r,pigment.g,.58),pigment.g*.704,pigment.b*.25);
 	direct+=transmitted*(beam*gold*thin);
 	if(detail_level>0 && dist<61.){
-		vec2 quarter=vec2(p.x+p.z*.676,p.y-p.z*.81)*vec2(.821,1.242);
+		vec2 quarter=leaf_plane(p,n)*vec2(.821,1.242);
 		// Filter out the scanned swatch's individual blades of grass.
 		// Keep a broad shadow at the scale of a leaf or a shoot.
 		float patch=texture(outdoor_maps,vec3(quarter*.243,0.),2.22).b;

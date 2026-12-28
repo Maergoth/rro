@@ -1,12 +1,13 @@
 extends RefCounted
 ## The street block owns all geometry and captions. Only the storefront
 ## needs a new collider. Pier markers sit on the existing canal wall.
+const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const Lettering=preload("res://scripts/dealer_lot.gd")
 const TEAL:="155454"
-const INK:="18363d"
-const BRASS:="dc9953"
+const INK:="18363d"+Tag.METAL
+const BRASS:="dc9953"+Tag.METAL
 const IVORY:="fff0c4"
-const WOOD:="9a5d39"
+const WOOD:="9a5d39"+Tag.WOOD
 const LAMP:="ffda81"
 
 static func build(b,origin:Vector2,pier:int) -> void:
@@ -20,7 +21,7 @@ static func build(b,origin:Vector2,pier:int) -> void:
 			var post:=x+2.32*edge
 			b._box(post,1.4,z,.15,2.1,.15,INK)
 			b._box(post,2.5,z,.19,.16,.19,BRASS)
-			b._box(post,2.69,z,.15,.26,.15,LAMP)
+			b._box(post,2.69,z,.15,.26,.15,LAMP+Tag.LAMP)
 			b._box(post,2.85,z,.24,.065,.24,INK)
 		b._box(x,1.91,z,4.66,.94,.18,INK)
 		b._box(x,1.91,z,4.42,.82,.21,paint)
@@ -44,7 +45,7 @@ static func shop(b,at:Vector2) -> void:
 		b._box(x+side*2.02,1.44,z,.19,2.65,4.42,TEAL)
 		for j in 14:b._box(x+side*2.13,1.42,z-2.+j*.31,.048,2.44,.041,"236769")
 		b._box(x+side*2.02,1.43,z-2.185,.22,2.81,.24,WOOD)
-		b._box(x+side*2.02,2.12,z-2.324,.16,.34,.13,LAMP)
+		b._box(x+side*2.02,2.12,z-2.324,.16,.34,.13,LAMP+Tag.LAMP)
 		for height:float in [1.91,2.33]:b._box(x+side*2.02,height,z-2.33,.24,.077,.21,INK)
 	b._box(x,.55,z-2.08,4.1,1.07,.56,WOOD)
 	for slat in 21:b._box(x-1.89+.189*slat,.58,z-2.372,.166,.91,.043,"bd8050" if slat%3 else "ae7044")
@@ -117,6 +118,6 @@ static func lanterns(b,center:Vector2) -> void:
 			b._box(x,h,z,1.113,.035,.035,INK,-.036*i)
 			if i%2:continue
 			b._box(x,h-.17,z,.024,.36,.024,INK)
-			b._box(x,h-.54,z,.34,.515,.34,LAMP)
+			b._box(x,h-.54,z,.34,.515,.34,LAMP+Tag.LAMP)
 			for cap:float in [-.293,.293]:b._box(x,h-.54+cap,z,.35,.082,.35,"923c36")
 			b._box(x,h-.957,z,.054,.243,.054,BRASS)

@@ -171,3 +171,98 @@ func crown() -> ArrayMesh:
 		var tipward:=axis.rotated(Vector3.UP,rng.randf_range(-.75,.75))
 		blade(vertices[i]+axis*.209,tipward+Vector3.DOWN*.088,.059,-1,vertices[base])
 	return surface(.017,.044)
+
+# One instanced tree on the horizon. A narrow trunk supports four lower
+# limbs and an offset leader. The profile uses the same 0..1 vertical
+# ratios as the detailed fork, limb clusters and final shoot.
+func silhouette() -> ArrayMesh:
+	# Pigment R distinguishes bark and foliage, G carries the self-shadow
+	# within a lobe. The worker supplies the individual tree's species.
+	const N:=6
+	rng.seed=64071
+	for i in N:
+		var angle:=TAU*i/N
+		var radial:=Vector3(cos(angle),0.,sin(angle))
+		point(radial*.042+Vector3.DOWN*.5,radial,Color(0.,.68,0.))
+		point(radial*.026+Vector3.UP*.022,radial,Color(0.,.92,0.))
+	for i in N:
+		var a:=i*2
+		var b:=(a+2)%(2*N)
+		triangle(a,b,b+1)
+		triangle(a,b+1,a+1)
+	# Reuse the same fork and trunk until perspective makes the fork
+	# subpixel. Further out all five lobes keep their outer circumference.
+	distant=faces.duplicate()
+	for j in 5:
+		var angle:=j*1.642+.26*sin(j*1.63)
+		var center:=Vector3(cos(angle)*.257,.137+.041*sin(angle*2.81),sin(angle)*.257)
+		var radius:=Vector3(.238,.167,.225)
+		if j==4:
+			center=Vector3(-.027,.317,.045)
+			radius=Vector3(.278,.183,.249)
+		else:
+			# A fork connects each lower lobe to the trunk below it.
+			var root:=Vector3.DOWN*.126
+			var side:=(center-root).cross(Vector3.UP).normalized()
+			var first:int=vertices.size()
+			for i in 3:
+				var turn:=TAU*i/3.
+				var n:=(cos(turn)*side+sin(turn)*Vector3.UP).normalized()
+				point(root+n*.023,n,Color(0.,.96,0.))
+				point(center+n*.013,n,Color(0.,.71,0.))
+			for i in 3:
+				var a:int=first+i*2
+				var b:int=first+(i*2+2)%6
+				triangle(a,b,b+1,true)
+				triangle(a,b+1,a+1,true)
+		var base:=point(center-Vector3.UP*radius.y,Vector3.DOWN,Color(1.,.55,0.))
+		var tip:=point(center+Vector3.UP*radius.y,Vector3.UP,Color.WHITE)
+		# Broken, staggered contours carry the colour of whole sprays once
+		# their individual leaves and twigs are smaller than a pixel.
+		for h in 3:
+			for i in N:
+				var a:=angle+.432+TAU*i/N+.39*h
+				var r:float=[.711,1.,.763][h]*rng.randf_range(.832,1.083)
+				var y:float=(h-1)*.596+rng.randf_range(-.144,.118)
+				var radial:=Vector3(cos(a)*r,y,sin(a)*r)
+				var value:=clampf(.879+.223*y+rng.randf_range(-.137,.113),.46,1.)
+				point(center+radial*radius,(radial+Vector3.UP*.19).normalized(),Color(1.,value,0.))
+		# Keep three staggered contours in the middle band and the full
+		# six-point equator at the horizon. Both preserve the exact tips.
+		for i in N:
+			var a:=base+2+i
+			var b:=base+2+(i+1)%N
+			distant.append_array([base,b+N,a+N,tip,a+N,b+N])
+			triangle(base,b,a,true)
+			triangle(tip,a+2*N,b+2*N,true)
+			for h in 2:
+				triangle(a,b,a+N,true)
+				triangle(b,b+N,a+N,true)
+				a+=N
+				b+=N
+		# A handful of bent, solid leaf clusters break up each contour
+		# at the edge of the active ring. They reuse the lobe's contact
+		# vertices and collapse to subpixel size on the distant profile.
+		for i in N:
+			var k:=base+2+(1+i%2)*N+i
+			var n:Vector3=normals[k]
+			var along:=(Vector3(n.x,0.,n.z)+Vector3.UP*rng.randf_range(-.6,.67)).normalized()
+			var side:=along.cross(Vector3.UP).normalized()
+			var length:=rng.randf_range(.037,.082)
+			var start:Vector3=vertices[k]
+			var mid:=start+along*length*.58+Vector3.UP*.019
+			var face:=(n+Vector3.UP*.636).normalized()
+			var a:=point(mid-side*.029,(face-side*.61).normalized(),Color(1.,.85,0.))
+			var b:=point(start+along*length,face,Color(1.,1.,0.))
+			var c:=point(mid+side*.026,(face+side*.61).normalized(),Color(1.,.938,0.))
+			foil(faces,k,a,b)
+			foil(faces,k,b,c)
+	var mesh:=ArrayMesh.new()
+	var arrays:=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=vertices
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_INDEX]=faces
+	arrays[Mesh.ARRAY_COLOR]=colors
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{.45:distant})
+	return mesh

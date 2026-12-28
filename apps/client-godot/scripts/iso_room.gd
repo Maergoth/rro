@@ -1,6 +1,7 @@
-extends "res://scripts/preview_surface.gd"
+extends "res://scripts/world_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
+signal guest_parking_changed(spaces:Array)
 const Hitches:=preload("res://scripts/frame_hitches.gd")
 # Floor only. The creator's 150% heads, outfits and bone attachments stay
 # in their native proportions. Walkers of every kind share one stride scale.
@@ -30,7 +31,16 @@ var renderer
 var wardrobe
 var gear
 var appearance
-var room := Node3D.new()
+# A room is moved as a unit between the local editor, the block and upper
+# storeys. Update its finishes on that move, without per-frame polling.
+class RoomFrame extends Node3D:
+	var relief
+
+	func _notification(what:int) -> void:
+		if what==NOTIFICATION_TRANSFORM_CHANGED and relief and is_inside_tree():
+			relief.align_room(global_transform)
+
+var room := RoomFrame.new()
 var dressing := Node3D.new()
 var lens := Camera3D.new()
 var viewport_3d := SubViewport.new()
@@ -43,6 +53,7 @@ var lot:=Node3D.new()
 var scenery:=preload("res://scripts/scenery.gd").new()
 var street_sight:=preload("res://scripts/street_sight.gd").new()
 var zoom_limit:=1.65
+var zoom_min:=.24
 var playable:=false
 var residential:=false
 var equipment:=preload("res://scripts/floor_equipment.gd").new()
@@ -60,6 +71,7 @@ var placed: Dictionary = {}
 var actors: Dictionary = {}
 var guest_view
 var diners:=preload("res://scripts/live_diners.gd").new()
+var arrivals:=preload("res://scripts/service_arrivals.gd").new()
 var lobby:=preload("res://scripts/host_door.gd").new()
 var chatter:=preload("res://scripts/table_chatter.gd").new()
 var foley:=preload("res://scripts/room_foley.gd").new()
@@ -70,7 +82,10 @@ var events:=preload("res://scripts/floor_events.gd").new()
 var serving_trays:=preload("res://scripts/carried_tray.gd").new()
 var map_hash: int = -1
 var staged_cells:Array=[]
+const Commercial=preload("res://scripts/commercial_structure.gd")
+var commercial:Commercial
 var street_room:=false
+var street_canopy:Node3D
 var prepared_room:Dictionary={}
 const RoomImports=preload("res://scripts/room_imports.gd")
 var imports:RoomImports
@@ -93,56 +108,16 @@ var fixture_shadows:=preload("res://scripts/restaurant_shadows.gd").new()
 var fixed_shadows:=preload("res://scripts/fixture_shadow_cache.gd").new()
 var light_level:=2
 var fixture_fill:Array
-var dining_fill:=.16
-var kitchen_fill:=.30
-var fill_mix:=0.
-var fill_target:=0.
-var last_meter:=Vector2.INF
-
-# Meter a metre of floor around the camera. At the pass opposing samples
-# straddle the same two rooms, so a small head movement leaves the mix
-# unchanged. An exterior edge takes the finish of the last indoor cell.
-func _work_area(cell:Vector2i) -> float:
-	var spaces:Dictionary=interiors.spaces
-	var finish:String=spaces.get(cell,"")
-	return .25*(float(spaces.get(cell+Vector2i(-1,-1),finish)=="kitchen")
-		+float(spaces.get(cell+Vector2i(1,-1),finish)=="kitchen")
-		+float(spaces.get(cell+Vector2i(-1,1),finish)=="kitchen")
-		+float(spaces.get(cell+Vector2i(1,1),finish)=="kitchen"))
-
-func work_light(at:Vector3,delta:=1.) -> void:
-	if residential or not playable:return
-	var point:=Vector2(at.x,at.z)
-	if last_meter.distance_squared_to(point)>.05*.05:
-		last_meter=point
-		var p:=point*2.-Vector2.ONE*.5
-		var cell:=Vector2i(p.floor())
-		var f:=p-p.floor()
-		var a:=lerpf(_work_area(cell),_work_area(cell+Vector2i.RIGHT),f.x)
-		var b:=lerpf(_work_area(cell+Vector2i.DOWN),_work_area(cell+Vector2i.ONE),f.x)
-		fill_target=smoothstep(0.,1.,lerpf(a,b,f.y)) if eye_view else 0.
-	# Keep the actual work lamps constant and allow a second for the eye
-	# to adapt. A sprint or a slow frame must not flash the whole room.
-	var amount:=move_toward(fill_mix,fill_target,delta)
-	if is_equal_approx(fill_mix,amount):return
-	fill_mix=amount
-	_apply_fill()
-
-func _apply_fill() -> void:
-	lens.environment.ambient_light_energy=lerpf(dining_fill,kitchen_fill,fill_mix)
-	if playable and not residential:
-		lens.environment.ambient_light_color=weather.bounce.lerp(Color("f5f9ff"),fill_mix*.88)
 
 func preview_dimmer(level:float) -> void:
 	# A drag updates the slider and light energy only. Shadow maps and
 	# fixture selection stay untouched until the room itself changes.
 	var step:=mini(1,floori(level))
 	var fraction:=level-step
-	# Reflected light falls away faster than the bright spot directly below
-	# a shade. Keep useful contrast between the pools even at full power.
+	# The dining circuit drives its pendants and shades. Only a small part
+	# of their bounce reaches the whole room, including the work surfaces.
 	var intensity:=[.54,.76,1.]
-	dining_fill=lerpf(fixture_fill[step],fixture_fill[step+1],fraction)
-	_apply_fill()
+	lens.environment.ambient_light_energy=lerpf(fixture_fill[step],fixture_fill[step+1],fraction)
 	house_gain=lerpf(intensity[step],intensity[step+1],fraction)
 	for light in house_lights:light.light_energy=float(light.get_meta("base_energy"))*house_gain
 	if fixed_shadows.entries:fixed_shadows.refresh()
@@ -151,6 +126,7 @@ func preview_dimmer(level:float) -> void:
 var eye_view:=false
 
 func _update_eye_fixtures() -> void:
+	if commercial:commercial.high.visible=eye_view or street_room
 	viewport_3d.use_occlusion_culling=eye_view and is_instance_valid(wall_occluder)
 	if is_instance_valid(interiors.high):interiors.high.visible=eye_view
 	for span in walls:
@@ -182,19 +158,26 @@ func _check_frontage(delta:=1.) -> void:
 	var started:=Time.get_ticks_usec()
 	if shadow_owner:fixture_shadows.update(self,lens,delta)
 	if not playable:return
-	work_light(lens.position,minf(delta,.05))
 	Hitches.record(&"room_lighting",started)
 	# Allow the real exterior materials to warm under the loading screen.
 	var show_all:=has_meta("loading_phase") or lens.projection!=Camera3D.PROJECTION_PERSPECTIVE
-	_show_frontage(show_all or street_sight.can_see(lens,map_size,WALL_HEIGHT))
+	_show_frontage(commercial!=null or show_all or street_sight.can_see(lens,map_size,WALL_HEIGHT))
 
 static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
 
-func configure_sampling() -> void:
-	# Avoid reallocating MSAA buffers and dropping temporal history on refresh.
-	if Video.fsr_available:Video.configure_room(surface,playable)
-	else:super.configure_sampling()
+func player_camera() -> bool:
+	return playable
+
+func _camera_visibility() -> void:
+	super._camera_visibility()
+	if not library:return
+	if camera_active():
+		Hitches.watch(self)
+		hardware.configure(self)
+	else:
+		Hitches.stop(self)
+		hardware.stop(self)
 
 func _ready() -> void:
 	chatter.turn.connect(diners.converse)
@@ -235,6 +218,9 @@ func _ready() -> void:
 	refresh_lighting()
 	library=load(LIBRARY).new(MODEL_ROOT)
 	library.resource_time=Hitches.record
+	room.relief=library.relief
+	room.set_notify_transform(true)
+	room.relief.align_room(room.global_transform)
 	wardrobe=load("res://runtime3d/wardrobe.gd")
 	appearance=load("res://runtime3d/appearance.gd")
 	gear=load("res://runtime3d/outfit_gear.gd").new(library)
@@ -268,6 +254,8 @@ func refresh_lighting() -> void:
 		library.refresh_surfaces()
 		finishes.refresh(library)
 		parlor_art.refresh_surfaces(library.relief)
+		interiors.refresh_surfaces(library.relief)
+		if commercial:commercial.refresh(library.relief)
 		if washroom.cabinet:washroom.cabinet.refresh_surfaces(library.relief)
 	Video.configure_reflections(lens.environment)
 	if playable and library:
@@ -283,9 +271,6 @@ func _configure_fixtures() -> void:
 	var mode:=int(Video.values.get("lighting",2))
 	var local_lights:=mode>0 and not overhead.is_empty()
 	var building:=not playable and not eye_view
-	last_meter=Vector2.INF
-	if not eye_view:fill_mix=0.
-	kitchen_fill=.30 if local_lights else .57
 	sunlight.visible=building
 	# Ultra contact rays point up to the fixtures in the live restaurant.
 	sunlight.rotation_degrees=Vector3(-54,-28,0) if building else Vector3(-90,0,0)
@@ -293,8 +278,12 @@ func _configure_fixtures() -> void:
 	if building:
 		fixture_fill=[.30,.37,.43]
 		lens.environment.ambient_light_color=Color("f6f9ff")
+	elif playable and not residential:
+		# One shared floor for all sightlines. The kitchen's stronger lamps
+		# stay on a separate circuit. Compensate when Performance omits them.
+		fixture_fill=[.25,.28,.32] if local_lights else [.48,.54,.60]
+		lens.environment.ambient_light_color=weather.indoor_bounce()
 	else:
-		# Low quality omits the fixture lights. Keep the room navigable.
 		fixture_fill=[.03,.072,.16] if local_lights else [.13,.22,.32]
 		lens.environment.ambient_light_color=weather.bounce
 	preview_dimmer(light_level)
@@ -343,7 +332,7 @@ func _downlight(at:Vector3,tint:Color,energy:float,reach:float,angle_deg:float,w
 	light.set_meta("base_energy",energy)
 	room.add_child(light)
 	overhead.append(light)
-	if not interiors.in_kitchen(at):house_lights.append(light)
+	if at.y>WALL_HEIGHT or not interiors.in_kitchen(at):house_lights.append(light)
 	if not wall:shadow_candidates.append(light)
 
 func place_lights(layout: Dictionary) -> void:
@@ -353,6 +342,11 @@ func place_lights(layout: Dictionary) -> void:
 	for lamp in overhead:lamp.free()
 	overhead.clear()
 	house_lights.clear()
+	if commercial:
+		for bulb in commercial.upper_pendants:_downlight(bulb,Color("ffdc9b"),2.15,2.54,36.)
+		for point in commercial.recessed:
+			if point.y<WALL_HEIGHT and interiors.in_kitchen(point):_downlight(point,Color("fffaf1"),3.05,4.25,62.)
+			else:_downlight(point,Color("fff2e3"),1.9,3.38,43.)
 	for obj in layout.objects:
 		if placed.has(obj.id) and placed[obj.id].has_meta("hanger"):
 			var fixture:Node3D=placed[obj.id]
@@ -460,7 +454,7 @@ static func center_furniture(model:Node3D,center:Vector3) -> void:
 	var lift:=float(model.get_meta("hanger",model.get_meta("base_height",0.)))
 	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))+Vector3.UP*lift
 
-func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
+func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=null,cover:Dictionary={}) -> void:
 	# Work in quarter-metres so opposite edge labels share a centre. The
 	# server's half-metre cells mark traversable centre lines, not jambs.
 	var spans:={}
@@ -477,20 +471,31 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
 			"glass":edge.wallStyleId=="glass-partition",
 			"solid":edge.openingType=="solid" and edge.wallStyleId!="glass-partition",
 			"axis":Vector2i(2,0) if normal.x==0. else Vector2i(0,2)}
+		if commercial:
+			# Doors can be saved from either side. Face daylight away from
+			# the enclosed tile even if the builder clicked from the yard.
+			var tile:=Vector2i(edge.x,edge.y)
+			var other:=tile+Vector2i(normal.x,normal.z)
+			spans[at].exterior=cover.has(tile)!=cover.has(other)
+			if cover.has(other) and not cover.has(tile):spans[at].normal=-normal
 	# Index by wall line once. Quarter-metre centres are always odd along
 	# the wall, even perpendicular to it, including opposite edge labels.
-	wall_cuts.clear()
+	var cuts:={}
 	for at:Vector2i in spans:
 		if not spans[at].open:continue
 		var horizontal:=at.x%2!=0
 		var row:=at.y if horizontal else -at.x-1
-		if not wall_cuts.has(row):wall_cuts[row]=PackedInt32Array()
-		wall_cuts[row].append((at.x if horizontal else at.y)>>1)
-	for row:int in wall_cuts:
-		wall_cuts[row]=DoorCuts.offsets(roundi((map_size.x if row>=0 else map_size.y)*2.),wall_cuts[row],doorway_fit)
-	weather.place_windows(self,spans)
-	street_sight.build(self,spans)
-	if playable and panels and map_size.x*map_size.y>=300.:
+		if not cuts.has(row):cuts[row]=PackedInt32Array()
+		cuts[row].append((at.x if horizontal else at.y)>>1)
+	for row:int in cuts:
+		cuts[row]=DoorCuts.offsets(roundi((map_size.x if row>=0 else map_size.y)*2.),cuts[row],doorway_fit)
+	if not preview:
+		wall_cuts=cuts
+		library.relief.place_walls(map_size,spans)
+		weather.place_windows(self,spans)
+		street_sight.build(self,spans)
+	elif commercial:weather.place_windows(self,spans,preview.position.y)
+	if playable and panels and not preview and map_size.x*map_size.y>=300.:
 		wall_occluder=panels.occluder(self,spans)
 	# An isolated door needs space on both sides of its centre for shoulders.
 	# Recess neighbouring panels by exactly what the frame takes. Merge
@@ -501,18 +506,28 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
 		if span.open and spans.get(at-step,{}).get("open",false):continue
 		var end:=at
 		while span.open and spans.get(end+step,{}).get("open",false):end+=step
-		var first:=_edge_offset(spans,at,-step)
-		var last:=_edge_offset(spans,end,step)
+		var first:=_cut_offset(cuts,at,-step)
+		var last:=_cut_offset(cuts,end,step)
 		var middle:=Vector2(at+end)*.125+Vector2(step)*.25*(last-first)
 		var normal: Vector3=span.normal
 		var inner:=middle.x>.01 and middle.x<map_size.x-.01 and middle.y>.01 and middle.y<map_size.y-.01
+		if commercial:inner=not span.exterior
 		var width:=.5+Vector2(end-at).length()*.25+first+last
 		var point:=Vector3(middle.x,0,middle.y)
 		var yaw:=atan2(-normal.x,-normal.z)
+		var exterior:=commercial!=null and street_room and not inner
 		var wall:Node3D
+		if preview:
+			if panels and span.solid and width==.5:wall=panels.panel(preview,span.key,point,yaw,exterior)
+			else:wall=place(preview,span.key,point,yaw)
+			if exterior:commercial.facade.append(wall)
+			wall.scale=Vector3(width/.5,WALL_HEIGHT/float(library.index[span.key].max[2]),1.)
+			if commercial:commercial.upper.back().spans.append([wall,normal])
+			continue
 		if panels and span.solid and width==.5:
-			wall=panels.panel(dressing,span.key,point,yaw)
+			wall=panels.panel(dressing,span.key,point,yaw,exterior)
 		else:wall=place(dressing,span.key,point,yaw)
+		if exterior:commercial.facade.append(wall)
 		# Only cut down opaque dividers. The actual service lintel has to
 		# clear hair, and kitchen staff must remain visible across the wall.
 		var height:=.98 if inner and not span.open else WALL_HEIGHT
@@ -547,10 +562,13 @@ func _see_through() -> void:
 		frame.faded=blocked
 
 func _edge_offset(_spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
+	return _cut_offset(wall_cuts,at,step)
+
+static func _cut_offset(cuts: Dictionary,at: Vector2i,step: Vector2i) -> float:
 	var row:=at.y if step.x else -at.x-1
-	if not wall_cuts.has(row):return 0.
+	if not cuts.has(row):return 0.
 	var i:=(at.x if step.x else at.y)>>1
-	return wall_cuts[row][i+1] if step.x+step.y>0 else -wall_cuts[row][i]
+	return cuts[row][i+1] if step.x+step.y>0 else -cuts[row][i]
 
 func floor_base() -> Mesh:
 	var box:=BoxMesh.new()
@@ -578,6 +596,8 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		if playable:fixture.erase("state")
 		fixtures.append(fixture)
 	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("iceMachine"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
+	if layout.has("site"):
+		signature=hash([signature,venue.get("name"),layout.site,layout.get("editLevel"),layout.get("belowCells"),layout.get("entrance")])
 	if signature==map_hash:return
 	fixed_shadows.stage(self,venue)
 	_stop_imports()
@@ -592,6 +612,7 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	bar_art.stations.clear()
 	bar_art.displayed.clear()
 	for old in dressing.get_children():old.free()
+	commercial=Commercial.new() if layout.has("site") else null
 	map_size=Vector2(layout.width,layout.height)*.5
 	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
 	if map_size==Vector2.ZERO:return
@@ -599,13 +620,21 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		imports=RoomImports.new()
 		imports.prepare(self,layout.objects)
 		library.prepared_geometry=imports.take
-	var base:=MeshInstance3D.new()
-	base.mesh=floor_base()
-	dressing.add_child(base)
-	base.position=Vector3(focus.x,-.119,focus.z)
+	var slab:=floor_base() if not commercial else null
+	if slab:
+		var base:=MeshInstance3D.new()
+		base.mesh=slab
+		dressing.add_child(base)
+		base.position=Vector3(focus.x,-.119,focus.z)
 	var panels=preload("res://scripts/wall_tiles.gd").new() if playable else null
 	var finishes_for_room:=surface_finishes(layout,venue)
-	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels)
+	if commercial:
+		commercial.start(self,layout,venue,finishes_for_room)
+		# The district can stage the public layout without a shift snapshot.
+		if street_room and layout.has("lot"):
+			load_supplies()
+			set_frontage(venue.get("frontage",{}),layout.get("parking",[]),layout.get("outside",[]),layout.lot,layout.get("restaurantId",""))
+	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels,null,commercial.roof if commercial else {})
 	for zone in layout.get("rooms",[]):
 		var plaque:=Node3D.new()
 		dressing.add_child(plaque)
@@ -625,18 +654,19 @@ func _stop_imports() -> void:
 		imports.cancel()
 		imports=null
 
-func _fixture(obj:Dictionary) -> void:
+func _fixture(obj:Dictionary,storey:Node3D=null) -> Node3D:
 	var code: String=ids.get(obj.definitionId,"")
-	if code.is_empty():return
+	if code.is_empty():return null
 	var key:=code+("-alt" if obj.get("variant","")=="alternate" else "")
 	var footprint: Array=library.index[key].footprint
 	var size_cells:=Vector2(obj.get("width",footprint[0]),obj.get("height",footprint[1]))
 	if int(obj.rotation)%180==90:size_cells=Vector2(size_cells.y,size_cells.x)
 	var center:=Vector3(obj.x+size_cells.x*.5,0,obj.y+size_cells.y*.5)*.5
 	var yaw:float=-deg_to_rad(obj.rotation)
-	var model:=place_furniture(dressing,obj.definitionId,center,obj)
+	var model:=place_furniture(storey if storey else dressing,obj.definitionId,center,obj)
 	model.rotation.y=yaw
 	if model.has_meta("seat_offset"):center_furniture(model,center)
+	if storey:return model
 	placed[obj.id]=model
 	if obj.definitionId=="bar-well":bar_art.stations[obj.id]=model.get_meta("rail")
 	if obj.has("tabletop"):
@@ -645,6 +675,7 @@ func _fixture(obj:Dictionary) -> void:
 			var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 			part.name="Tabletop"
 	if not playable and obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
+	return model
 
 # Budget furnishing on approach, one phase per frame for the heavier pieces.
 # Editor and live floor builds drain the same work synchronously.
@@ -673,14 +704,21 @@ func furnish_slice(budget:int) -> bool:
 		if budget:return false
 	if prepared_room.phase==1:
 		if not prepared_room.has("tiles"):
+			if commercial:
+				if not commercial.advance(self,layout,until if budget else 0):return false
+				commercial.ground_lights(self)
 			place_lights(layout)
 			prepared_room.tiles=preload("res://scripts/floor_tiles.gd").new()
+			if commercial and street_room:
+				prepared_room.tiles.cover=commercial.roof
+				prepared_room.tiles.district=true
 			if budget and Time.get_ticks_usec()>=until:return false
 		if prepared_room.panels and not prepared_room.panels.advance(self,until if budget else 0):return false
 		prepared_room.phase=2
 		if budget:return false
 	if prepared_room.phase==2:
 		if not prepared_room.tiles.advance(self,prepared_room.finishes.cells,until if budget else 0):return false
+		if commercial and street_room:commercial.light_facade()
 		prepared_room.phase=3
 		if budget:return false
 	if shadow_owner and eye_view and not fixed_shadows.ensure(self,until if budget else 0):return false
@@ -756,7 +794,7 @@ func camera_input(event: InputEvent) -> bool:
 			return true
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var old:=on_floor(event.position)
-			zoom=clampf(zoom*(.87 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.15),.24,zoom_limit)
+			zoom=clampf(zoom*(.87 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.15),zoom_min,zoom_limit)
 			refresh_camera()
 			pan+=old-on_floor(event.position)
 			refresh_camera()
@@ -859,6 +897,7 @@ static func landform(art,paint:ShaderMaterial,cache:Dictionary,kind:String,varia
 
 func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,restaurant_id:="") -> void:
 	var signature:=hash([map_size,items,bays,props,site,restaurant_id])
+	if commercial:signature=hash([signature,commercial.level])
 	site_width=float(site.get("width",map_size.x*2))*.5
 	site_depth=float(site.get("height",map_size.y*2))*.5
 	street=float(site.get("street",map_size.y))
@@ -867,15 +906,16 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 		focus.z=(map_size.y+lot_depth())*.5
 		return
 	frontage_hash=signature
-	if street_room:return # Street and parking are already present in this world.
-	scenery.rebuild(self,site,Vector2(site_width,site_depth))
+	if street_room and not commercial:return # Starter street parking lives in the district.
+	if not street_room:scenery.rebuild(self,site,Vector2(site_width,site_depth))
 	for previous in lot.get_children():previous.free()
 	parked.clear()
 	mounts.clear()
 	outside.clear()
 	obstacles.clear()
-	if not bays.is_empty():
-		lot_block(Vector3(site_width,.15,site_depth),Vector3(site_width*.5,-.112,site_depth*.5),Color("897864"))
+	if (commercial and not commercial.level) or not bays.is_empty():
+		if commercial:scenery.commercial_ground(lot,Vector2(site_width,site_depth),bays)
+		else:lot_block(Vector3(site_width,.15,site_depth),Vector3(site_width*.5,-.112,site_depth*.5),Color("897864"))
 		var land:Dictionary={}
 		for ob in site.get("obstacles",[]):
 			var variant:=1-int(ob.x*2+ob.z*2)%2
@@ -890,15 +930,16 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 			preload("res://scripts/vehicle_art.gd").contact(contact,footprint,.001,true)
 			obstacle.position+=Vector3(ob.x,-.028,ob.z)
 			obstacles[ob.id]=obstacle
-		for i in ceili(site_width):
-			lot_block(Vector3(.018,.008,site_depth),Vector3(i,-.034,site_depth*.5),Color("746354"))
-		for i in ceili(site_depth):
-			lot_block(Vector3(site_width,.008,.018),Vector3(site_width*.5,-.034,i),Color("746354"))
-		lot_block(Vector3(site_width,.08,.38),Vector3(site_width*.5,-.049,site_depth+.19),Color("ccbf9e"))
-		if map_size.x>0:lot_block(Vector3(map_size.x,.09,.91),Vector3(map_size.x*.5,.017,map_size.y+.46),Color("b6b2a7"))
+		if not commercial:
+			for i in ceili(site_width):
+				lot_block(Vector3(.018,.008,site_depth),Vector3(i,-.034,site_depth*.5),Color("746354"))
+			for i in ceili(site_depth):
+				lot_block(Vector3(site_width,.008,.018),Vector3(site_width*.5,-.034,i),Color("746354"))
+			lot_block(Vector3(site_width,.08,.38),Vector3(site_width*.5,-.049,site_depth+.19),Color("ccbf9e"))
+			if map_size.x>0:lot_block(Vector3(map_size.x,.09,.91),Vector3(map_size.x*.5,.017,map_size.y+.46),Color("b6b2a7"))
 		for p in props:
 			if not supply_index.has(p.sku):continue
-			var prop:=mounted_art(lot,p.sku,Vector3(p.x,-.029,p.z))
+			var prop:=mounted_art(lot,p.sku,Vector3(p.x,0. if commercial else -.029,p.z))
 			prop.rotation.y=-deg_to_rad(p.rotation)
 			outside[p.id]=prop
 		for bay in bays:
@@ -907,33 +948,48 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 			var idx:=int(bay.index)
 			var key:=str(idx)+"/"
 			if not supply_index.has(bay.space):continue
-			lot_block(Vector3(3.985,.07,8.6),Vector3(x,-.046,z+4.3),Color("59616a"))
-			var marking:=mounted_art(lot,bay.space,Vector3(x,0,z+4.65),true)
+			var parent:=lot
+			var front_z:float=bay.get("frontZ",1.43)
+			var side_x:float=bay.get("sideX",1.48)
+			if commercial:
+				if bay.get("blocked",false):continue
+				parent=Node3D.new()
+				lot.add_child(parent)
+				parent.name="Parking%d"%idx
+				var span:=Vector2(8.5,4.) if int(bay.rotation)%180 else Vector2(4.,8.5)
+				parent.position=Vector3(bay.x+span.x,0.,bay.y+span.y)*.5
+				parent.rotation.y=-deg_to_rad(bay.rotation)
+				x=0.
+				z=-4.25
+				side_x=1.48
+			else:lot_block(Vector3(3.985,.07,8.6),Vector3(x,-.046,z+4.3),Color("59616a"))
+			var marking:=mounted_art(parent,bay.space,Vector3(x,0,z+4.65),true)
 			marking.scale=Vector3(1.40,.1,1.36)
 			mounts[key+"space"]=marking
 			if supply_index.has(bay.front):
-				mounts[key+"front"]=mounted_art(lot,bay.front,Vector3(x,.01,z+bay.frontZ))
+				mounts[key+"front"]=mounted_art(parent,bay.front,Vector3(x,.01,z+front_z))
 			if supply_index.has(bay.side):
-				mounts[key+"side"]=mounted_art(lot,bay.side,Vector3(bay.sideX,.01,z+bay.frontZ),true)
-			var occupant: String=bay.vehicle if bay.vehicle else "driver"+str(int(bay.index))
+				mounts[key+"side"]=mounted_art(parent,bay.side,Vector3(side_x,.01,z+front_z),true)
+			var occupant: String=bay.vehicle if bay.get("vehicle","") else "driver"+str(int(bay.index))
 			var sku: String=items.get(occupant,"")
 			if supply_index.has(sku):
-				var front: float=z+bay.noseZ+supply_index[sku].size[0]*.5
+				var front: float=z+bay.get("noseZ",1.78)+supply_index[sku].size[0]*.5
 				# Display and fleet cars stay tied to this business. Commuters
 				# bring their own color even if their assigned bay changes.
 				var paint_seed:=int(items.get("paintSeeds",{}).get(occupant,0))
 				if occupant in ["display","fleet"]:
 					paint_seed=preload("res://runtime3d/coach_finish.gd").business_seed(restaurant_id,sku)
-				parked[occupant]=mounted_art(lot,sku,Vector3(x,.015,front),true,paint_seed)
+				parked[occupant]=mounted_art(parent,sku,Vector3(x,.015,front),true,paint_seed)
 				preload("res://scripts/vehicle_art.gd").damage(parked[occupant],int(items.get("damage",{}).get(occupant,0)))
 				preload("res://scripts/vehicle_art.gd").identify(parked[occupant],items.get("plateIds",{}).get(occupant,""))
-		if map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
+		if not commercial and map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
 			var sign_node:=mounted_art(lot,items.sign,Vector3(minf(map_size.x,site_width)*.5,.075,map_size.y+.46))
 			if supply_index[items.sign].recipe in ["open","blade"]:
 				sign_node.position.y+=1.38
 				lot_block(Vector3(.06,1.40,.06),sign_node.position-Vector3(0,.69,.03),Color("41484f"))
 			parked.sign=sign_node
 		renderer.contours.clear()
+	if commercial and street_room:Commercial.sunlit(lot)
 	if playable:scenery.track_frontage(self)
 	focus.z=(map_size.y+lot_depth())*.5
 	refresh_camera()
@@ -941,10 +997,15 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 func lot_depth() -> float:
 	return maxf(0.,site_depth-map_size.y)
 
-func update_snapshot(data: Dictionary,local_id:="") -> void:
-	if data.get("layout",{}).is_empty():return
+func update_snapshot(data: Dictionary,local_id:="",keep_crew:=false,stream_arrivals:=false) -> void:
+	var admit:=arrivals.begin(stream_arrivals and playable and not residential and not keep_crew)
+	if data.get("layout",{}).is_empty():
+		arrivals.refresh({})
+		return
+	if street_room and data.get("restaurant",{}).has("guestParking"):
+		guest_parking_changed.emit(data.restaurant.guestParking)
 	mirrors.viewer_id=local_id
-	if playable and is_inside_tree():Hitches.watch(self)
+	if camera_active():Hitches.watch(self)
 	var sample:=Time.get_ticks_usec()
 	# Only orient a new shift once. A queue at the usual north door would
 	# otherwise be hidden behind a full-height wall throughout prep.
@@ -966,7 +1027,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}),str(data.layout.get("restaurantId","")))
 	if playable:weather.update(self,shift.get("service",{}))
 	sample=Hitches.record(&"interior",sample)
-	diners.sync(self,data)
+	diners.sync(self,data,admit)
 	if playable:lobby.sync(self,data)
 	sample=Hitches.record(&"sync_guests",sample)
 	events.sync(self,data)
@@ -978,47 +1039,14 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 	if not residential:ice_machine.sync(self,data)
 	Hitches.record(&"ice_sync",prop_time)
 	sample=Hitches.record(&"props_kitchen",sample)
-	var seen: Dictionary={}
-	var loads:={}
-	var trays:=serving_trays.loads(data)
-	if playable:serving_trays.sync_stacks(self,data,trays)
-	for tub in data.get("busTubs",[]):loads[tub.workerId]=int(loads.get(tub.workerId,0))+int(tub.pieces)
-	for p in data.get("presences",[]):
-		var id: String=p.characterId
-		seen[id]=true
-		var kit: Array=p.get("equippedItemIds",[])
-		var signature:=hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
-		if actors.has(id) and signature!=actors[id].signature:
-			GuestView.unseat(self,actors[id])
-			serving_trays.clear(actors[id])
-			actors[id].actor.free()
-			actors.erase(id)
-		var point:=Vector3(p.x,0,p.y)*.5
-		if not actors.has(id):
-			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"path":[],"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
-			actors[id].actor.rotation.y=actors[id].yaw
-		BusTub.sync(self,actors[id],int(loads.get(id,0)))
-		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
-		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
-		if p.get("washingUntil"):
-			actors[id].wash_until=Time.get_ticks_msec()+int(p.washingUntil)-int(data.serverTime)
-		else:actors[id].erase("wash_until")
-		for hit in data.layout.get("impacts",[]):
-			if hit.id==id:
-				actors[id].stumble={"until":Time.get_ticks_msec()+int(hit.until-data.serverTime),"fall":hit.fall}
-		if Vector2(p.directionX,p.directionY).length()>.05:
-			actors[id].yaw=atan2(p.directionX,p.directionY)
-	for id in actors.keys():
-		if not seen.has(id):
-			GuestView.unseat(self,actors[id])
-			serving_trays.clear(actors[id])
-			actors[id].actor.free()
-			actors.erase(id)
-	coworkers.sync(self,data)
+	if not keep_crew:
+		_sync_players(data,local_id)
+		coworkers.sync(self,data,admit)
+	arrivals.refresh(data)
 	if playable:equipment.sync(self,data,local_id)
 	Hitches.record(&"sync_staff",sample)
-	GuestView.seat_players(self,data)
-	seen.clear()
+	if not keep_crew:GuestView.seat_players(self,data)
+	var seen: Dictionary={}
 	for incident in data.get("incidents",[]):
 		# Spills have a footprint and an exact ticket hit area in floor_events.
 		if "spill" in str(incident.type):continue
@@ -1038,10 +1066,10 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 func set_look(worker:String,angles:Vector2) -> void:
 	if actors.has(worker):actors[worker].look=angles
 
-func predict(worker: String,point: Vector2,direction: Vector2) -> void:
+func predict(worker: String,point: Vector2,direction: Vector2,elevation:=0.) -> void:
 	if not actors.has(worker):return
 	var entry: Dictionary=actors[worker]
-	entry.goal=Vector3(point.x,0,point.y)*.5
+	entry.goal=Vector3(point.x*.5,elevation,point.y*.5)
 	if direction.length()>.05:entry.yaw=atan2(direction.x,direction.y)
 
 func _process(delta: float) -> void:
@@ -1053,13 +1081,16 @@ func _process(delta: float) -> void:
 	elapsed+=delta
 	# Start during prep. Once guests arrive, LiveDiners continues the same
 	# queue on a diner rig. No extra model is loaded just to prepare it.
-	if playable and actors and not diners.guests and (not diners.outfits.initialized or diners.outfits.pending):
+	if playable and actors and not arrivals.pending and not diners.guests and (not diners.outfits.initialized or diners.outfits.pending):
 		var now:=Time.get_ticks_msec()
 		if now>=diners.outfits.next_step:
 			var rig:Node3D=actors.values().front().actor
 			if rig.has_method("cache_part"):diners.outfits.warm(self,rig,now)
 			sample=Hitches.record(&"guest_wardrobe",sample)
-	diners.animate(self,delta)
+	if arrivals.pending:
+		arrivals.advance(self)
+		sample=Time.get_ticks_usec()
+	diners.animate(self,delta,null,arrivals.pending.is_empty())
 	if playable:lobby.tick(self,delta)
 	sample=Hitches.record(&"animate_guests",sample)
 	if playable:chatter.update(self,delta)
@@ -1067,6 +1098,75 @@ func _process(delta: float) -> void:
 	if is_instance_valid(guest_view):guest_view.hide_floor_markers()
 	coworkers.animate(self,delta)
 	if is_instance_valid(guest_view) and equipment.held:equipment.update(self,mirrors.viewer_id)
+	_animate_players(delta)
+	sample=Hitches.record(&"animate_staff",sample)
+	washroom.animate(self,delta)
+	if playable:
+		mirrors.update(self,delta,lens.environment.ssr_enabled or (Video.rt_mask()&4)!=0)
+		if reflections.texture:reflections.update(self,delta)
+		if hardware.effect:
+			sample=Hitches.record(&"doors_visibility",sample)
+			hardware.update(self,delta)
+			sample=Hitches.record(&"rt_scene",sample)
+	breaks.animate(self,delta)
+	grill.animate(delta)
+	_see_through()
+	Hitches.record(&"doors_visibility",sample)
+
+func _street_ids(data:Dictionary) -> Dictionary:
+	var aliases:={}
+	for party in data.get("parties",[]):
+		if party.get("kind")!="player":continue
+		var key:String=appearance.public_party(party.id)
+		if party.get("guestCharacterId"):aliases[party.guestCharacterId]=key+"/1"
+		for seat in party.get("guestSeats",[]):
+			aliases[seat.characterId]=key+"/"+str(int(seat.seat))
+	for slot in data.get("dutySlots",[]):
+		if slot.get("occupantCharacterId"):
+			aliases[slot.occupantCharacterId]=str(slot.roleId)+"-"+str(int(slot.slotIndex))
+	return aliases
+
+func _sync_players(data:Dictionary,local_id:String) -> void:
+	var seen: Dictionary={}
+	var aliases:=_street_ids(data) if street_room and local_id else {}
+	var loads:={}
+	var trays:=serving_trays.loads(data)
+	if playable:serving_trays.sync_stacks(self,data,trays)
+	for tub in data.get("busTubs",[]):loads[tub.workerId]=int(loads.get(tub.workerId,0))+int(tub.pieces)
+	for p in data.get("presences",[]):
+		var id: String=p.characterId
+		seen[id]=true
+		var kit: Array=p.get("equippedItemIds",[])
+		var signature:=hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,"" if street_room else p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
+		if actors.has(id) and signature!=actors[id].signature:
+			GuestView.unseat(self,actors[id])
+			serving_trays.clear(actors[id])
+			actors[id].actor.free()
+			actors.erase(id)
+		var point:=Vector3(p.x*.5,float(p.get("elevation",0.)),p.y*.5)
+		if not actors.has(id):
+			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"path":[],"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
+			actors[id].actor.rotation.y=actors[id].yaw
+		if street_room:actors[id].street_key=aliases.get(id,"") if id!=local_id else ""
+		BusTub.sync(self,actors[id],int(loads.get(id,0)))
+		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
+		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
+		if p.get("washingUntil"):
+			actors[id].wash_until=Time.get_ticks_msec()+int(p.washingUntil)-int(data.serverTime)
+		else:actors[id].erase("wash_until")
+		for hit in data.layout.get("impacts",[]):
+			if hit.id==id:
+				actors[id].stumble={"until":Time.get_ticks_msec()+int(hit.until-data.serverTime),"fall":hit.fall}
+		if Vector2(p.directionX,p.directionY).length()>.05:
+			actors[id].yaw=atan2(p.directionX,p.directionY)
+	for id in actors.keys():
+		if not seen.has(id):
+			GuestView.unseat(self,actors[id])
+			serving_trays.clear(actors[id])
+			actors[id].actor.free()
+			actors.erase(id)
+
+func _animate_players(delta:float) -> void:
 	for entry in actors.values():
 		var actor=entry.actor
 		if entry.has("seat"):
@@ -1094,19 +1194,6 @@ func _process(delta: float) -> void:
 		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
 		elif entry.has("serving"):serving_trays.pose(self,entry)
 		if entry.has("stumble"):_stumble(entry)
-	sample=Hitches.record(&"animate_staff",sample)
-	washroom.animate(self,delta)
-	if playable:
-		mirrors.update(self,delta,lens.environment.ssr_enabled or (Video.rt_mask()&4)!=0)
-		if reflections.texture:reflections.update(self,delta)
-		if hardware.effect:
-			sample=Hitches.record(&"doors_visibility",sample)
-			hardware.update(self,delta)
-			sample=Hitches.record(&"rt_scene",sample)
-	breaks.animate(self,delta)
-	grill.animate(delta)
-	_see_through()
-	Hitches.record(&"doors_visibility",sample)
 
 func _exit_tree() -> void:
 	_stop_imports()

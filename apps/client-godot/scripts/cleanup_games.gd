@@ -6,6 +6,7 @@ const WASTE := [["Apple core","Banana peel","Carrot tops"],["Soda can","Glass bo
 const PARTS := ["Drive gear","Pump impeller","Mesh filter"]
 const REFILLS := ["Soap cartridge","Towel stack","Paper roll"]
 const DISPENSERS := ["Hand soap","Paper towels","Toilet paper"]
+const STOCK_KEYS:=["soap","towels","paper"]
 const AMBER := Color("ffb84d")
 const Sorter=preload("res://scripts/drag_sort.gd")
 const SOCKET:=Vector2(280,267)
@@ -24,9 +25,21 @@ var last_angle:=0.
 var cursor_part:=0
 var wrong_slot:=-1
 var wrong_until:=0.
+var stock:Dictionary={}
+
+func restroom_levels(levels:Dictionary) -> void:
+	if _kind!="restock" or stock==levels:return
+	stock=levels.duplicate()
+	queue_redraw()
+
+func quantity(slot:int) -> int:
+	var capacity:=maxi(1,int(stock.get("capacity",24)))
+	if sorting.drops.has(slot):return capacity
+	return clampi(int(stock.get(STOCK_KEYS[_order[slot]],capacity)),0,capacity)
 
 func setup(challenge: Dictionary, phase: int) -> void:
 	super.setup(challenge,phase)
+	stock={}
 	focus_mode=FOCUS_ALL
 	held_part=-1
 	installed=-1
@@ -189,6 +202,13 @@ func _restock() -> void:
 			draw_arc(center-Vector2(0,13),33,0,TAU,32,Color("8ab1ba"),3,true)
 			_label("+",center.x-32,center.y-1,64,36,ICE)
 		_round(Rect2(center+Vector2(-63,67),Vector2(126,12)),INK,6)
+		if stock:
+			var capacity:=maxi(1,int(stock.get("capacity",24)))
+			var count:=quantity(i)
+			var percent:=float(count)/capacity
+			var color:Color=MINT if loaded or percent>.5 else AMBER if count else Color("e56148")
+			if count:_round(Rect2(center+Vector2(-61,69),Vector2(122.*percent,8)),color,4)
+			_label("%d / %d"%[count,capacity],slot.position.x,435,slot.size.x,18,INK)
 		_label(DISPENSERS[_order[i]],slot.position.x,407,slot.size.x,23)
 	if sorting.dragging>=0:
 		_refill(_order[sorting.items[sorting.dragging]],sorting.point)

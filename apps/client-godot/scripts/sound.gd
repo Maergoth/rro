@@ -7,11 +7,11 @@ const Records=preload("res://scripts/soundtrack.gd")
 const MUSIC := ["awning","blueprint","service"]
 const EFFECTS := ["tap","back","page","select","credit","complete","miss","door","alert","rank",
 	"chop","build","ceramic","glass","paper","sponge","splash","sizzle","pour","wrench","bin",
-	"scour","sweep","vacuum","fish_caught",
+	"scour","sweep","vacuum","fish_caught","soda_pour","bottle_pour","ice_drop","shaker",
 	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
 	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
 const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,"fish_caught":.72,
-	"scour":.44,"sweep":.50,"vacuum":.36,
+	"scour":.44,"sweep":.50,"vacuum":.36,"soda_pour":.33,"bottle_pour":.35,"ice_drop":.55,"shaker":.38,
 	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
 	"handwash":.54,"bucket":.93,"wind":.25,"timer":.47,"sponge":.72,"splash":.68}
 const COOLDOWN := {"alert":600,"wind":100,"tap":50,"chop":50,"sponge":128,"splash":140,"ceramic":55,
@@ -209,6 +209,9 @@ func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
 	player.play()
 
 func play_effect(key: String) -> void:
+	if key in ["pour","soda_pour","bottle_pour"]:
+		end_pour()
+		last_fx.erase(key)
 	if not _allow(key):return
 	var player:=voices[voice]
 	voice=(voice+1)%voices.size()
@@ -246,7 +249,7 @@ func receipt(result:Dictionary) -> void:
 
 func end_pour() -> void:
 	for player in voices:
-		if player.playing and player.stream==library.get("pour"):player.stop()
+		if player.playing and player.stream in [library.get("pour"),library.get("soda_pour"),library.get("bottle_pour")]:player.stop()
 
 func warnings(snapshot: Dictionary,id: String) -> void:
 	var names:=PackedStringArray()

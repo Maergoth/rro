@@ -3,7 +3,7 @@ extends RefCounted
 ## glazed dishes use separate slopes. Only bites and aging need overrides.
 const Look=preload("res://runtime3d/look_render.gd")
 const SERVED=preload("res://scripts/held_food.gdshader")
-enum {BASE,CHILLED,LIQUID,FOAM,GARNISH,SEARED,FLAKE,BAKED,PRODUCE,GLAZE}
+enum {BASE,CHILLED,LIQUID,FOAM,GARNISH,SEARED,FLAKE,BAKED,PRODUCE,GLAZE,CERAMIC}
 static var common:WeakRef
 static var live:Dictionary={}
 

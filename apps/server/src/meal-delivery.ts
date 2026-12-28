@@ -1,4 +1,5 @@
 import {newId} from "./database.js";
+import type {CookFinish} from "./grill-cooking.js";
 import {orderStakes} from "./guest-experience.js";
 import {courseDish} from "./menu.js";
 import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime} from "./plate-timing.js";
@@ -63,6 +64,63 @@ export function recordHeat(db:Database,task:Ticket,context:Context){
     .run(duration,task.id);
 }
 
+// Keep the measured grill result separate from the guest's request. A
+// replacement for original plate 2 is physical plate 1 on its new tray.
+export function setCookFinishes(db:Database,party:string,c:Context){
+  const rows=db.prepare(`SELECT context_json->>'plate' plate,context_json->>'cookFinish' finish
+    FROM service_tasks WHERE party_id=? AND activity_id='cook-heat-control' AND state='completed'
+      AND context_json->>'guestChallenge' IS NULL AND context_json->>'calledAt' IS ?
+      AND context_json->>'dinnerTray' IS ? AND coalesce(context_json->>'course',1)=?
+      AND coalesce(context_json->>'recook',0)=? ORDER BY rowid`)
+    .all(party,c.calledAt==null?null:Number(c.calledAt),Number(c.dinnerTray)||null,Number(c.course??1),Number(!!c.recook));
+  const finishes=Array<CookFinish|null>(c.quantity===2?2:1).fill(null);
+  for(const row of rows){
+    const index=Number(row.plate??1)-1;
+    if(index>=0 && index<finishes.length)finishes[index]=row.finish as CookFinish|null;
+  }
+  if(finishes.some(Boolean))c.cookFinishes=finishes;
+}
+
+type CookedPlate={plate:number;readyAt:number|null;cookMs:number;holdingClock:boolean;
+  execution:number;freshness:number;thicknessPct:number};
+type Batch={plates:CookedPlate[];platedAt:number|undefined};
+
+// The kitchen records stay with their original sale. Only when runners
+// exchange matching batches do we need a snapshot of the physical food.
+export function cookedBatch(db:Database,party:string,context:Context):Batch{
+  if(context.exchangedBatch)return context.exchangedBatch as Batch;
+  const course=Number(context.course??1);
+  const remade=context.recook===true;
+  const rows=db.prepare(`SELECT activity_id,completed_at,context_json,score_total,action_count FROM service_tasks
+    WHERE party_id=? AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND state='completed'
+      AND json_extract(context_json,'$.guestChallenge') IS NULL
+      AND json_extract(context_json,'$.calledAt') IS ?
+      AND json_extract(context_json,'$.dinnerTray') IS ?
+      AND COALESCE(json_extract(context_json,'$.course'),1)=?
+      AND COALESCE(json_extract(context_json,'$.recook'),0)=?
+    ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),Number(context.dinnerTray)||null,course,Number(remade));
+  const latest=new Map<number,(typeof rows)[number]>();
+  let inspection:number|undefined;
+  let platedAt:number|undefined;
+  for(const row of rows){
+    if(row.activity_id==="chef-plate-inspection"){
+      if(context.extra && row.completed_at!=null && JSON.parse(String(row.context_json)).extra===context.extra)
+        platedAt=Number(row.completed_at);
+      if(row.action_count)inspection=Number(row.score_total)/Number(row.action_count);
+    }else latest.set(Number(JSON.parse(String(row.context_json)).plate??1),row);
+  }
+  const plates:CookedPlate[]=[];
+  for(const [plate,row] of latest){
+    const c=JSON.parse(String(row.context_json));
+    plates.push({plate,readyAt:row.completed_at==null?null:Number(row.completed_at),
+      cookMs:Number(c.originalCookMs??recipeTime(context.menuId,course,context.tomato).cookMs),
+      holdingClock:!!c.holdingClock,execution:inspection!==undefined && row.action_count
+        ? Math.round((inspection+Number(row.score_total)/Number(row.action_count))/2) : 90,
+      freshness:Number(c.freshness??100),thicknessPct:Number(c.thicknessPct??0)});
+  }
+  return {plates,platedAt};
+}
+
 // Run inside the delivery transaction. A return is a decision by the diner
 // who received that plate. Only the result of that decision goes on the wire.
 export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
@@ -74,45 +132,29 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   const remade=context.recook===true;
   const target=Number(context.targetSeconds)*1000;
   const wait=mealWait(at-Number(context.orderedAt),target,Number(context.stakesCents??0),Number(context.priorWaitPenalty??0));
-  const rows=db.prepare(`SELECT activity_id,completed_at,context_json,score_total,action_count FROM service_tasks
-    WHERE party_id=? AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND state='completed'
-      AND json_extract(context_json,'$.guestChallenge') IS NULL
-      AND json_extract(context_json,'$.calledAt') IS ?
-      AND json_extract(context_json,'$.dinnerTray') IS ?
-      AND COALESCE(json_extract(context_json,'$.course'),1)=?
-      AND COALESCE(json_extract(context_json,'$.recook'),0)=?
-    ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),Number(context.dinnerTray)||null,course,Number(remade));
+  const {plates,platedAt}=cookedBatch(db,party,context);
   const diners=db.prepare("SELECT standards,attention_roll FROM guest_standards WHERE party_id=? ORDER BY seat").all(party);
   const returned:number[]=[];
+  const returnedSeats:number[]=[];
   const thinCuts:number[]=[];
   let loss=0,ageLoss=0;
-  const latest=new Map<number,(typeof rows)[number]>();
-  let inspection:number|undefined;
-  let platedAt:number|undefined;
-  for(const row of rows){
-    if(row.activity_id==="chef-plate-inspection"){
-      if(context.extra && row.completed_at!=null && JSON.parse(String(row.context_json)).extra===context.extra)
-        platedAt=Number(row.completed_at);
-      if(row.action_count)inspection=Number(row.score_total)/Number(row.action_count);
-    }else latest.set(Number(JSON.parse(String(row.context_json)).plate??1),row);
-  }
-  if(platedAt!=null && !latest.size)loss=lampPenalty(at-platedAt,0,true);
-  for(const row of latest.values()){
-    const plate=JSON.parse(String(row.context_json));
-    const seat=Number(plate.plate??1);
+  if(platedAt!=null && !plates.length)loss=lampPenalty(at-platedAt,0,true);
+  for(const plate of plates){
+    const seat=plate.plate;
     const original=(context.replacing as number[]|undefined)?.[seat-1]??seat;
     // Player visits and legacy tickets without profiles use neutral standards.
     const diner=(context.seatPlan as {targets?:number[]})?.targets?.[seat-1]??original;
     const guest=diners[(diner-1)%Math.max(1,diners.length)];
     const standards=Number(guest?.standards??50);
-    const age=Math.max(0,at-Number(row.completed_at??at));
-    const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course,context.tomato).cookMs);
-    const execution=inspection!==undefined && row.action_count
-      ? Math.round((inspection+Number(row.score_total)/Number(row.action_count))/2) : 90;
-    const quality=Math.round(execution*Number(plate.freshness??100)/100);
+    const age=Math.max(0,at-(plate.readyAt??at));
+    const {cookMs:cook,execution}=plate;
+    const quality=Math.round(execution*plate.freshness/100);
     ageLoss+=execution-quality;
     loss+=lampPenalty(age,cook,!!plate.holdingClock);
-    if(group.kind!=="friend" && needsRefire(age,cook,standards,quality))returned.push(original);
+    if(group.kind!=="friend" && needsRefire(age,cook,standards,quality)){
+      returned.push(original);
+      returnedSeats.push(diner);
+    }
     else if(group.kind!=="friend" && standards>75 && Number(plate.thicknessPct)<0){
       // Reuse this diner's hidden attention roll, so a retry cannot reroll
       // the complaint. A modest shortfall is much easier to overlook.
@@ -132,7 +174,7 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   const replacing=returned.slice(0,capacity);
   const returnedPlates=replacing.length,unavailablePlates=returned.length-returnedPlates;
   const result={lampLoss,...wait,returnedPlates,unavailablePlates,...(freshnessLoss?{freshnessLoss}:{}),
-    ...(thinCuts.length?{thinCuts}:{})};
+    ...(thinCuts.length?{thinCuts}:{}),...(returnedSeats.length?{returnedSeats}:{})};
   db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?) WHERE id=?`)
     .run(JSON.stringify({...result,sentBack:returnedPlates>0,...(returned.length?{returnedIndices:returned}:{})}),id);
   const damage=Math.max(Math.ceil((lampLoss+freshnessLoss)/2),unavailablePlates?16:0)+4*thinCuts.length;

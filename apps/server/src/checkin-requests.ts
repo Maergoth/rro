@@ -21,7 +21,7 @@ function canReplace(db:Database,restaurant:string,shift:string,menuId:string,boa
 
 // The person who spoke to the diner owns the follow-up, even across a
 // disconnect. Never generate a complaint about an undelivered or cleared item.
-export function requestAtTable(db:Database,shift:string,party:string,worker:string,roll=randomInt(100),preferred=randomInt(2)){
+export function checkInPlate(db:Database,shift:string,party:string,away=new Set<number>()){
   const row=db.prepare(`SELECT p.table_label,p.satisfaction,p.size,s.restaurant_id,t.id,t.context_json
     FROM parties p JOIN service_shifts s ON p.service_shift_id=s.id JOIN service_tasks t ON t.party_id=p.id
     WHERE p.id=? AND s.id=? AND p.party_kind='npc' AND p.special_guest!='friend' AND p.unbussed_covers>0
@@ -35,12 +35,28 @@ export function requestAtTable(db:Database,shift:string,party:string,worker:stri
   if(c.recook || c.spilled || c.sentBack || c.extra || c.tomato || c.reorderStage || c.unavailablePlates)return;
   const dish=recipeItem(c.menuId,c.board);
   if(!dish || dish.kind!=="main")return;
-  const seat=Number(c.seatPlan?.targets?.[0]??1);
-  const standards=Number(db.prepare("SELECT standards FROM guest_standards WHERE party_id=? AND seat=?").get(party,seat)?.standards??50);
+  const expectations=new Map(db.prepare("SELECT seat,standards FROM guest_standards WHERE party_id=?")
+    .all(party).map(r=>[Number(r.seat),Number(r.standards)]));
+  const diners=Array.from({length:Math.min(Number(row.size),Number(c.quantity??1))},(_,i)=>{
+    const seat=Number(c.seatPlan?.targets?.[i]??i+1);
+    const finish=c.cookFinishes?.[i];
+    const missed=finish==="overdone" || finish==="underdone";
+    return {seat,finish,missed,standards:expectations.get(seat)??50,plate:i+1};
+  }).filter(d=>!away.has(d.seat-1) && !c.returnedIndices?.includes(d.plate));
+  const diner=diners.sort((a,b)=>Number(b.missed)-Number(a.missed) || b.standards-a.standards)[0];
+  if(!diner)return;
+  return {row,c,dish,...diner};
+}
+
+export function requestAtTable(db:Database,shift:string,party:string,worker:string,roll=randomInt(100),preferred?:number,
+    served=checkInPlate(db,shift,party)){
+  if(!served)return;
+  const {row,c,dish,seat,standards,missed}=served;
   const issues=Number(c.lampLoss??0)+Number(c.freshnessLoss??0)+Number(c.mealWaitPenalty??0)+Math.max(0,75-Number(row.satisfaction));
   const chance=Math.min(80,4+Math.floor(standards/10)+2*issues);
-  if(roll>=chance)return;
-  const kind=preferred===0 && canReplace(db,String(row.restaurant_id),shift,c.menuId,c.board)?"remake":"credit";
+  if(!missed && roll>=chance)return;
+  const wantsRemake=missed || (preferred??(standards>=80 && !issues?1:randomInt(2)))===0;
+  const kind=wantsRemake && canReplace(db,String(row.restaurant_id),shift,c.menuId,c.board)?"remake":"credit";
   // The house main is part of the regional cover. Limit a comp to one
   // diner's share when the menu has no separately priced main.
   const check=checkCents(db,party);
@@ -131,7 +147,7 @@ export function resolveRequest(db:Database,registry:ContentRegistry,layout:Recor
       }
       db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.returnedIndices',json(?))
         WHERE id=?`).run(JSON.stringify([...(c.returnedIndices??[]),plate]),row.delivery_id!);
-      refire({...c,requestSeat:row.seat,requestPlate:plate,orderSide:c.seatPlan?.sides?.[index]||c.orderSide});
+      refire({...c,requestSeat:row.seat,requestPlate:plate,orderSide:c.seatPlan?.sides?.[index]||(index===1 && c.secondSide)||c.orderSide});
     }
     db.prepare("UPDATE checkin_requests SET resolved_at=? WHERE party_id=?").run(at,party);
     if(row.kind==="credit")refreshPayment(db,party);

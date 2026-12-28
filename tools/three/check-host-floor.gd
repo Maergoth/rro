@@ -15,6 +15,10 @@ var clock_offset:=0
 var sent:Array=[]
 var api
 var menu_reply:Callable
+var latest_snapshot:Dictionary
+var status:=""
+func show_status(text:String) -> void:status=text
+
 func get_json(path:String,callback:Callable) -> void:
 	assert(path=="/v1/restaurants/%s/menu/guest"%hud.data.shift.restaurantId)
 	menu_reply=callback
@@ -25,8 +29,8 @@ func floor_dialog_open() -> bool:return false
 
 func _initialize() -> void:run.call_deferred()
 
-func approach(key:String) -> void:
-	var place:Dictionary=hud.events.filter(func(e):return e.key==key).front()
+func approach(key:String,party:="") -> void:
+	var place:Dictionary=hud.events.filter(func(e):return e.key==key and (not party or e.party==party)).front()
 	var spot:=Vector2.INF
 	for cell in room.iso.coworkers.cells:
 		room.motion.position=Vector2(cell)+Vector2(.5,.5)
@@ -141,6 +145,57 @@ func key_press(code:int) -> void:
 		event.pressed=down
 		root.push_input(event,true)
 	await process_frame
+
+func press_choice(text:String) -> void:
+	await process_frame
+	await process_frame
+	var button:=action(text)
+	for down in [true,false]:
+		var e:=InputEventMouseButton.new()
+		e.button_index=MOUSE_BUTTON_LEFT
+		e.position=button.get_global_rect().get_center()
+		e.pressed=down
+		root.push_input(e,true)
+
+func check_at_table(updated:Dictionary,party:String) -> void:
+	latest_snapshot=updated
+	var before:=sent.size()
+	var doc:={"partyId":party,"seat":2,"number":"822CBF35C112","photoKey":party+"/1",
+		"today":"2026-12-27","born":"1991-07-01","expires":"2027-01-03"}
+	hud._close_picker()
+	approach("table",party)
+	await press_choice("Ask for ID")
+	await press_choice("Seat 2")
+	assert(sent.size()==before+1 and sent.back()==["bar.id",{"partyId":party,"seat":2}])
+	command_rejected.emit("1","Wait for the guest to return.")
+	assert(not hud.picker and "guest to return" in status)
+	approach("table",party)
+	await press_choice("Ask for ID")
+	await press_choice("Seat 2")
+	command_acknowledged.emit("1",{"idCard":doc})
+	await press_choice("Hand back")
+	assert(not hud.picker and sent.size()==before+2 and 2 in hud._unchecked(party))
+	approach("table",party)
+	await press_choice("Ask for ID")
+	await key_press(KEY_RIGHT)
+	await key_press(KEY_RIGHT)
+	await key_press(KEY_E)
+	assert(sent.size()==before+3 and sent.back()==["bar.id",{"partyId":party,"seat":2}])
+	command_acknowledged.emit("1",{"idCard":doc})
+	await press_choice("Accept ID")
+	assert(sent.back()==["bar.id",{"partyId":party,"seat":2,"idNumber":doc.number,"idDecision":"accept"}])
+	# Real shifts publish the updated snapshot before the decision receipt.
+	updated.bar.ids=[{"partyId":party,"seat":2,"age":35,"allowed":true,"cutOff":false}]
+	hud.refresh(updated)
+	assert(hud.picker.pending)
+	command_acknowledged.emit("1",{"idsChecked":true,"idResult":{"message":"ID verified."}})
+	assert(not hud.picker and 2 not in hud._unchecked(party) and status=="ID verified.")
+	approach("table",party)
+	await press_choice("Ask for ID")
+	assert(not hud.picker.seat_buttons.has(2))
+	room.motion.position=Vector2(-10.,-10.)
+	hud.refresh(updated)
+	assert(not hud.picker)
 
 func page_click(name:String) -> void:
 	var menu=hud.menu_copy
@@ -402,11 +457,16 @@ func run() -> void:
 	action("›").pressed.emit()
 	action("Frozen").pressed.emit()
 	assert(action("Frozen island").disabled and not action("Berry shake").disabled)
-	action("Check ID").pressed.emit()
-	assert(sent.back()==["bar.id",{"partyId":party,"seat":2}])
-	hud.picker.find_child("PosOrders",true,false)._response("1",{})
-	updated.bar.ids=[{"partyId":party,"seat":2,"age":35,"allowed":true,"cutOff":false}]
-	hud.refresh(updated)
+	assert(has_text("Check ID at the guest"))
+	assert(2 in hud._unchecked(party))
+	await check_at_table(updated,party)
+	hud.open_tablet()
+	await process_frame
+	await process_frame
+	await click(file.joined[1])
+	action("Bar round").pressed.emit()
+	action("›").pressed.emit()
+	action("Frozen").pressed.emit()
 	await process_frame
 	assert(has_text("Seat 2") and has_text("ID verified") and not action("Frozen island").disabled)
 	await capture("pos-bar")

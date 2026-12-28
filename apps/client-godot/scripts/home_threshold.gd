@@ -3,6 +3,7 @@ extends Node
 ## Door admission changes who can interact, never who can preview a private lot.
 const Room=preload("res://scripts/home_room.gd")
 const Jobs=preload("res://scripts/frame_jobs.gd")
+const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
 const PATH:="/v1/housing/visits"
 const REACH:=30.
 var trip
@@ -10,12 +11,14 @@ var staged:Room
 var candidate:Dictionary
 var pending:=false
 var retry_at:=0
+var retry_after_report:=-1.
 var clock:=0.
 var cursor:=0
 var doorway:Dictionary={}
 var handle:Transform2D
 var unlocked:Dictionary={}
 var landing:Vector2
+var clothing:Outfit
 
 # A deliberate reach for the handle (E or walking straight at the door)
 # opens one visit. While locked, stop short of the leaf. Once it swings,
@@ -30,12 +33,25 @@ func unlock(session:Dictionary) -> void:
 	if not matches(session):
 		discard()
 		prepare(doorway,session.data)
+	var floor_index:=0
 	landing=Vector2(staged.draft.entry)+Vector2(.5,.5)
 	for person in session.people:
 		if person.id==trip.game.bootstrap.character.id:
 			landing=Vector2(person.x,person.y)
+			floor_index=int(person.get("floor",0))
 			break
 	unlocked=session
+	# Admission supplies the actual occupants. Warm their exact cuts while
+	# the door swings, without spawning anyone or delaying a fast crossing.
+	var parts:=PackedStringArray()
+	for person in staged.family_members(session.data.home)+session.people:
+		if person.id==trip.game.bootstrap.character.id or int(person.get("floor",0))!=floor_index:continue
+		var look:Dictionary=staged.appearance.account(person.appearance)
+		staged.gear.prepare(look,[])
+		parts.append_array(staged.wardrobe.outfit(look))
+	if parts:
+		clothing=Outfit.new(parts)
+		clothing.prefetch(staged.renderer)
 
 func matches(session:Dictionary) -> bool:
 	return staged and candidate.ownerId==session.ownerId and candidate.id==session.data.home.siteId and staged.draft.state.version==session.version
@@ -45,6 +61,11 @@ func step(dt:float) -> void:
 	var street=trip.street
 	var lens:Camera3D=street.lens
 	if staged and cursor>=0 and candidate.id==doorway.id:build_more(true)
+	if clothing and staged:
+		var start:=Jobs.start(&"home_wardrobe")
+		if start:
+			if clothing.advance(staged.renderer):clothing=null
+			Jobs.finish(&"home_wardrobe",start)
 	var allowed:=not unlocked.is_empty() and cursor<0
 	var clear:=allowed
 	if staged and candidate.id==doorway.id and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
@@ -52,7 +73,7 @@ func step(dt:float) -> void:
 		clear=allowed and staged.front_leaf.angle>=.62
 	var depth:float=(street.position_2d-handle.origin).dot(handle.y)
 	var p:=handle.origin+handle.y*minf(depth,.42)
-	var target:=Vector3(p.x,Room.Walking.EYE,p.y)
+	var target:=Vector3(p.x,Room.Walking.EYE+street.ground_height(),p.y)
 	if clear:
 		# Use the admitted person's actual landing point in the same World3D.
 		# Cross the jamb before turning to an offset free tile on a busy landing.
@@ -83,6 +104,7 @@ func _ready() -> void:
 	staged=null
 
 func discard() -> void:
+	clothing=null
 	if staged:
 		if cursor<0:
 			trip.street.show_room(candidate,null)
@@ -91,10 +113,13 @@ func discard() -> void:
 	staged=null
 	candidate={}
 	cursor=0
+	retry_at=0
+	retry_after_report=-1.
 
 func nearest() -> Dictionary:
 	var street=trip.street
 	if not street.is_visible_in_tree() or (street.ride and street.ride.rider):return {}
+	if street.tour_place:return street.tour_place
 	# Let the owner stage while parking. Passing other dwellings never loads their rooms.
 	var best:=REACH
 	var found:Dictionary={}
@@ -107,6 +132,8 @@ func nearest() -> Dictionary:
 				if lot.get("kind")!="home" or not lot.get("ownerId") or not lot.get("accessible",false):continue
 				var distance:float=street.position_2d.distance_to(street.point(lot))
 				if distance>=REACH:continue
+				if lot.has("apartmentFloor") and not street.driving:
+					distance+=absf(street.ground_height()-lot.apartmentFloor*street.Block.Facade.STOREY)
 				if lot.id==candidate.get("id"):distance-=2. # Avoid thrashing at a midpoint.
 				if distance<best:
 					best=distance
@@ -126,6 +153,13 @@ func cached_entry(place:Dictionary,request:Dictionary) -> Dictionary:
 	request.hasCatalog=data.has("storageLimit")
 	return data
 
+func can_approach(walker) -> bool:
+	if walker.waiting or walker.last_report<=retry_after_report or Time.get_ticks_msec()<retry_at:return false
+	# A successful park removes the driver's presence immediately. Wait for
+	# the first walking report instead of presenting that stale car position.
+	if not walker.last_on_foot and not (candidate.get("mine",false) and trip.street.driving and not trip.street.arrival):return false
+	return walker.last_point.distance_to(trip.street.point(candidate))<=39. and Time.get_ticks_msec()*.001-walker.last_report<=3.
+
 func _process(dt:float) -> void:
 	if trip.leaving or not is_instance_valid(trip.street):return
 	if trip.loading:
@@ -135,20 +169,15 @@ func _process(dt:float) -> void:
 	if clock<=0.:
 		clock=.25
 		var place:=nearest()
-		if place and is_instance_valid(trip.get("dining")) and trip.dining.place:
-			if trip.dining.nearest():return
-			trip.dining.discard()
 		if candidate.get("id")!=place.get("id") or candidate.get("ownerId")!=place.get("ownerId"):
 			discard()
 			candidate=place
 		if not candidate or trip.street.frozen:return
 		var walker=trip.players
-		var at_home:bool=candidate.get("mine",false)
-		if (at_home or walker.last_on_foot) and not staged and not pending and not walker.waiting and Time.get_ticks_msec()>=retry_at:
-			if walker.last_point.distance_to(trip.street.point(candidate))>39. or Time.get_ticks_msec()*.001-walker.last_report>3.:return
+		if not candidate.get("tour",false) and not staged and not pending and can_approach(walker):
 			pending=true
 			trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"approach",
-				"siteId":candidate.id,"ownerId":candidate.ownerId},received.bind(candidate),true)
+				"siteId":candidate.id,"ownerId":candidate.ownerId},received.bind(candidate,walker.last_report),true)
 	if not staged or trip.street.frozen:return
 	if cursor<0:
 		if is_instance_valid(staged.front_leaf):
@@ -184,14 +213,16 @@ func _furnish_until(until:int) -> bool:
 		if Time.get_ticks_usec()>=until:return false
 	return staged.finish_approach(until)
 
-func received(ok:bool,data:Dictionary,_code:int,place:Dictionary) -> void:
+func received(ok:bool,data:Dictionary,code:int,place:Dictionary,report:float) -> void:
 	pending=false
 	if not is_inside_tree() or trip.leaving or trip.loading or not is_instance_valid(trip.street):return
-	if is_instance_valid(trip.get("dining")) and trip.dining.place:return
 	var current:=nearest()
 	if not candidate or not current or current.id!=place.id or current.ownerId!=place.ownerId or candidate.id!=place.id or candidate.ownerId!=place.ownerId:return
 	if not ok or not data.get("home",{}).has("layout"):
-		retry_at=Time.get_ticks_msec()+15000
+		# A park can still overtake an in-flight request. A position conflict
+		# clears with the next ordinary report, without another network poll.
+		if code==409:retry_after_report=report
+		else:retry_at=Time.get_ticks_msec()+15000
 		return
 	prepare(place,data)
 
@@ -221,15 +252,19 @@ func prepare(place:Dictionary,data:Dictionary) -> void:
 
 func take(session:Dictionary) -> Room:
 	if not staged:return null
-	if not matches(session):
+	if not (session.get("tour",false) and candidate.get("tour",false)) and not matches(session):
 		discard()
 		return null
 	var view:=staged
+	# An adjacent restaurant and this frontage can both be visible on
+	# approach. Restore the restaurant shell before the street transfers.
+	if is_instance_valid(trip.get("dining")) and trip.dining.place:trip.dining.discard()
 	if cursor<0:
 		trip.street.ground_id=""
 		trip.street.lens.environment=trip.street.street_sky
 		trip.street.stage.positional_shadow_atlas_size=trip.street.street_atlas
 		view.room.transform=Transform3D.IDENTITY
 		view.renderer.show()
+	clothing=null
 	staged=null
 	return view

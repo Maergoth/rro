@@ -8,6 +8,7 @@ import {streetPlayer,streetPresence} from "../dist/server/street-presence.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {lineup} from "../dist/server/dealership.js";
+import {floodedRoad,openWater} from "../dist/server/district-lots.js";
 import {personalCosts,personalUpkeep} from "../dist/server/personal-upkeep.js";
 import {monthBounds,prorate} from "../dist/server/proration.js";
 import {garage} from "../dist/server/supplier.js";
@@ -376,6 +377,35 @@ test("only the nearby driver of a selected personal car can report a full length
   assert.equal(result.vitals.physical,70);
   assert.equal(result.vitals.mental,80);
   assert.equal(view().items.find(v=>!v.bay).damage,0);
+});
+
+test("a rounded Gulf bank crossing recovers once, without accepting a dry car or another session",t=>{
+  const {db,id,request,view,purchase,parked}=fixture(t);
+  const car=view().offers.find(v=>v.sku.startsWith("puddlejumper-city-car"));
+  const before=request(purchase(car)),{sku}=car,regionId="us-gulf-coast";
+  const length=reg.supplies.find(s=>s.variants.some(v=>v.key===sku)).metres;
+  commute(db,id,{action:"start",regionId});
+  // The legacy float32 atlas sampled column 512 here. In scalar math
+  // this is the very last representable dry point of column 511.
+  const entryX=1706.66662597656,z=1585,x=entryX+length;
+  const body={action:"flood",sku,regionId,entryX,entryZ:z,x,z};
+  const pose={regionId,vehicle:sku,mode:"car",x,z};
+  assert.equal(openWater(regionId,entryX,z),false);
+  assert.equal(openWater(regionId,entryX+.001,z),true);
+  assert.equal(floodedRoad(regionId,entryX,z,x,z,new Map()),false);
+  assert.equal(floodedRoad(regionId,x,z,entryX,z,new Map([[42+39*75,1]])),false);
+  const prior=parked(sku);
+  streetPresence(db,id,pose,Date.now(),"other-device");
+  assert.throws(()=>request(body),{status:409});
+  streetPresence(db,id,pose);
+  assert.throws(()=>request({...body,x:x-.01,entryX:entryX-.01}),e=>e.status===400&&/No flood damage/.test(e.message));
+  assert.deepEqual(parked(sku),prior);
+  assert.equal(view().items.find(v=>v.bay).damage,0);
+  const tow=request(body),retry=request(body);
+  assert.equal(tow.damage,100);
+  assert.equal(retry.replayed,true);
+  assert.deepEqual(retry.vitals,tow.vitals);
+  assert.equal(view().cash,before.cash);
 });
 
 test("underwater trade pays off the old loan exactly once and rolls the difference into the new loan",t=>{

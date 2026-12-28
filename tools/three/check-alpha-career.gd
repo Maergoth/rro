@@ -52,8 +52,8 @@ func check() -> void:
 		room.set_snapshot(worker.snapshot)
 		var health:Dictionary=worker.snapshot.vitals
 		var active:bool=worker.name=="Active"
-		assert(HUD.health_text(room.motion.energy,room.motion.energy_max)==("110/110" if active else "100"))
-		assert(HUD.health_text(health.mental,health.mentalMax)==("100" if active else "110/110"))
+		assert(HUD.health_text(room.motion.energy,room.motion.energy_max)==("113/113" if active else "103/103"))
+		assert(HUD.health_text(health.mental,health.mentalMax)==("103/103" if active else "113/113"))
 		assert(is_equal_approx(room.motion.pace,health.speed))
 		var start:Vector2=room.motion.position
 		for direction in [Vector2.RIGHT,Vector2.LEFT,Vector2.DOWN,Vector2.UP]:
@@ -69,7 +69,7 @@ func check() -> void:
 		store.open_gear("")
 		store.buttons[worker.pen.id].pressed.emit()
 		assert(store.active_item.priceCents==worker.pen.priceCents)
-		assert(store.controls.buy.text==("Buy   ·   $9" if active else "Buy   ·   $8.46"))
+		assert(store.controls.buy.text==("Buy   ·   $8.91" if active else "Buy   ·   $8.37"))
 		assert(not store.controls.buy.disabled)
 		await process_frame
 	print("Verified crew stats and both checkout prices")

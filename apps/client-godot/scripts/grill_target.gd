@@ -88,12 +88,14 @@ func _draw() -> void:
 	_plate(Vector2(124,151),94)
 	draw_texture_rect(studio.get_texture(),Rect2(30,57,188,188),false)
 	var pattern:String={"crosshatch":"Crosshatch","parallel":"Parallel grill marks","none":"No grill marks"}[grill_marks()]
+	if _game.recipe.get("action")=="baste":pattern="Golden butter"
 	_text(Rect2(6,253,236,30),pattern,18,GOLD)
 	var finish: String=_game.recipe.get("portion",{}).get("doneness","")
 	if temperature_target:finish+=("   ·   " if finish else "")+"%d°F"%temperature_target
 	_text(Rect2(6,282,236,27),finish,17,PAPER)
 	var hint:="Flip once" if flip_required else "No flip needed"
 	if crosshatch:hint="Quarter turn and one flip"
+	if _game.recipe.get("action")=="baste":hint="Baste with three sweeps"
 	_text(Rect2(6,309,236,27),hint,15,MINT)
 	if not sides:return
 	_line(Vector2(20,347),Vector2(228,347),Color("467083"),1.)

@@ -12,9 +12,9 @@ signal dismissed
 func _ready() -> void:
 	add_to_group("rro_mixer")
 	sound=get_tree().get_first_node_in_group("rro_audio")
-	UI.block(self,Rect2(0,0,1600,900),Color("03191fbd"))
+	UI.block(self,Rect2(0,0,730,816),Color("03191fef"))
 	var panel:=Panel.new()
-	UI.place(self,panel,Rect2(478,189,644,522))
+	UI.place(self,panel,Rect2(43,147,644,522))
 	panel.add_theme_stylebox_override("panel",UI.box(INK,Color("548185"),38,2))
 	UI.text(panel,Rect2(48,28,400,76),"Sound",48,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
 	mute=UI.button(panel,Rect2(395,40,203,52),"",toggle,19)

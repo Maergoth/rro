@@ -8,6 +8,8 @@ import {LiveService} from "../dist/server/live-service.js";
 import {workTime} from "../dist/server/coworkers.js";
 import {panScale} from "../dist/server/pans.js";
 import {visualChallenge} from "../dist/server/visual-tasks.js";
+import {streetPresence} from "../dist/server/street-presence.js";
+import {businessLots,location} from "../dist/server/district-lots.js";
 
 function floor(t,roleId="manager"){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
@@ -23,7 +25,7 @@ function floor(t,roleId="manager"){
   live.advancePrep(Date.now());
   const snap=()=>live.view(live.snapshot(id),account.characterId);
   const [party]=snap().parties;
-  db.prepare("UPDATE party_orders SET drink_id='soda',guest_voice=json_remove(guest_voice,'$.plan.opening') WHERE party_id=?").run(party.id);
+  db.prepare("UPDATE party_orders SET drink_id='soda',guest_voice=json_remove(guest_voice,'$.npcDrinks','$.plan.opening') WHERE party_id=?").run(party.id);
   const tick=(service=false)=>{
     t.mock.timers.tick(1000);
     if(service){
@@ -37,7 +39,7 @@ function floor(t,roleId="manager"){
 
 for(const browsing of [false,true])test("unobserved NPC service after the final employee clocks out: "+
   (browsing?"return for the last party's drink order":"seat and greet while arrivals continue"),t=>{
-  const {db,live,id,account,party}=floor(t);
+  const {db,live,id,account,party,venue}=floor(t);
   // A greeting earns the table immediately, but the ticket stays open
   // while guests read. Isolate the return trip from unrelated arrivals.
   db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify([browsing?"menu-curious":"quiet"]),party.id);
@@ -55,6 +57,13 @@ for(const browsing of [false,true])test("unobserved NPC service after the final 
     served=ticket.get(party.id);
     if(served?.greeter_id)first??=served;
   }
+  const {region_id:regionId,cell,capacity}=db.prepare(`SELECT d.region_id,d.cell,r.capacity
+    FROM district_sites d JOIN regions r ON r.id=d.region_id WHERE restaurant_id=?`).get(venue);
+  const pin=location(businessLots(regionId,capacity)[cell]);
+  streetPresence(db,account.characterId,{regionId,x:pin.x,z:pin.z,mode:"foot"});
+  const window=live.streetDining(account.characterId,venue,Date.now());
+  assert.ok(window.crew.some(w=>w.npc?.name));
+  assert.ok(!window.presences?.length,"the former worker must not still be visible");
   assert.equal(frames,0);
   assert.match(first?.greeter_id??"",/^npc\//,"the host should seat the party and an NPC should greet them");
   assert.equal(first.state,browsing?"dining":"completed");
@@ -354,6 +363,35 @@ test("a cook tends the actual griddle and cannot turn a burger from the prep boa
   live.paths.at=at;
   tick();
   assert.equal(read().action_count,1);
+});
+
+test("an NPC's butter stage carries the sear without exposing readings and onions use their own heat",t=>{
+  const {db,live,id,party,venue,tick,snap}=floor(t);
+  db.prepare("INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents,drawer_qty) VALUES(?,'medallion',0,1,300,1)").run(venue);
+  db.prepare("UPDATE service_tasks SET state='expired' WHERE service_shift_id=?").run(id);
+  const job=live.createTask(id,"cook-heat-control",party.id,null,{menuId:"tasting",quantity:1,course:1,standardCut:true});
+  const read=()=>db.prepare("SELECT * FROM service_tasks WHERE id=?").get(job);
+  for(let i=0;i<35 && read().state==="open";i++)tick();
+  const challenge=()=>visualChallenge(read(),JSON.parse(read().context_json));
+  const finish=()=>{
+    const step=challenge();
+    t.mock.timers.tick(Math.ceil(step.target*panScale(step)));
+    for(let i=0;i<8 && read().phase_index===step.recipe.phase;i++)tick();
+  };
+  assert.equal(challenge().recipe.action,"grill");
+  finish();
+  const baste=challenge();
+  assert.equal(baste.recipe.action,"baste");
+  assert.equal(baste.startTempF,JSON.parse(read().history_json)[0].temperatureF);
+  assert.ok(baste.startTempF>100);
+  const visible=snap().tasks.find(t=>t.id===job);
+  assert.equal(visible.context.grillCarry,undefined);
+  assert.equal(visible.context.panArt.searedLevel,baste.recipe.searedLevel);
+  assert.equal(visible.challenge,undefined);
+  finish();
+  assert.equal(challenge().recipe.action,"onion");
+  assert.equal(challenge().startTempF,undefined);
+  assert.equal(JSON.parse(read().context_json).grillCarry,undefined);
 });
 
 test("a manager backs up an unattended plate without taking a fresh ticket or becoming its server",t=>{

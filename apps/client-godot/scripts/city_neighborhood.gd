@@ -1,0 +1,363 @@
+extends Node3D
+## A city itinerary uses district metres in one World3D. Only facades use
+## local frames, so the exact same room also fits on a north/south street.
+const Block=preload("res://scripts/commute_block.gd")
+const Weather=preload("res://scripts/room_weather.gd")
+const Preparation=preload("res://scripts/street_preparation.gd")
+const Garden=preload("res://scripts/city_garden.gd")
+const Room=preload("res://scripts/iso_room.gd")
+const Frontage=preload("res://scripts/city_frontage.gd")
+var car
+var observer
+var traffic
+var parcels=preload("res://scripts/city_properties.gd").new()
+var origins:={}
+var active:={}
+var focus:=Vector2.INF
+const Tour=preload("res://scripts/city_tour.gd")
+var tours:={}
+var turn_delta:=0.
+const EYE=preload("res://scripts/local_walk.gd").EYE
+const WALK_RADIUS:=.30
+var paint:=ShaderMaterial.new()
+var clock:={"localTime":"15:30","weather":{"cloud":.27}}
+var region:String
+var trip:Dictionary
+var project:Dictionary
+var houses:Dictionary
+var plan:Dictionary
+var ground
+var buildings:Array[Block]=[]
+var stairs:Block.Apartment
+var cafe:Block
+var shop:Block.Shop
+var host:Transform2D
+var dining:Room
+var solver:=preload("res://scripts/movement.gd").new()
+var apartment:Block
+var carpark:Block
+var street_level:=0.
+var gallery:=0.
+var estate:Dictionary
+var planted:Dictionary={}
+var center:=Vector2.ZERO
+var manor_side:=1.
+var service_door:=Vector2.ZERO
+var front:=Vector2.ZERO
+var exterior:=Environment.new()
+var daylight:=Weather.new()
+var sun:=DirectionalLight3D.new()
+
+static func point(v:Array) -> Vector2:
+	return Vector2(v[0],v[1])
+
+static func flat(p:Vector3) -> Vector2:
+	return Vector2(p.x,p.z)
+
+static func world(p:Vector2,h:=0.) -> Vector3:
+	return Vector3(p.x,h,p.y)
+
+func daylight_setup() -> void:
+	exterior.background_mode=Environment.BG_SKY
+	daylight.setup(exterior)
+	daylight._sample(clock)
+	paint.shader=preload("res://scripts/commute_surface.gdshader")
+	Preparation.Surfaces.bind(paint)
+	paint.set_shader_parameter("sun",daylight.sun)
+	paint.set_shader_parameter("horizon",daylight.horizon)
+	paint.set_shader_parameter("day",daylight.daylight)
+	paint.set_shader_parameter("cloud",daylight.cloud)
+
+func make_block(level:float,key:String,frame:=Transform3D.IDENTITY) -> Block:
+	var block:=Block.new()
+	add_child(block)
+	block.set_process(false)
+	block._paint=paint
+	block._rng.seed=hash([region,key])
+	block.transform=frame
+	block.position.y+=level
+	buildings.append(block)
+	return block
+
+func configure(data:Dictionary,itinerary:Dictionary,catalogue:Dictionary,terrain:Node3D,venue:Dictionary) -> void:
+	project=data
+	region=data.region
+	trip=itinerary
+	houses=catalogue
+	plan=venue
+	daylight_setup()
+	ground=terrain
+	add_child(ground)
+	ground.configure(data,trip,paint)
+	ground.install_sun(paint,daylight,sun)
+	for lot:Dictionary in project.ordinary:
+		if lot.id==trip.unit.id:continue
+		var key:=Vector2i(floori(lot.x/160.),floori(lot.z/160.))
+		if not origins.has(key):origins[key]=[]
+		origins[key].append(lot)
+	_mount_venue()
+	if data.has("revision"):
+		parcels.setup(self)
+		return
+	_build_walkup()
+	for lot in project.lots:
+		if lot.id!=trip.estate:continue
+		estate=lot
+		center=Vector2(lot.x+250.,lot.z+250.)
+		manor_side=signf(lot.entrance[1]-center.y)
+		break
+
+func _mount_venue() -> void:
+	front=plan.get("front",point(trip.access.doorNormal))
+	service_door=plan.door
+	street_level=ground.height_at(service_door+front*2.)
+	if trip.room.layout.has("site"):street_level=trip.access.padCm*.01
+	var park_level:float=ground.height_at(plan.bay)
+	ground.add_pad(plan.restaurant_bounds,street_level)
+	ground.add_pad(plan.parking_bounds,park_level)
+	carpark=make_block(park_level,"parking",plan.parking_frame)
+	carpark.facade(plan.parking,region)
+	carpark._bake(carpark)
+	ground.register_block(carpark)
+	cafe=make_block(street_level,"restaurant",plan.restaurant_frame)
+	shop=null
+	if trip.room.layout.has("site"):
+		# Vehicles see individual structures and patio objects. Foot traffic
+		# uses the precise wall and fixture solver, including the door gaps.
+		cafe.solids.append_array(preload("res://scripts/commercial_paths.gd").vehicle_solids(trip.room.layout))
+		for prop in trip.room.layout.outside:
+			var span:=Vector2(prop.span[0],prop.span[1])
+			if int(prop.rotation)%180:span=Vector2(span.y,span.x)
+			cafe.solids.append(Rect2(Vector2(prop.x,prop.z)-span*.5,span))
+		ground.register_block(cafe)
+		return
+	cafe.facade(plan.restaurant,region)
+	cafe._bake(cafe)
+	ground.register_block(cafe)
+	shop=cafe.shops[plan.restaurant.id]
+
+func replace_venue(itinerary:Dictionary,venue:Dictionary) -> void:
+	if is_instance_valid(dining):dining.queue_free()
+	for block in [cafe,carpark]:
+		buildings.erase(block)
+		block.queue_free()
+	trip=itinerary
+	plan=venue
+	host=Transform2D.IDENTITY
+	_mount_venue()
+	open_restaurant()
+
+func sync_homes(list:Array,player:=Vector2.INF) -> void:
+	parcels.sync_homes(self,list,player)
+
+func start_tour(data:Dictionary) -> void:
+	parcels.start_tour(self,data)
+
+func _build_walkup() -> void:
+	var lot:Dictionary=trip.unit
+	var home:Dictionary=houses.studio
+	var place:={"id":lot.id,"kind":"home","name":"Courtyard flats","style":3,
+		"x":lot.x+lot.width*.5,"z":lot.road-lot.facing*17.,"facing":lot.facing,
+		"residential":true,"hasGarage":false,"apartmentStories":4,"apartmentFloor":1,
+		"mine":true,"lit":true,"accessible":true,"stories":4,"parcelShape":"single",
+		"snapshot":home.snapshot,"exterior":home.exterior}
+	place.walkAllFloors=true
+	apartment=make_block(lot.padCm*.01,lot.id)
+	apartment.facade(place,region)
+	stairs=apartment.apartments_by_id[lot.id]
+	var approach:=stairs.point(2.35,.85)
+	var gate:float=lot.road-lot.facing*10.
+	var path:String="c7c4ad"+Block.Tag.PAVING
+	apartment._box(approach.x,.012,(gate+approach.y)*.5,1.65,.024,absf(gate-approach.y),path)
+	apartment._box(approach.x-lot.facing*.84,.012,approach.y,1.9,.024,1.53,path)
+	apartment._bake(apartment)
+	ground.register_block(apartment)
+	apartment.window_detail(true)
+	tours[lot.id]=Tour.new()
+	tours[lot.id].mount(self,apartment,place,home)
+
+func plant(lot:Dictionary) -> Block:
+	if planted.has(lot.id):return planted[lot.id]
+	var root:=make_block(lot.padCm*.01,lot.id)
+	var garden:=Vector2(lot.x+250.,lot.z+250.)
+	var side:=signf(lot.entrance[1]-garden.y)
+	var place:=Garden.address(houses.manors[lot.variant],lot.id,lot.variant,garden,side)
+	root.facade(place,region)
+	Garden.plant(root,region,lot.variant,garden,side)
+	root._bake(root)
+	ground.register_block(root)
+	root.window_detail(true)
+	tours[lot.id]=Tour.new()
+	tours[lot.id].mount(self,root,place,houses.manors[lot.variant])
+	planted[lot.id]=root
+	return root
+
+func open_restaurant() -> void:
+	var layout:Dictionary=trip.room.layout
+	solver.map=layout.collision.duplicate()
+	solver.map.erase("pad")
+	if layout.has("site"):solver.map.openLot=true
+	dining=Room.new()
+	dining.playable=true
+	dining.street_room=true
+	dining.process_mode=PROCESS_MODE_DISABLED
+	dining.hide()
+	add_child(dining)
+	dining.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	dining.viewport_3d.size=Vector2i(2,2)
+	dining.eye_level(true)
+	dining.light_level=int(trip.room.get("lightLevel",2))
+	dining.load_supplies()
+	if layout.has("site"):dining.scenery._paint=cafe._paint
+	dining.stage(layout,trip.room.restaurant)
+	dining.room.transform=cafe.transform*(shop.placement if shop else Transform3D(Basis.IDENTITY,Vector3.UP*.045))
+	for obj in layout.objects:
+		if obj.definitionId not in ["host-stand","host-stand-pro"]:continue
+		var stand:Transform3D=dining.room.transform*dining.placed[obj.id].transform
+		var normal:=flat(stand.basis.z).normalized()
+		if (service_door-flat(stand.origin)).dot(normal)<0:normal=-normal
+		host=Transform2D(normal.orthogonal(),normal,flat(stand.origin))
+		break
+	if shop:
+		dining.street_canopy=shop.canopy
+		dining.lobby.bind(shop.leaf)
+		dining.lobby.hold=0.
+		dining.lobby.sync(dining,{"layout":layout})
+	dining.weather.update(dining,clock)
+	dining.interiors.service({"shift":{"service":clock,"lightLevel":dining.light_level}})
+	dining.lens.environment.sky=exterior.sky
+	dining.lens.environment.background_mode=Environment.BG_SKY
+	dining.renderer.hide()
+	# Keep the old scenario alive while the viewport detaches.
+	var previous_world:=dining.viewport_3d.world_3d
+	if previous_world!=get_world_3d():dining.viewport_3d.world_3d=get_world_3d()
+	if shop:shop.reveal(true)
+	dining.diners._routes(dining,layout)
+	if project.has("revision"):return
+	var guests:=[]
+	for id in dining.diners.tables:
+		var count:int=dining.diners.tables[id].entry.seats.size()
+		if not count:continue
+		guests.append({"id":"lunch-"+str(id),"size":count,"state":"dining","tableObjectId":id,"servicePhase":"entree","platesOnTable":count})
+	var frame:={"layout":layout,"restaurant":trip.room.restaurant,"serverTime":Time.get_ticks_msec(),
+		"dutySlots":[],"parties":guests,"presences":[]}
+	dining.diners.sync(dining,frame)
+
+func tick(p:Vector2,dt:float,camera:Camera3D) -> void:
+	for tour:Tour in tours.values():
+		if p.distance_squared_to(tour.door)<6400.:tour.tick(p,gallery,dt,camera)
+	if not dining:return
+	var close:=p.distance_to(service_door)
+	if shop:
+		if close<1.55:dining.lobby.hold=.42
+		dining.lobby.tick(dining,dt)
+	if observer:
+		observer.animate_room(dt)
+	elif close<96.:dining.diners.animate(dining,dt,camera,false)
+
+func cell(p:Vector2) -> Vector2:
+	return flat(dining.room.transform.affine_inverse()*world(p,street_level))*2.
+
+func can_enter(p:Vector2,previous:Vector2) -> bool:
+	if not dining:return false
+	if not shop:
+		solver.elevation=maxf(0.,gallery-street_level-.045)
+		solver.position=cell(previous)
+		var to:=cell(p)
+		if solver.elevation<.1 and dining.interiors.spaces.get(Vector2i(to.floor()))=="kitchen":return false
+		return solver.allowed(to)
+	var offset:=p-service_door
+	if offset.dot(front)>=-.2:
+		return absf(offset.cross(front))<.32 and shop.leaf.rotation.y<-.97
+	if not plan.restaurant_bounds.has_point(p) or not plan.restaurant_bounds.has_point(previous):return false
+	var target:=cell(p)
+	if dining.interiors.spaces.get(Vector2i(target.floor()))=="kitchen":return false
+	solver.position=cell(previous)
+	return solver.allowed(target)
+
+func clear_at(p:Vector2,previous:Vector2,radius:=WALK_RADIUS,on_foot:=true) -> bool:
+	if ground.water_at(p) and (not on_foot or not ground.Pier.deck(ground.piers,p)):return false
+	if traffic and traffic.blocks_walk(p,previous,radius):return false
+	for block in buildings:
+		if block==cafe and not shop:
+			if not plan.restaurant_bounds.grow(radius).has_point(p):continue
+			if on_foot:
+				if not can_enter(p,previous):return false
+				continue
+		var q:=flat(block.transform.affine_inverse()*world(p))
+		for solid:Rect2 in block.solids:
+			if not solid.grow(radius).has_point(q):continue
+			if on_foot and block==cafe and solid==shop.bounds and can_enter(p,previous):continue
+			return false
+	return true
+
+func floor_at(p:Vector2,previous:float) -> float:
+	if dining and not shop and plan.restaurant_bounds.has_point(p):
+		solver.elevation=maxf(0.,previous-street_level-.045)
+		return street_level+.045+solver.height_at(cell(p))
+	for block in active.values():
+		for stair in block.apartments_by_id.values():
+			var local:Vector2=stair.local(p)
+			if absf(local.x)<=stair.HALF and local.y>=0. and local.y<=stair.END:
+				return block.position.y+stair.height_at(p,previous-block.position.y)
+	if not stairs:return ground.height_at(p)
+	var q:=stairs.local(p)
+	if absf(q.x)<=stairs.HALF and q.y>=0. and q.y<=stairs.END:
+		return apartment.position.y+stairs.height_at(p,previous-apartment.position.y)
+	return ground.height_at(p)
+
+func walk(p:Vector2,step:Vector2) -> Vector2:
+	var next:=p+step
+	if car and car.blocks(next):return p
+	for tour:Tour in tours.values():
+		var moved=tour.walk(p,step,gallery)
+		if moved!=null:
+			gallery=tour.height
+			turn_delta+=tour.turn_delta
+			return moved
+	if not clear_at(next,p):return p
+	var h:=floor_at(next,gallery)
+	if absf(h-gallery)>.24:return p
+	gallery=h
+	return next
+
+func stream(at:Vector2) -> void:
+	ground.refresh(at)
+	if project.has("revision"):
+		parcels.stream(self,at)
+		return
+	if at.distance_squared_to(focus)<100.:return
+	focus=at
+	for lot:Dictionary in project.lots:
+		if lot.use!="manor":continue
+		var distance:=at.distance_to(Vector2(lot.x+250.,lot.z+250.))
+		if distance<460. and not planted.has(lot.id):plant(lot)
+		elif distance>600. and planted.has(lot.id):retire(planted,lot.id)
+	var nearby:={}
+	var key:=Vector2i((at/160.).floor())
+	for z in range(key.y-2,key.y+3):
+		for x in range(key.x-2,key.x+3):
+			for lot:Dictionary in origins.get(Vector2i(x,z),[]):
+				var bounds:=Rect2(lot.x,lot.z,lot.width,lot.depth)
+				var distance:=at.distance_to(at.clamp(bounds.position,bounds.end))
+				if distance>190.:continue
+				nearby[lot.id]=true
+				if active.has(lot.id) or distance>155.:continue
+				var block:=make_block(lot.padCm*.01,lot.id)
+				Frontage.build(block,region,lot,houses.studio,ground)
+				block._bake(block)
+				ground.register_block(block)
+				active[lot.id]=block
+	for id in active.keys():
+		if not nearby.has(id):retire(active,id)
+
+func retire(group:Dictionary,id:String) -> void:
+	var block:Block=group[id]
+	group.erase(id)
+	tours.erase(id)
+	buildings.erase(block)
+	block.queue_free()
+
+func at_host(p:Vector2,aim:float,pitch:float) -> bool:
+	if not plan.restaurant_bounds.has_point(p) or absf(gallery-street_level)>.2 or host==Transform2D.IDENTITY:return false
+	return preload("res://scripts/restaurant_threshold.gd").stand_in_reach(p,Vector2.UP.rotated(-aim),pitch,host,dining.room.transform.affine_inverse(),trip.room.layout.walls)

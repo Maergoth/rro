@@ -11,10 +11,10 @@ const PROFILES:={
 	"rind":[Vector2(2.6,2.6),.28,.26,.78,0.],
 	"rock":[Vector2(1.6,1.6),.35,.45,.89,0.],
 	"timber":[Vector2(1.64,2.25),.5,.34,.78,0.],
-	"steel":[Vector2(2.4,3.9),.29,.19,.60,.23],
+	"steel":[Vector2(2.4,3.9),.29,.15,.39,.46],
 	"woven":[Vector2(4.8,4.8),.57,.44,.91,0.],
 	"plaster":[Vector2(2.8,2.8),.24,.23,.87,0.],
-	"glazed":[Vector2(2.,2.),.17,.13,.72,0.],
+	"glazed":[Vector2(2.,2.),.17,.13,.37,0.],
 	"clay":[Vector2(1.85,1.85),.39,.31,.83,0.]
 }
 const DYES:=["Dye_Primary","Dye_Trim"]
@@ -122,6 +122,7 @@ void fragment(){
 	if(dyeable)base=fabric_tint.rgb;
 	else if(OUTPUT_IS_SRGB)base=mix(base*12.92,1.055*pow(base,vec3(1./2.4))-.055,step(vec3(.0031308),base));
 	float rough=response.z;
+	float cavity=0.;
 	float distance_m=abs(PROJECTION_MATRIX[3].w)<.5?length(VERTEX):1800./(abs(PROJECTION_MATRIX[1].y)*VIEWPORT_SIZE.y);
 	float fade=1.-smoothstep(1.8,5.4,distance_m);
 	if(detail_level>0){
@@ -137,6 +138,7 @@ void fragment(){
 		if(fade>.001){
 			vec3 detail=textureGrad(detail_map,tex,dx,dy).rgb;
 			float relief=(detail.b-.55)*fade;
+			if(response.z>.7)cavity=max(-relief,0.)*response.x*.42;
 			base*=1.+response.x*relief;
 			rough-=.18*relief;
 			if(detail_level>=2){
@@ -151,8 +153,9 @@ void fragment(){
 		}
 	}
 	ALBEDO=base;
+	AO=1.-cavity;
 	METALLIC=response.w;
-	ROUGHNESS=clamp(rough,.55,1.);
-	SPECULAR=response.w>0.?.24:.12;
+	ROUGHNESS=clamp(rough,.29,1.);
+	SPECULAR=response.z<.5?.46:.12;
 }
 """

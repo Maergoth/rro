@@ -8,17 +8,23 @@ import {padBounds,type Bounds} from "./recovery-spots.js";
 import {physicalPlan,serviceShell} from "./floor-shell.js";
 import {ApiError,type Database} from "./types.js";
 import {condition,settleVitals,FAST_DRAIN} from "./vitals.js";
-
+import {commercialSite,type CommercialSite} from "./commercial-site-record.js";
+import {groundItem,lotProps,lotSize,parking} from "./parking.js";
+import {elevationAt,groundBoxes,parkingBoxes,STOREY,type CommercialGround,type Flight} from "./commercial-walk.js";
 // A frame is 1/60 s in both movement.gd and here. The client sends durations
 // and input vectors only. World coordinates and solids always come from the host.
 export const INPUT_HZ=60;
 const MAX_FRAMES=75;
 const WALL:Record<string,number>={north:1,east:2,south:4,west:8};
-export type Body={id:string,x:number,y:number};
+export type Body={id:string,x:number,y:number,elevation?:number};
 export type Impact={with:string,fall:boolean,force:number,until:number,wet:boolean,
   x:number,y:number,heardUntil:number,dropped?:"tray"|"drink"};
 export interface Collision {
   people?:Body[];
+  elevation?:number;
+  stairs?:Flight[];
+  noService?:number[][];
+  upper?:Collision[];
   pad?:[Bounds,Bounds];
   width:number; height:number; speed:number; cells:number[]; boxes:number[][];
 }
@@ -31,14 +37,35 @@ export function servicePositions<T extends {id?:string,x:number,y:number}>(objec
   return objects.map(o=>at.has(o.id)?{...o,...at.get(o.id)}:o);
 }
 
-export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry,bins:readonly {x:number,y:number}[]=[]):Collision {
-  const width=Number(layout.width), height=Number(layout.height);
-  const cells:number[]=Array(width*height).fill(16);
-  for (const c of layout.cells as any[]) if (c.walkable) cells[c.y*width+c.x]=0;
+// A table slide changes only the ground floor. Reuse immutable lofts
+// across street, shift and admission views until the plan is replaced.
+const upperMaps=new WeakMap<CommercialSite,{content:ContentRegistry;levels:Collision[]}>();
+
+// The service shell freezes tiles and walls for one saved revision. Share
+// only that mask. Chairs, slides and bins still have per-snapshot collision.
+const masks=new WeakMap<object,{width:number;height:number;open:boolean;walls:unknown;cells:number[]}>();
+function floorMask(layout:Record<string,unknown>,width:number,height:number,open:boolean){
+  const tiles=layout.cells as object;
+  const reusable=Object.isFrozen(tiles)&&Object.isFrozen(layout.walls);
+  const prior=reusable?masks.get(tiles):undefined;
+  if(prior && prior.width===width && prior.height===height && prior.open===open && prior.walls===layout.walls)return prior.cells;
+  const cells:number[]=Array(width*height).fill(open?0:16);
+  for (const c of layout.cells as any[]) cells[c.y*width+c.x]=c.walkable?0:16;
   for (const w of layout.walls as any[]) if (!["door","service-door","arch"].includes(w.openingType)) {
     const i=w.y*width+w.x;
     cells[i]=cells[i]! | (WALL[w.edge]??0);
   }
+  if(reusable){
+    Object.freeze(cells);
+    masks.set(tiles,{width,height,open,walls:layout.walls,cells});
+  }
+  return cells;
+}
+
+export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry,bins:readonly {x:number,y:number}[]=[]):Collision {
+  const width=Number(layout.width), height=Number(layout.height);
+  const site=layout.site as CommercialSite|undefined;
+  const cells=floorMask(layout,width,height,!!site);
   const boxes:number[][]=[];
   const ice=layout.iceMachine as {x:number;y:number;width:number;height:number}|null;
   if(ice)boxes.push([ice.x-.2,ice.y-.2,ice.x+ice.width+.2,ice.y+ice.height+.2]);
@@ -53,7 +80,39 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
   // Bin radius plus body clearance in half-metre cells, independent of fill.
   for(const {x,y} of bins)boxes.push([x-.64,y-.64,x+.64,y+.64]);
   const dump=layout.dumpster as Parameters<typeof padBounds>[0]|undefined;
-  return {width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
+  const map:Collision={width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
+  if(site){
+    for(const b of groundBoxes(layout as CommercialGround,sku=>groundItem(content,sku).span)){
+      boxes.push([b[0]!-.32,b[1]!-.32,b[2]!+.32,b[3]!+.32]);
+    }
+    const reserved=parkingBoxes(site.bays);
+    if(reserved.length)map.noService=reserved;
+    if(site.stairs.length){
+      map.stairs=site.stairs;
+      const cached=upperMaps.get(site);
+      const first=cached?.levels[0];
+      if(cached && cached.content===content && first?.width===width && first.height===height && first.speed===map.speed){
+        map.upper=cached.levels;
+        return map;
+      }
+      map.upper=site.upper.map(upper=>collisionMap({...upper,width,height},content));
+      for(const flight of site.stairs){
+        const ceiling=map.upper[flight.level]!;
+        if(Object.isFrozen(ceiling.cells))ceiling.cells=ceiling.cells.slice();
+        // The cutout is traversable only from a landing, even if the
+        // upstairs tile was removed when the opening was made.
+        for(let y=1;y<7;y++)for(let x=0;x<3;x++){
+          const i=(flight.y+y)*width+flight.x+x;
+          ceiling.cells[i]=ceiling.cells[i]! & 15;
+        }
+      }
+      if(Object.isFrozen(site)){
+        for(const upper of map.upper)Object.freeze(upper.cells);
+        upperMaps.set(site,{content,levels:map.upper});
+      }
+    }
+  }
+  return map;
 }
 
 const fixtureStamp=prepareOnce(`SELECT build_width width,build_height height,
@@ -72,8 +131,10 @@ function readMap(db:Database,content:ContentRegistry,id:string,solidBins:boolean
   const key=JSON.stringify([extent,tableSlides,content.walkCellsPerSecond]);
   const cached=cache.get(shell);
   if(cached?.key===key)return cached.map;
+  const site=commercialSite(db,id);
   const layout={width:extent?.width,height:extent?.height,
-    entrance:db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
+    ...(site?{site,lot:lotSize(db,id),parking:parking(db,id),outside:lotProps(db,id).map(o=>({...o,span:groundItem(content,o.sku).span}))}:{}),
+    entrance:site?.entrance??db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
       AND opening_type IN ('door','arch','service-door') AND ((edge='north' AND grid_y=0) OR (edge='west' AND grid_x=0)
         OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
       ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
@@ -97,6 +158,7 @@ function cell(map:Collision,x:number,y:number){
 // overlap two bodies. Always let them separate and slide along each other.
 export function contact(map:Collision,x:number,y:number,nx:number,ny:number) {
   return map.people?.find(p=>{
+    if(Math.abs((p.elevation??0)-(map.elevation??0))>.7)return false;
     const d=(p.x-nx)**2+(p.y-ny)**2;
     if(d>=.8**2 || d>=(p.x-x)**2+(p.y-y)**2-1e-9)return false;
     const a=Math.floor(x),b=Math.floor(y),c=Math.floor(p.x),e=Math.floor(p.y);
@@ -125,6 +187,15 @@ function wallContact(map:Collision,x:number,y:number,nx:number,ny:number){
     }
   }
   return false;
+}
+
+// Select geometry using the authoritative height. The horizontal position
+// alone cannot distinguish two people standing on different storeys.
+function floorMap(map:Collision,height:number){
+  const level=Math.round(height/STOREY);
+  if(!level)return map;
+  const upper=map.upper?.[level-1];
+  return upper?{...upper,...(map.people?{people:map.people}:{}),elevation:height}:undefined;
 }
 
 // Signed overlap against a rectangle with rounded clearance. The tabletop
@@ -175,19 +246,30 @@ function allowed(map:Collision,x:number,y:number,nx:number,ny:number) {
 // Sliding one axis at a time checks both faces even on diagonal corner cuts.
 export function walk(map:Collision,x:number,y:number,dx:number,dy:number,frames:number) {
   const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
+  let h=map.elevation??0;
+  const accept=(nx:number,ny:number)=>{
+    if(!map.stairs)return allowed(map,x,y,nx,ny);
+    const next=elevationAt(map.stairs,nx,ny,h);
+    if(!Number.isFinite(next))return false;
+    if(next>0 && (nx<.35 || nx>map.width-.35 || ny<.35 || ny>map.height-.35))return false;
+    const floor=floorMap(map,next);
+    if(!floor || !allowed(floor,x,y,nx,ny))return false;
+    h=next;
+    return true;
+  };
   for (let i=0;i<frames;i++) {
     const nx=map.pad?x+dx*scale:Math.max(.35,Math.min(map.width-.35,x+dx*scale));
     const ny=map.pad?y+dy*scale:Math.max(.35,Math.min(map.height-.35,y+dy*scale));
-    if (nx!==x && allowed(map,x,y,nx,y)) x=nx;
-    if (ny!==y && allowed(map,x,y,x,ny)) y=ny;
+    if (nx!==x && accept(nx,y)) x=nx;
+    if (ny!==y && accept(x,ny)) y=ny;
   }
-  return {x,y};
+  return {x,y,...(map.stairs?{elevation:h}:{})};
 }
 
 const activeSpills=prepareOnce("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'");
-const saveStep=prepareOnce("UPDATE shift_presences SET position_x=?,position_y=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL");
+const saveStep=prepareOnce("UPDATE shift_presences SET position_x=?,position_y=?,elevation=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL");
 
-type Waypoint=[sequence:number,x:number,y:number];
+type Waypoint=[sequence:number,x:number,y:number,elevation?:number];
 type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact;path?:Waypoint[]};
 export class Movement {
   private progress=new Map<string,Progress>();
@@ -246,7 +328,9 @@ export class Movement {
       baseMap=readMap(this.db,this.content,house,this.solidBins,this.solids);
       floors?.set(house,baseMap);
     }
-    const map={...baseMap};
+    const map:Collision={...baseMap};
+    const height=Number(p.elevation??0);
+    if(map.stairs && floorMap(map,height))map.elevation=height;
     if(people)map.people=people;
     const worker=p.kind==="employee";
     const puddles=people && worker?activeSpills(this.db).all(p.service_shift_id):[];
@@ -256,7 +340,11 @@ export class Movement {
     let cost=0,energy=v?.physical??100,frame=0;
     const path=prev.path && at-prev.at<1800?prev.path.filter(([n])=>n>seq-2*INPUT_HZ):[];
     let stepX=0,stepY=0;
-    const waypoint=(n:number)=>path.push([n,Math.round(x*10000)/10000,Math.round(y*10000)/10000]);
+    const waypoint=(n:number)=>{
+      const point:Waypoint=[n,Math.round(x*10000)/10000,Math.round(y*10000)/10000];
+      if(map.stairs)point.push(map.elevation??0);
+      path.push(point);
+    };
     for(const [dx,dy,n,fast] of runs) {
       const take=Math.min(n,Math.floor(credit));
       credit-=take;
@@ -269,9 +357,10 @@ export class Movement {
         const travel=Math.hypot(next.x-x,next.y-y);
         if(quick && (dx || dy)){
           const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
-          const body=contact(map,x,y,x+dx*scale,y+dy*scale);
-          const wet=puddles.some(q=>Math.hypot(Number(q.x)-x,Number(q.y)-y)<.68);
-          const nearWall=(cell(map,Math.floor(x),Math.floor(y))&15)!==0;
+          const floor=floorMap(map,map.elevation??0)??map;
+          const body=contact(floor,x,y,x+dx*scale,y+dy*scale);
+          const wet=!map.elevation && puddles.some(q=>Math.hypot(Number(q.x)-x,Number(q.y)-y)<.68);
+          const nearWall=(cell(floor,Math.floor(x),Math.floor(y))&15)!==0;
           const approach=body?((body.x-x)*dx+(body.y-y)*dy)/(.8*Math.max(1,Math.hypot(dx,dy))):0;
           const force=Math.min(1,momentum/2)*Math.max(0,approach)+(wet?.76:0)+(nearWall?.16:0);
           if((wet || body) && force>=.52 && momentum>.52 && (prev.hit?.until??-5000)+3000<at){
@@ -286,6 +375,11 @@ export class Movement {
           const drain=Math.min(energy,travel*FAST_DRAIN/map.speed);
           cost+=drain;
           energy=energy-drain<1e-8?0:energy-drain;
+        }
+        if(next.elevation!==undefined){
+          const prior=map.elevation??0;
+          if((next.elevation%STOREY===0)!==(prior%STOREY===0))waypoint(prev.seq+frame-1);
+          map.elevation=next.elevation;
         }
         // Store a bend only when the accepted movement changes direction
         // materially. This also captures sliding along a blocked axis.
@@ -304,9 +398,9 @@ export class Movement {
     }
     const [dx,dy]=runs.at(-1);
     saveStep(this.db)
-      .run(x,y,dx,dy,now,p.service_shift_id,p.character_id);
+      .run(x,y,map.elevation??0,dx,dy,now,p.service_shift_id,p.character_id);
     waypoint(seq);
     this.progress.set(key,{seq,at,remaining:credit,momentum,path:path.slice(-24),...(hit || prev.hit?{hit:hit??prev.hit}:{})});
-    return {moveSeq:seq,x,y,...(hit?{impact:hit}:{}),...(exhausted?{exhausted:true}:{})};
+    return {moveSeq:seq,x,y,...(map.stairs?{elevation:map.elevation??0}:{}),...(hit?{impact:hit}:{}),...(exhausted?{exhausted:true}:{})};
   }
 }

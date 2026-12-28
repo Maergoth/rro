@@ -52,10 +52,9 @@ static func offset(key:Vector2i) -> Vector2i:
 	return Vector2i(posmod(key.x,GRID),posmod(key.y,GRID))*PAGE
 
 func capture(block:Node3D,key:Vector2i) -> void:
-	var origin:=offset(key)
-	pages[origin]=key
-	var page:=Rect2i(origin,Vector2i.ONE*PAGE)
-	map.fill_rect(page,EMPTY)
+	paint_page(key,take_reflectors(block))
+
+static func take_reflectors(block:Node3D,placement:=Transform3D.IDENTITY) -> Array:
 	var rows:Array=[]
 	for draw:MultiMeshInstance3D in block.find_children("*","MultiMeshInstance3D",true,false):
 		if not draw.has_meta(META):continue
@@ -64,13 +63,22 @@ func capture(block:Node3D,key:Vector2i) -> void:
 		while parent!=block:
 			if parent is Node3D:frame=parent.transform*frame
 			parent=parent.get_parent()
+		frame=placement*frame
 		for row in draw.get_meta(META):
 			var volume:AABB=frame*row[0]
 			# Encode average canopy porosity so a tree needn't behave like
 			# a solid brick wall, even when sampled at the coarsest mip.
-			var height:=volume.end.y*(.44 if row[2] else 1.)
-			rows.append([height,volume,row[1]])
+			var height:float=(volume.end.y-placement.origin.y)*(.44 if row[2] else 1.)
+			rows.append([height,volume,row[1],placement.origin.y])
 		draw.remove_meta(META)
+	return rows
+
+func paint_page(key:Vector2i,rows:Array,levels:Image=null) -> void:
+	var origin:=offset(key)
+	pages[origin]=key
+	var page:=Rect2i(origin,Vector2i.ONE*PAGE)
+	map.fill_rect(page,EMPTY)
+	if levels:levels.fill_rect(page,Color.BLACK)
 	rows.sort_custom(func(a,b):return a[0]<b[0])
 	for row in rows:
 		var volume:AABB=row[1]
@@ -84,6 +92,7 @@ func capture(block:Node3D,key:Vector2i) -> void:
 		# A rational curve leaves enough precision for both shrubs and towers.
 		var weight:float=row[0]/(row[0]+5.)
 		map.fill_rect(rect,Color(row[2]*weight,weight))
+		if levels:levels.fill_rect(rect.grow(1).intersection(page),Color(row[3],0.,0.))
 	dirty=true
 
 func upload(now:int,active:Dictionary) -> void:

@@ -49,13 +49,33 @@ var clear_glass:bool
 var aperture_count:=0
 var glass:SurfaceTool
 var lining:Dictionary={}
+# Opaque apartments and the empty levels between homes use a bounded set
+# of repeated local profiles. Never retain a scene, interior or furnishing.
+static var closed_profiles:Dictionary={}
+const MAX_CLOSED_PROFILES:=48
 
 static func custom(place:Dictionary) -> bool:
 	return place.get("snapshot",{}).get("buildSite",place.get("buildSite",false))
 
+# Each corner of a road-bounded block owns a 14 m square behind the
+# pavement. Garden orientation, house size and the chosen doors don't
+# move these survey lines. A corner deed excludes the diagonal neighbour.
+static func on_deed(place:Dictionary,p:Vector2) -> bool:
+	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	var local:=(p-Vector2(place.x,place.z))*Vector2(inward,-float(place.facing))+Vector2(4.,4.)
+	if not Rect2(0.,0.,28.,28.).has_point(local):return false
+	var across:=local.x>=LOT
+	var back:=local.y>=LOT
+	match place.get("parcelShape","single"):
+		"wide":return not back
+		"deep":return not across
+		"corner":return not (across and back)
+		"block":return true
+		_:return not (across or back)
+
 static func plot_size(place:Dictionary) -> Vector2i:
-	var plan:Dictionary=place.get("snapshot",{})
-	return Vector2i(plan.get("width",place.get("planWidth",22)),plan.get("height",place.get("planHeight",18)))
+	var snapshot:Dictionary=place.get("snapshot",{})
+	return Vector2i(snapshot.get("width",place.get("planWidth",22)),snapshot.get("height",place.get("planHeight",18)))
 
 static func front_z(place:Dictionary) -> float:
 	if not custom(place):return FRONT
@@ -66,8 +86,8 @@ static func front_z(place:Dictionary) -> float:
 static func to_street(place:Dictionary,span:Vector2i,level:int,doors:float,garden:Dictionary) -> Transform3D:
 	var side:=float(place.facing)
 	var fit:=parcel_scale(span.x,span.y,garden.get("objects",[]),place) if place.has("residential") or place.has("snapshot") else 1.
-	var front:=front_z(place) if place.has("residential") or place.has("snapshot") else 2.67 if garden else 3.38
-	var anchor:=Vector3(place.x+doors,FLOOR+STOREY*level,place.z+front*side)
+	var offset_z:=front_z(place) if place.has("residential") or place.has("snapshot") else 2.67 if garden else 3.38
+	var anchor:=Vector3(place.x+doors,FLOOR+STOREY*(level+int(place.get("apartmentFloor",0))),place.z+offset_z*side)
 	var local:=Vector3(floorf(span.x*.5)*.5+.25,0.,span.y*.5)
 	var axes:=Basis.from_scale(Vector3(side*fit,1.,side*fit))
 	return Transform3D(axes,anchor-axes*local)
@@ -94,10 +114,13 @@ static func entry_offset(place:Dictionary) -> float:
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
 	if custom(place):
 		var span:=plot_size(place)
+		if place.has("foundation"):
+			return float(place.facing)*(floorf(span.x*.5)*.5+ENTRY_SHIFT-span.x*.25)
 		return inward*(3.+expansion(place).x)+ENTRY_SHIFT*float(place.facing)*parcel_scale(span.x,span.y,[],place)
 	return inward*(3.+expansion(place).x)+frontage_direction(place)*(PORCH-LOT*.5)+ENTRY_SHIFT*float(place.facing)
 
 static func parcel_scale(tiles:int,rows:int,objects:Array=[],place:Dictionary={}) -> float:
+	if place.get("cityLot") and custom(place):return 1.
 	var extra:=expansion(place)
 	# A free-standing garage no longer reserves a strip along the whole deed.
 	if custom(place):return minf(1.,minf((14.+2.*extra.x)/(tiles*.5),(13.+extra.y)/(rows*.5)))
@@ -123,116 +146,158 @@ static func plan_frame(address:Dictionary,span:Vector2i) -> Transform3D:
 	var pivot:=floorf(span.x*.5)*.5+.25
 	return Transform3D(Basis.from_scale(Vector3(facing*fit,1.,fit)),Vector3(entry_x-facing*pivot*fit,FLOOR,-span.y*.5*fit))
 
-func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
+var contents:Contents
+var plan:Dictionary
+var frame:Transform3D
+var front:Vector2i
+var open_gate:=false
+var doors:Array
+var unit:int
+
+func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,jobs:Array[Callable]) -> void:
 	kit=artist
+	plan=snapshot
 	wall=paint
 	trim=paint.darkened(.52)
 	cover=tiles
 	width=plan.width*.5
 	depth=plan.height*.5
-	var floors:=maxi(plan.levels.size(),int(kit.address.get("apartmentStories",1)))
+	unit=int(kit.address.get("apartmentFloor",0))
+	var floors:=maxi(unit+plan.levels.size(),int(kit.address.get("apartmentStories",1)))
 	height=STOREY*floors+.12
 	entry=floorf(plan.width*.5)*.5+.25
-	var doors:Array=plan.get("doors",[])
-	var front:=Vector2i(2,floori(plan.width*.5))
-	var open_gate:=false
+	doors=plan.get("doors",[])
+	front=Vector2i(2,floori(plan.width*.5))
 	# A gap on a lower level opens its side, not the roof above a finished
 	# top floor. Match the ceiling the resident sees on the last storey.
 	var covered:bool=floors>plan.levels.size() or not plan.levels.back().get("gaps",[])
 	for gap in plan.levels[0].get("gaps",[]):
 		if gap[0]==front.x and front.y>=gap[1] and front.y<gap[1]+gap[2]:open_gate=true
-	var frame:=plan_frame(kit.address,Vector2i(plan.width,plan.height))
+	if kit.address.has("foundation"):open_gate=true
+	frame=plan_frame(kit.address,Vector2i(plan.width,plan.height))
 	var ratio:=frame.basis.x.length()
 	var door_x:=(frame*(Vector3.RIGHT*entry)).x
 	var left:=minf(frame.origin.x,(frame*(Vector3.RIGHT*width)).x)
 	kit.set_meta("footprint",Rect2(left,-depth*ratio,width*ratio,depth*ratio))
 	if not kit.address.get("fromInside",false):
-		var contents:Contents
-		for i in floors:
-			var floor_frame:=frame.translated_local(Vector3.UP*(i*STOREY))
-			# Apartments have a private ground-floor entrance. Upstairs
-			# neighbours never inherit any of the owner's room contents.
-			var level:Dictionary=plan.levels[i] if i<plan.levels.size() else {"windows":[[1,2],[2,3],[1,2,int(plan.width)-3,int(plan.width)-2],[2,3]]}
-			clear_glass=level.has("pieces")
-			kit.pivot=floor_frame
-			if clear_glass:
-				var steps:=Rect2i()
-				if level.get("steps"):steps=Rect2i(level.steps[0],level.steps[1],2,2)
-				var above:bool=i+1<plan.levels.size()
-				if i==0:
-					var exterior:Dictionary=kit.rows
-					kit.rows=lining
-					inside(level,steps,false,above)
-					kit.rows=exterior
-				else:inside(level,steps,true,above)
-				if (level.pieces or steps.has_area()) and (i==0 or level.get("gaps",[]) or level.windows.any(func(edge):return not edge.is_empty())):
-					if not contents:
-						contents=Contents.new()
-						contents.name="WindowInterior"
-						kit.add_child(contents)
-					contents.stage(floor_frame,level.pieces,steps,i>0,i>0 and above)
-			elif not level.get("gaps",[]):
-				part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
-			elif i>0:
-				# Preserve a private building's outline without revealing the
-				# chosen finishes, stair position or interior fittings.
-				part(width*.5,-.035,depth*.5,width,.1,depth,CREAM)
-			# Never leave the simplified wall faces behind the playable brick,
-			# plaster or tile. All ground-level geometry yields together.
-			var shell_rows:Dictionary=kit.rows
-			if i==0 and clear_glass:kit.rows=lining
-			for side in 4:
-				var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][side]
-				var turn:float=[PI,PI*.5,0.,-PI*.5][side]
-				kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),offset)
-				var span:=width if side%2==0 else depth
-				var reverse:=side<2
-				# HTTP JSON indices arrive as floats. Array.has compares types,
-				# so normalize before matching wall tile numbers.
-				var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
-				var gaps:={}
-				for gap in level.get("gaps",[]):
-					if int(gap[0])==side:
-						for j in int(gap[2]):gaps[int(gap[1])+j]=true
-				if i==0 and side==2:
-					if open_gate:
-						kit.doors[front]=frame.translated_local(Vector3(entry,0.,depth))
-					else:entrances.append(front.y)
-				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0,gaps)
-			for panel in level.get("shell",[]):
-				if clear_glass and panel[4]=="solid":continue # inside() uses the chosen wall finish
-				var turn:float=-PI*.5 if panel[3] else 0.
-				kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),Vector3(panel[0]*.5,0.,panel[1]*.5))
-				var length:=int(panel[2]+panel[3])
-				match panel[4]:
-					"window":window(length*.25,length*.5,length,0.,0.,"painted-plaster")
-					"door":doorway(length*.25,length*.5)
-					_:
-						part(length*.25,STOREY*.5,0.,length*.5,STOREY,.088,wall)
-						part(length*.25,.076,0.,length*.5,.152,.107,trim)
-			kit.rows=shell_rows
-			if i==0 and plan.get("garage"):
-				var bay:=preload("res://scripts/home_garage.gd").new(plan.garage,kit.address.get("mine",false))
-				bay.transform=frame*bay.transform
-				kit.add_child(bay)
-			if i==floors-1 and not covered:
-				kit.pivot=floor_frame
-				for rect in level.get("cover",[]):
-					var cx:float=(rect[0]+rect[2]*.5)*.5
-					var cz:float=(rect[1]+rect[3]*.5)*.5
-					part(cx,STOREY+.086,cz,rect[2]*.5,.092,rect[3]*.5,cover)
-					part(cx,STOREY+.02,cz,rect[2]*.5,.042,rect[3]*.5,trim)
-			if i==0 and clear_glass and glass:
-				var ground_panes:=glazing(glass)
-				ground_panes.name="GroundGlass"
-				kit.add_child(ground_panes)
-				glass=null
-			if i==0 and clear_glass and not open_gate:
-				var door:=Door.new()
-				kit.add_child(door)
-				door.transform=kit.doors[front].translated_local(Vector3.RIGHT*kit.get_meta("hinge_offset",0.))
+		var flat_only:bool=kit.address.get("flatOnly",false)
+		var occupied:Array=kit.address.get("sharedFloors",[])
+		for i in (plan.levels.size() if flat_only else floors):
+			# A furnished city tour mounts each saved floor in this frame.
+			# Keep the roof and neighbouring apartments in the street shell.
+			if i>0 and i<plan.levels.size() and kit.address.get("walkAllFloors",false):continue
+			# Build the saved unit first so it still owns the live room
+			# and furniture layers. Fill the other storeys around it.
+			var physical:int=i+unit if i<plan.levels.size() else i-plan.levels.size() if i<unit+plan.levels.size() else i
+			if i>=plan.levels.size() and physical in occupied:continue
+			jobs.append(storey.bind(i,physical,i==floors-1 and not covered))
+	jobs.append(finish_shell.bind(roof,covered,door_x))
+
+func storey(i:int,physical:int,open_roof:bool) -> void:
+	var floor_frame:=frame.translated_local(Vector3.UP*(physical*STOREY))
+	var level:Dictionary=plan.levels[i] if i<plan.levels.size() else {"windows":[[1,2],[2,3],[1,2,int(plan.width)-3,int(plan.width)-2],[2,3]]}
+	clear_glass=level.has("pieces")
+	kit.pivot=floor_frame
+	var profile:Array=[]
+	var first_box:=0
+	var aperture_start:=aperture_count
+	if unit>0 and not clear_glass and kit.address.get("street",false) and not level.get("gaps",[]) and not level.get("shell",[]) and not level.get("lining",[]):
+		# Include the full local frame so flipped properties, landing
+		# heights and wide deeds never reuse a different door.
+		profile=[width,depth,floor_frame,wall,cover,i==0,level.windows,doors if i==0 else []]
+		if not kit.rows.has("box"):kit.rows.box=[]
+		if closed_profiles.has(profile):
+			var saved:Dictionary=closed_profiles[profile]
+			kit.rows.box.append_array(saved.boxes)
+			aperture_count+=saved.count
+			if i==0:
+				kit.doors.merge(saved.doors,true)
+				kit.set_meta("hinge_offset",saved.hinge)
+			return
+		first_box=kit.rows.box.size()
+	if clear_glass:
+		var steps:=Rect2i()
+		if level.get("steps"):steps=Rect2i(level.steps[0],level.steps[1],2,2)
+		var above:bool=i+1<plan.levels.size()
+		if i==0:
+			var exterior:Dictionary=kit.rows
+			kit.rows=lining
+			inside(level,steps,false,above)
+			kit.rows=exterior
+		else:inside(level,steps,true,above)
+		if (level.pieces or steps.has_area()) and (i==0 or level.get("gaps",[]) or level.windows.any(func(edge):return not edge.is_empty())):
+			if not contents:
+				contents=Contents.new()
+				contents.name="WindowInterior"
+				kit.add_child(contents)
+			contents.stage(floor_frame,level.pieces,steps,i>0,i>0 and above)
+	elif not level.get("gaps",[]):
+		part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
+	elif i>0:
+		# Preserve a private building's outline without revealing the
+		# chosen finishes, stair position or interior fittings.
+		part(width*.5,-.035,depth*.5,width,.1,depth,CREAM)
+	# Never leave the simplified wall faces behind the playable brick,
+	# plaster or tile. All ground-level geometry yields together.
+	var shell_rows:Dictionary=kit.rows
+	if i==0 and clear_glass:kit.rows=lining
+	for side in 4:
+		var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][side]
+		var turn:float=[PI,PI*.5,0.,-PI*.5][side]
+		kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),offset)
+		var span:=width if side%2==0 else depth
+		var reverse:=side<2
+		# HTTP JSON indices arrive as floats. Array.has compares types,
+		# so normalize before matching wall tile numbers.
+		var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
+		var gaps:={}
+		for gap in level.get("gaps",[]):
+			if int(gap[0])==side:
+				for j in int(gap[2]):gaps[int(gap[1])+j]=true
+		if i==0 and side==2 and not open_gate:entrances.append(front.y)
+		elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0,gaps)
+	for panel in level.get("shell",[]):
+		if clear_glass and panel[4]=="solid":continue # inside() uses the chosen wall finish
+		var turn:float=-PI*.5 if panel[3] else 0.
+		kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),Vector3(panel[0]*.5,0.,panel[1]*.5))
+		var length:=int(panel[2]+panel[3])
+		match panel[4]:
+			"window":window(length*.25,length*.5,length,0.,0.,"painted-plaster")
+			"door":doorway(length*.25,length*.5)
+			_:
+				part(length*.25,STOREY*.5,0.,length*.5,STOREY,.088,wall)
+				part(length*.25,.076,0.,length*.5,.152,.107,trim)
+	kit.rows=shell_rows
+	if profile:
+		if closed_profiles.size()>=MAX_CLOSED_PROFILES:closed_profiles.erase(closed_profiles.keys().front())
+		closed_profiles[profile.duplicate(true)]={"boxes":kit.rows.box.slice(first_box),"count":aperture_count-aperture_start,
+			"doors":kit.doors.duplicate() if i==0 else {},"hinge":kit.get_meta("hinge_offset",0.)}
+	if i==0 and plan.get("garage"):
+		var bay:=preload("res://scripts/home_garage.gd").new(plan.garage,kit.address.get("mine",false))
+		bay.transform=frame*bay.transform
+		kit.add_child(bay)
+	if open_roof:
+		kit.pivot=floor_frame
+		for rect in level.get("cover",[]):
+			var cx:float=(rect[0]+rect[2]*.5)*.5
+			var cz:float=(rect[1]+rect[3]*.5)*.5
+			part(cx,STOREY+.086,cz,rect[2]*.5,.092,rect[3]*.5,cover)
+			part(cx,STOREY+.02,cz,rect[2]*.5,.042,rect[3]*.5,trim)
+	if i==0 and clear_glass and glass:
+		var ground_panes:=glazing(glass)
+		ground_panes.name="GroundGlass"
+		kit.add_child(ground_panes)
+		glass=null
+	if i==0 and clear_glass and not open_gate:
+		var door:=Door.new()
+		kit.add_child(door)
+		door.transform=kit.doors[front].translated_local(Vector3.RIGHT*kit.get_meta("hinge_offset",0.))
+
+func finish_shell(roof:String,covered:bool,door_x:float) -> void:
+	if not kit.address.get("fromInside",false):
+		var flat_only:bool=kit.address.get("flatOnly",false)
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
-		if covered:kit.roofline(true,width,roof,cover,trim)
+		if covered and not flat_only:kit.roofline(true,width,roof,cover,trim)
 		kit.set_meta("apertures",aperture_count)
 		# Keep the roof, upstairs, street-facing trim and porch in the block.
 		# Only the cheap ground-floor representation yields to the walkable one.
@@ -249,7 +314,7 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 		if glass:
 			kit.add_child(glazing(glass))
 	# Seeing out and looking back from the pavement use the very same porch.
-	if not open_gate:
+	if not open_gate and not kit.address.has("apartmentStories"):
 		kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
 		part(0,.043,.203,1.54,.085,.52,trim)
 		part(0,2.482,.277,1.76,.112,.77,cover)
@@ -258,7 +323,7 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			part(s*.72,2.289,.161,.044,.368,.051,trim,.0,-.84)
 			part(s*.76,2.025,.075,.115,.347,.15,INK)
 			part(s*.76,2.028,.106,.103,.268,.137,BULB)
-	else:
+	elif open_gate:
 		# Two survey pegs mark the approach to an unbuilt plot.
 		kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
 		for side in [-1.,1.]:
@@ -388,12 +453,12 @@ func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:P
 		var w:=(end-start)*.5+first+last
 		if is_entry:
 			for i in range(start,end):
-				var frame:Transform3D=kit.pivot.translated_local(Vector3.RIGHT*(i+.5)*.5)
-				if end-start>1:frame.basis.x*=.55
+				var door_frame:Transform3D=kit.pivot.translated_local(Vector3.RIGHT*(i+.5)*.5)
+				if end-start>1:door_frame.basis.x*=.55
 				else:
-					frame.basis.x*=w/Door.FRAME
+					door_frame.basis.x*=w/Door.FRAME
 					if side==2 and i==floori(width):kit.set_meta("hinge_offset",(last-first)*.5*Door.FRAME/w)
-				kit.doors[Vector2i(side,count-1-i if reverse else i)]=frame
+				kit.doors[Vector2i(side,count-1-i if reverse else i)]=door_frame
 			doorway(x,w)
 		else:
 			part(x,.109,.012,w,.219,.121,trim)

@@ -178,7 +178,7 @@ test("the greeter keeps the tip through a beverage handoff and disconnect",t=>{
   // Keep the fixed house meal and berry drink. Random per-seat entrees
   // and toppings can otherwise change the check during NPC handoff.
   db.prepare(`UPDATE party_orders SET drink_id='berry',
-    guest_voice=json_remove(guest_voice,'$.plan','$.trays','$.npcChoice') WHERE party_id=?`).run(id);
+    guest_voice=json_remove(guest_voice,'$.plan','$.trays','$.npcChoice','$.npcDrinks') WHERE party_id=?`).run(id);
   live.simulateNpc(shift);
   let job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
   assert.ok(job);

@@ -1,0 +1,302 @@
+extends RefCounted
+## The phone, the dashboard and the walking guide use the same metric
+## coordinates as the visible streets, including intermediate curve points.
+const Terrain=preload("res://scripts/city_terrain.gd")
+const Roads=preload("res://scripts/city_route_graph.gd")
+const Grid=preload("res://scripts/district_grid.gd")
+const Facade=preload("res://scripts/home_facade.gd")
+const PIXEL_M:=4.
+var ground:Terrain
+var streets:=Roads.new()
+var doorways:={}
+var line:=PackedVector2Array()
+var offset:=1
+var last:=Vector2.INF
+var target:=Vector2.INF
+var next_turn:Vector2
+var caption:String
+var region:String
+var chart:ImageTexture
+var estates:={}
+
+func setup(terrain:Terrain,project:Dictionary) -> void:
+	ground=terrain
+	region=project.region
+	chart=null
+	streets.setup(project.network,terrain.survey.nodes)
+	line.clear()
+	offset=1
+	last=Vector2.INF
+	target=Vector2.INF
+	caption=""
+	estates.clear()
+	doorways.clear()
+	for lot:Dictionary in project.lots+project.belt.lots+project.ordinary:
+		if lot.has("sign"):doorways[Vector2(lot.sign[0],lot.sign[1])]=Vector2(lot.entrance[0],lot.entrance[1])
+		var rect:=Terrain.lot_rect(lot)
+		var first:=Terrain.tile_at(rect.position)
+		var final:=Terrain.tile_at(rect.end)
+		for z in range(first.y,final.y+1):
+			for x in range(first.x,final.x+1):
+				var key:=Vector2i(x,z)
+				if not estates.has(key):estates[key]=[]
+				estates[key].append(lot)
+	for walk:Dictionary in project.walks:
+		if not walk.access.path:continue
+		var p:Array=walk.access.path[-1]
+		var e:Array=walk.access.entrance
+		doorways[Vector2(p[0],p[1])]=Vector2(e[0],e[1])
+
+func prepare_map(project:Dictionary) -> void:
+	if chart:return
+	chart=ImageTexture.create_from_image(map_image(project))
+
+func relief() -> Image:
+	# Tint ridges and shade slopes facing away from the northwest. Sample
+	# the terrain heights once per survey, never on a pan or zoom.
+	var h:=ground.elevation
+	var low:=h[0]
+	var high:=h[0]
+	for y in h:
+		low=mini(low,y)
+		high=maxi(high,y)
+	var scale:=maxf(2000.,high-low)
+	var grid:Vector2i=Terrain.CELLS+Vector2i.ONE
+	var shade:=Image.create(grid.x,grid.y,false,Image.FORMAT_RGBA8)
+	for z in grid.y:
+		for x in grid.x:
+			var i:int=x+z*grid.x
+			var rise:=h[i+int(x<grid.x-1)]-h[i-int(x>0)]
+			rise+=h[i+int(z<grid.y-1)*grid.x]-h[i-int(z>0)*grid.x]
+			var light:=clampf(rise/580.+(h[i]-(high+low)*.5)/scale,-1.,1.)
+			var tint:=Color("a4c398") if light>=0. else Color("061a30")
+			tint.a=absf(light)*(.26 if light>=0. else .49)
+			shade.set_pixel(x,z,tint)
+	# Align filter centers with altitude samples, then crop the half-cell border.
+	shade.resize(grid.x*Grid.SAMPLES,grid.y*Grid.SAMPLES,Image.INTERPOLATE_BILINEAR)
+	return shade.get_region(Rect2i(Vector2i.ONE*(Grid.SAMPLES>>1),Terrain.CELLS*Grid.SAMPLES))
+
+func map_image(_project:Dictionary) -> Image:
+	# Reuse the park and land-use colours only. The old chart covered
+	# 9,000 m vertically and baked in a coarse blue coastline. Remove that
+	# layer before projecting the same polygons used by the water shader.
+	var span:Vector2i=Terrain.CELLS*Grid.SAMPLES
+	var bytes:=Marshalls.base64_to_raw(Grid.LAND_USE[region]).decompress(span.x*span.y*3,FileAccess.COMPRESSION_DEFLATE)
+	for i in range(2,bytes.size(),3):
+		if bytes[i]<=94:continue
+		bytes[i-2]=32
+		bytes[i-1]=65
+		bytes[i]=79
+	var core:=Image.create_from_data(span.x,span.y,false,Image.FORMAT_RGB8,bytes)
+	var border:=roundi(ground.belt/PIXEL_M)
+	var crop:=roundi(20./PIXEL_M)
+	var size:=Vector2i(Terrain.SIZE/PIXEL_M)
+	core.convert(Image.FORMAT_RGBA8)
+	core.blend_rect(relief(),Rect2i(Vector2i.ZERO,span),Vector2i.ZERO)
+	core.convert(Image.FORMAT_RGB8)
+	core.resize(size.x,size.y+crop*2,Image.INTERPOLATE_BILINEAR)
+	var mask:Image=ground.survey.water_image(PIXEL_M)
+	var image:=Image.create(mask.get_width(),mask.get_height(),false,Image.FORMAT_RGB8)
+	image.fill(Color("234a4d"))
+	image.blit_rect(core,Rect2i(Vector2i(0,crop),size),Vector2i.ONE*border)
+	var water:=Image.create(mask.get_width(),mask.get_height(),false,Image.FORMAT_RGB8)
+	water.fill(Color("13698f"))
+	image.blit_rect_mask(water,mask,Rect2i(Vector2i.ZERO,mask.get_size()),Vector2i.ZERO)
+	return image
+
+func street_name(a:Vector2,b:Vector2) -> String:
+	var hit:Dictionary=ground.nearest_road(a.lerp(b,.5))
+	if not hit or hit.distance>1.:return ""
+	return streets.name_at(hit.edge)
+
+func _dry(a:Vector2,b:Vector2) -> bool:
+	var n:=maxi(1,ceili(a.distance_to(b)/2.))
+	for step in n+1:
+		if ground.water_at(a.lerp(b,float(step)/n)):return false
+	return true
+
+func _append(path:PackedVector2Array,p:Vector2) -> void:
+	if not path or path[-1]!=p:path.append(p)
+
+static func _custom_entrance(lot:Dictionary,unit:Dictionary) -> Vector2:
+	var center:=Vector2(unit.foundation.x,unit.foundation.z)
+	var plan:Dictionary=unit.get("snapshot",{})
+	if not plan.get("levels"):return center
+	var size:=Vector2(plan.width,plan.height)
+	var roadside:=Vector2(lot.sign[0],lot.sign[1])
+	var level:Dictionary=plan.levels[0]
+	var targets:=PackedVector2Array()
+	# Shell spans also include unroofed fences. A real entrance must
+	# lead under a roof, even on a lot with several detached buildings.
+	for span in level.get("shell",[]):
+		if span[4]!="door":continue
+		var across:=Vector2.RIGHT if span[2] else Vector2.DOWN
+		var mid:=Vector2(span[0],span[1])+across*.5
+		var normal:=across.orthogonal()
+		for rect in level.get("cover",[]):
+			var roof:=Rect2(rect[0],rect[1],rect[2],rect[3])
+			if roof.has_point(mid+normal*.5) or roof.has_point(mid-normal*.5):
+				targets.append(mid)
+				break
+	var edges:Array=plan.get("doors",[])
+	for edge in edges.size():
+		for index in edges[edge]:
+			var tile:=float(index)+.5
+			targets.append([Vector2(tile,0),Vector2(size.x,tile),Vector2(tile,size.y),Vector2(0,tile)][edge])
+	if not targets and plan.get("garage"):
+		targets.append(Vector2(plan.garage.x+4,plan.garage.y))
+	var best:=center
+	var distance:=INF
+	for tile in targets:
+		var door:=center+(tile-size*.5)*(.5*float(lot.facing))
+		if roadside.distance_squared_to(door)<distance:
+			best=door
+			distance=roadside.distance_squared_to(door)
+	return best
+
+static func property_stop(city,lot:Dictionary,unit:Dictionary={}) -> Dictionary:
+	# A sale listing stays on the public verge. A visitor who has already
+	# inspected it needs the actual entrance at the far end of the drive.
+	var p:=Vector2(lot.centerX,lot.centerZ)
+	if unit.get("foundation"):
+		p=_custom_entrance(lot,unit)
+	elif lot.model=="manor":
+		var place:Dictionary=city.parcels.make_place(city,lot,unit if unit else city.houses.manors[lot.variant],0,true)
+		p.x+=Facade.entry_offset(place)
+		p.y+=lot.facing*(Facade.front_z(place)+1.)
+	var title:="My home" if unit.get("mine") else "Manor entrance" if lot.model=="manor" else "Building site"
+	return {"id":lot.id+"/gate","kind":"home","name":title,"address":lot.address,"x":p.x,"z":p.y}
+
+func _estate(p:Vector2) -> Dictionary:
+	for lot:Dictionary in estates.get(Terrain.tile_at(p),[]):
+		if Terrain.lot_rect(lot).has_point(p):return lot
+	return {}
+
+func _approach(lot:Dictionary,p:Vector2) -> PackedVector2Array:
+	if doorways.has(p):return PackedVector2Array([doorways[p],p])
+	if not lot:return PackedVector2Array([p])
+	var gate:=Vector2(lot.entrance[0],lot.entrance[1])
+	var yard:=Terrain.lot_rect(lot)
+	var result:=PackedVector2Array([gate])
+	# Roads can be closer behind the house. Always enter via the street
+	# frontage, then follow the private drive to the court or build pad.
+	var point:=gate.clamp(yard.position,yard.end)
+	if lot.get("model")=="manor":point=Vector2(lot.centerX,lot.centerZ+lot.facing*14.)
+	_append(result,point)
+	_append(result,p)
+	return result
+
+func path(start:Vector2,end:Vector2) -> PackedVector2Array:
+	if ground.water_at(start):
+		var pier:=Terrain.Pier.deck(ground.piers,start)
+		if not pier:return PackedVector2Array()
+		var beach_route:=path(Terrain.Pier.position(pier),end)
+		if beach_route:beach_route.insert(0,start)
+		return beach_route
+	var from:=_estate(start)
+	var to:=_estate(end)
+	if from and from==to and _dry(start,end):return PackedVector2Array([start,end])
+	var departure:=_approach(from,start)
+	var arrival:=_approach(to,end)
+	var road:=_street_path(departure[0],arrival[0])
+	if not road:return road
+	departure.reverse()
+	var result:=PackedVector2Array()
+	for part:PackedVector2Array in [departure,road,arrival]:
+		for i in part.size():
+			if part!=road and i and not _dry(part[i-1],part[i]):return PackedVector2Array()
+			_append(result,part[i])
+	return result
+
+func _street_hit(p:Vector2) -> Dictionary:
+	var hit:Dictionary=ground.nearest_road(p)
+	if not hit or hit.edge<0:return {}
+	# Frontage coordinates are rounded to centimetres in the survey.
+	# Avoid phantom turns across a few millimetres of rounding error.
+	if hit.distance<.01:
+		hit.pos=p
+		return hit
+	if _dry(p,hit.pos):return hit
+	# Across a narrow inlet the closest centre line can be on the wrong
+	# bank. Try streets reachable on foot without cutting across water.
+	var best:Dictionary={}
+	var radius:=maxf(200.,float(hit.distance)*2.)
+	var distance:=radius*radius
+	for index:int in ground.survey.edges_near(p,radius):
+		var edge:Array=streets.edges[index]
+		var q:=Geometry2D.get_closest_point_to_segment(p,streets.nodes[int(edge[0])],streets.nodes[int(edge[1])])
+		var d:=p.distance_squared_to(q)
+		if d>=distance or not _dry(p,q):continue
+		best={"pos":q,"edge":index}
+		distance=d
+	return best
+
+func _street_path(start:Vector2,end:Vector2) -> PackedVector2Array:
+	var result:=PackedVector2Array()
+	if ground.water_at(end) or ground.water_at(start):return result
+	var route:=streets.route(_street_hit(start),_street_hit(end))
+	if not route:return result
+	_append(result,start)
+	for p in route:_append(result,p)
+	_append(result,end)
+	return result
+
+static func distance(meters:float) -> String:
+	return "%.1f km"%(meters*.001) if meters>=1000. else "%d m"%roundi(meters)
+
+static func length(path_points:PackedVector2Array) -> float:
+	var meters:=0.
+	for i in range(1,path_points.size()):meters+=path_points[i-1].distance_to(path_points[i])
+	return meters
+
+func advance(here:Vector2,goal:Vector2) -> void:
+	if goal==target and here.distance_squared_to(last)<1.:return
+	last=here
+	# Match progress to a segment, not a radius around the next bend.
+	# With close shape points a radius can consume an entire hairpin.
+	var error:=INF
+	if goal==target and line.size()>1:
+		var best:=offset
+		for i in range(maxi(1,offset-4),mini(offset+5,line.size())):
+			var q:=Geometry2D.get_closest_point_to_segment(here,line[i-1],line[i])
+			var d:=here.distance_squared_to(q)
+			if d<=error:
+				best=i
+				error=d
+		offset=best
+	if error>12.*12.:
+		target=goal
+		line=path(here,goal)
+		offset=1
+	if line.size()<2:
+		caption="Arrived" if line else "No connected road to this stop"
+		return
+	while offset+1<line.size() and here.distance_squared_to(line[offset])<1.:offset+=1
+	next_turn=line[offset]
+	var remaining:=here.distance_to(next_turn)
+	var instruction:=""
+	for i in range(offset,line.size()-1):
+		var next:=line[i+1]
+		var turn:=(line[i]-line[i-1]).angle_to(next-line[i])
+		if absf(turn)<.5:
+			remaining+=line[i].distance_to(next)
+			continue
+		var road:=street_name(line[i],next)
+		if i==line.size()-2 and next.distance_to(line[i])<28. and not road:
+			instruction="On your right" if turn>0. else "On your left"
+		else:
+			instruction="Turn right" if turn>0. else "Turn left"
+			if absf(turn)>2.75:instruction="Turn around"
+			if road:instruction+=" onto "+road
+		break
+	caption=distance(remaining)+("  ·  "+instruction if instruction else "")
+
+func guide(here:Vector2,yaw:float,stop:Dictionary) -> String:
+	var goal:=Vector2(stop.x,stop.z)
+	advance(here,goal)
+	if line.size()<2:return caption
+	var angle:=Vector2.UP.rotated(-yaw).angle_to(next_turn-here)
+	var arrow:String=["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(angle*4./PI),8)]
+	var label:String=stop.get("address","")
+	if not label:label=stop.name
+	return "%s    %s    ·    %s"%[arrow,caption,label]

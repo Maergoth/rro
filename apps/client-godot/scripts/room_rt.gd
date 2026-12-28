@@ -45,7 +45,7 @@ func _disable(reason:String) -> void:
 	Video.apply_quality(view.get_window())
 
 func configure(view) -> void:
-	var active:bool=view.eye_view if view.residential else not view.reflections.layout.is_empty()
+	var active:bool=view.camera_active() and (view.residential or not view.reflections.layout.is_empty())
 	if not Video.rt_mask() or not active:
 		stop(view)
 		return
@@ -79,6 +79,7 @@ func collect_lights(view) -> bool:
 		view.weather.sun,view.weather.sunlight,view.weather.daylight,view.weather.cloud,view.weather.rain]
 	var count:int=view.ray_lights.size() if view.residential else view.overhead.size()+view.weather.windows.size()
 	if view.residential:stamp.append(view.light_revision)
+	elif view.commercial:stamp.append(view.room.global_transform)
 	var crowded:=count>Effect.MAX_LIGHTS
 	var moved:=false
 	if crowded:
@@ -137,6 +138,7 @@ func update(view,_delta:float) -> void:
 		last_fill=fill
 		var features:=Video.rt_mask()|(HOME if view.residential else 0)
 		var bounds:=Vector3(view.map_size.x,view.WALL_HEIGHT,view.map_size.y)
+		if view.commercial:bounds.y+=view.commercial.upper.size()*view.commercial.RISE
 		RenderingServer.call_on_render_thread(effect.update_lights.bind(features,fill,lamps,view.mirrors.active,
 			view.weather.sun,view.weather.sunlight,bounds))
 	elif last_fill!=fill:
@@ -146,10 +148,16 @@ func update(view,_delta:float) -> void:
 	# Stationary scenes still skip the GPU acceleration structure build.
 	var room:={}
 	var layout:int=view.ray_layout if view.residential else view.map_hash
+	if view.commercial:layout=hash([layout,view.room.global_transform])
 	if signature!=layout:
 		signature=layout
 		seating=view.diners.positions_key
 		room=geometry.build(view)
+		# A newly purchased yard can have no room geometry yet. Submitting
+		# an empty static BLAS would disable hardware RT for the session.
+		if room.colors.is_empty():
+			stop(view)
+			return
 	elif seating!=view.diners.positions_key:
 		seating=view.diners.positions_key
 		room=geometry.reposition()

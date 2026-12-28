@@ -6,6 +6,7 @@ import {classic,defaultFurnishings,roomPlan} from "./room-plans.js";
 import {roomValue} from "./venue-rooms.js";
 import {venueFormat} from "./npc-venues.js";
 import {menuProfile} from "./meal-periods.js";
+import {commercialSite} from "./commercial-site-record.js";
 
 export function competitionBand(pressure:number){
   return pressure>=38?"High":pressure>=20?"Medium":"Low";
@@ -33,6 +34,7 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
   const walls=new Map(reg.content.construction.wallStyles.map(v=>[v.id,v.costCents]));
   const supplies=new Map(reg.supplies.flatMap(s=>s.variants.map(v=>[v.key,v.priceCents] as const)));
   const values=new Map<string,number>();
+  const floorCount=new Map<string,number>();
   const furnished=new Set<string>();
   for(const row of db.prepare(`WITH shops AS (SELECT id FROM restaurants WHERE region_id=? AND status='active')
     SELECT restaurant_id,source,sku,COUNT(*) AS n FROM house_assets JOIN shops ON shops.id=restaurant_id
@@ -42,7 +44,10 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
     UNION ALL SELECT restaurant_id,'wall',wall_style_id,COUNT(*) FROM wall_edges JOIN shops ON shops.id=restaurant_id
       GROUP BY restaurant_id,wall_style_id`).all(region)){
     const id=String(row.restaurant_id),sku=String(row.sku);
-    if(row.source==="floor")furnished.add(id);
+    if(row.source==="floor"){
+      furnished.add(id);
+      floorCount.set(id,(floorCount.get(id)??0)+Number(row.n));
+    }
     const cost=row.source==="house_stock"?reg.roleEquipmentById.get(sku)?.priceCents
       :row.source==="object_instances"?invoiceDefinition(reg.furnitureById,sku)?.costCents
       :row.source==="floor"?surfaces.get(sku):row.source==="wall"?walls.get(sku):supplies.get(sku);
@@ -50,6 +55,7 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
   }
   const cards=new Map<string,Appraisal&{profile:ReturnType<typeof menuProfile>}>();
   for(const row of db.prepare(`SELECT r.id,r.concept,r.style,r.build_width,r.build_height,r.is_npc,p.site_json,
+      EXISTS(SELECT 1 FROM commercial_sites cs WHERE cs.restaurant_id=r.id) custom_lot,
       m.mains_json,m.drinks_json,m.pricing,m.board_json,
       (SELECT TOTAL(amount_cents) FROM ledger_entries WHERE restaurant_id=r.id
         AND category IN ('shift-revenue','npc-sales') AND created_at>? AND created_at<=?) AS sales,
@@ -72,7 +78,16 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
       if(full)cents+=8*(walls.get("subway-tile")??0)+16*((surfaces.get("quarry-tile")??0)-(surfaces.get("rubber-kitchen")??0));
       if(format)cents+=roomValue(format,plan.floor,walls,surfaces);
     }
-    cards.set(id,{plot:row.site_json?JSON.parse(String(row.site_json)):null,building:w*h*buildRate,
+    const plan=row.custom_lot?commercialSite(db,id):undefined;
+    let area=plan?(floorCount.get(id)??0):w*h;
+    if(plan){
+      for(const upper of plan.upper){
+        area+=upper.cells.length;
+        for(const c of upper.cells)cents+=surfaces.get(c.surfaceId)??0;
+        for(const w of upper.walls)cents+=walls.get(w.wallStyleId)??0;
+      }
+    }
+    cards.set(id,{plot:row.site_json?JSON.parse(String(row.site_json)):null,building:area*buildRate,
       contents:cents,sales:Math.max(0,Number(row.sales)),profile:menuProfile(row,demand)});
   }
   return cards;

@@ -5,6 +5,7 @@ const RANGE:=1030.
 const PAGE:=8 # one 64-bit coverage mask per page
 const TINT:=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
 const Trees=preload("res://scripts/street_grove.gd")
+const Architecture=preload("res://scripts/district_architecture.gd")
 const Parking=preload("res://scripts/public_parking.gd")
 var tiles:Dictionary={}
 var mask:Image
@@ -16,8 +17,8 @@ var material:=ShaderMaterial.new()
 var range_basis:=Basis.IDENTITY
 static var crown:Mesh
 
-# A detailed cell no longer needs any of its skyline vertices, even in
-# reflections. Keep the immutable worker buffer so dropping a streamed
+# A detailed cell no longer needs duplicate buildings in the skyline
+# or in reflections. Keep the immutable worker buffer so dropping a streamed
 # block restores the exact same transforms, colours and draw order.
 class HorizonPage:
 	var source:=PackedFloat32Array()
@@ -28,7 +29,7 @@ class HorizonPage:
 	var bounds:=AABB()
 	var batch:MultiMeshInstance3D
 
-	func append(bit:int,point:Vector2,span:Vector3,tint:Color,floors:int) -> void:
+	func append(bit:int,point:Vector2,span:Vector3,tint:Color,floors:float) -> void:
 		var box:=AABB(Vector3(point.x-span.x*.5,0.,point.y-span.z*.5),span)
 		bounds=box if not occupied else bounds.merge(box)
 		occupied|=bit
@@ -64,53 +65,8 @@ class HorizonPage:
 static func _cell_bit(k:Vector2i) -> int:
 	return 1<<((k.y%PAGE)*PAGE+k.x%PAGE)
 
-# This shader reads only position and normal. The procedural sphere duplicates
-# the UV seam and every pole for textured objects and emits two rings of
-# zero-area triangles. Weld only bit-identical position/normal pairs.
 static func tree_mesh() -> Mesh:
-	if crown:return crown
-	var sphere:=SphereMesh.new()
-	sphere.radial_segments=7
-	sphere.rings=4
-	var src:=sphere.get_mesh_arrays()
-	var positions:=PackedVector3Array()
-	var normals:=PackedVector3Array()
-	var indices:=PackedInt32Array()
-	var ids:=PackedInt32Array()
-	for i in src[Mesh.ARRAY_VERTEX].size():
-		var vertex:Vector3=src[Mesh.ARRAY_VERTEX][i]
-		var normal:Vector3=src[Mesh.ARRAY_NORMAL][i]
-		var at:=positions.find(vertex)
-		if at<0 or normals[at]!=normal:
-			at=positions.size()
-			positions.append(vertex)
-			normals.append(normal)
-		ids.append(at)
-	var order:PackedInt32Array=src[Mesh.ARRAY_INDEX]
-	for i in range(0,order.size(),3):
-		var a:=ids[order[i]]
-		var b:=ids[order[i+1]]
-		var c:=ids[order[i+2]]
-		if a!=b and b!=c and a!=c:indices.append_array([a,b,c])
-	# Aim at the centre of each existing octahedral encoding bin. Encoding
-	# decoded normals on the bin boundary can shift them by one unit.
-	var encoded:=normals.duplicate()
-	for i in normals.size():
-		var uv:=(normals[i].octahedron_encode()*65535.).round()+Vector2(.5,.5)
-		encoded[i]=Vector3.octahedron_decode(uv.min(Vector2.ONE*65535.)/65535.)
-	var dst:=[]
-	dst.resize(Mesh.ARRAY_MAX)
-	dst[Mesh.ARRAY_VERTEX]=positions
-	dst[Mesh.ARRAY_NORMAL]=encoded
-	dst[Mesh.ARRAY_INDEX]=indices
-	var compact:=ArrayMesh.new()
-	compact.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,dst)
-	var check:=compact.surface_get_arrays(0)
-	# A different importer or future encoding must never change the image.
-	if check[Mesh.ARRAY_VERTEX]==positions and check[Mesh.ARRAY_NORMAL]==normals:
-		crown=compact
-	else:
-		crown=sphere
+	if not crown:crown=Trees.Arbor.new().silhouette()
 	return crown
 
 # Same address hash as buildingAt in district-lots. Avoid allocating a string
@@ -125,24 +81,40 @@ static func lot_seed(prefix:int,lot:int) -> int:
 	for ch in str(lot).to_ascii_buffer():h=((h^ch)*16777619)&0xffffffff
 	return h^(h>>16)
 
-func _instance(point:Vector2,span:Vector3,tint:Color,floors:int) -> void:
+func _instance(point:Vector2,span:Vector3,tint:Color,floors:float) -> void:
 	# As in the original vertex pass, use the actual footprint centre.
 	var k:=Vector2i((point/40.).floor())
-	var key:=Vector3i(k.x>>3,k.y>>3,1 if floors==0 else 0)
+	var key:=Vector3i(k.x>>3,k.y>>3,1 if floors<=0 else 0)
 	if not tiles.has(key):tiles[key]=HorizonPage.new()
 	tiles[key].append(_cell_bit(k),point,span,tint,floors)
 	if floors>0:structures+=1
 	else:groves+=1
 
-func prepare(region:String,roads,places:Array) -> void:
+func prepare(region:String,roads,places:Array,chunks:Array=[]) -> void:
 	var prefix:=_prefix(region)
 	var reserved:={}
+	var occupants:={}
+	var survey:=Trees.Survey.new(_instance)
+	# Prefer actual downloaded streets, including older saves and vacant
+	# parcels. Fall back to the server's seed beyond the loaded district.
+	var surveyed:={}
+	for chunk in chunks:
+		var stock:={}
+		for entry in chunk.buildings:stock[Vector2(entry.x,entry.z)]=entry
+		surveyed[Vector2i(chunk.x,chunk.z)]=stock
 	var cells:Vector2i=roads.cells
 	if cells.x<=0 or cells.y<=0:return
 	for p in places:
-		if p.has("parkingLot"):reserved[Vector2(p.parkingLot.x,p.parkingLot.z)]=true
+		if p.has("parkingLot"):
+			var space:=Vector2(p.parkingLot.x,p.parkingLot.z)
+			var lot:=Vector2i((space/40.).floor())
+			reserved[space]=true
+			if not occupants.has(lot):occupants[lot]=[]
+			occupants[lot].append(Parking.parcel(p))
 		var k:=Vector2i((Vector2(p.x,p.z)/40.).floor())
 		var origin:=Vector2(k)*40.
+		if not occupants.has(k):occupants[k]=[]
+		occupants[k].append(p)
 		var shape:String=p.get("parcelShape","single")
 		var center:=Vector2(p.x,p.z)
 		var span:=Vector2(7.,7.)
@@ -179,24 +151,105 @@ func prepare(region:String,roads,places:Array) -> void:
 		for x in cells.x:
 			var k:=Vector2i(x,z)
 			var zone:String=roads.at(k)
-			if zone in ["W","X","Y"]:continue
+			var origin:=Vector2(k)*40.
+			var lots:Array=occupants.get(k,[])
+			survey._rng.seed=hash([origin,region])
+			if survey_special(survey,region,origin,zone,lots,roads):continue
 			var sides:int=roads.sides_at(k)
+			var vacant:=0
+			var stock:Dictionary=surveyed.get(k/4,{})
+			var known:=surveyed.has(k/4)
 			for j in 4:
 				var point:=Vector2(x*40+10+20*(j%2),z*40+10+20*(j>>1))
 				if reserved.has(point) or roads.water(point):continue
-				var seed_id:=lot_seed(prefix,x*2+(j%2)+(2*z+(j>>1))*cells.x*2)
+				var seed_id:=0 if known else lot_seed(prefix,x*2+(j%2)+(2*z+(j>>1))*cells.x*2)
 				var distance:float=(point/dims-Vector2.ONE*.5).length()
 				var limit:=94 if distance<.21 else 62 if distance<.42 else 23
-				if zone=="P" or not sides&(1 if j<2 else 4) or seed_id%100>=limit:
-					var h:=4.+float(seed_id%32)*.064
-					var leaf:=Color(Trees.PALETTES[seed_id%3][1+seed_id%3])
-					_instance(point,Vector3(h*.9,h,h*.84),leaf,0)
+				var built:=stock.has(point) if known else seed_id%100<limit
+				if not sides&(1 if j<2 else 4) or not built:
+					vacant|=1<<j
 					continue
 				var floors:=3+(seed_id>>8)%3 if limit==94 else 1 if limit==23 else 1+(seed_id>>8)%2
 				var style:=(seed_id>>16)%10
-				var business:=style==9
+				if known:
+					style=posmod(int(stock[point].style),TINT.size())
+					floors=clampi(int(stock[point].stories),1,5)
+				var business:bool=not stock[point].get("dwelling",stock[point].has("listingId")) if known else style==9
+				var front:={"x":point.x,"z":point.y,"kind":"scenery","name":"","style":style}
+				lots.append(front)
+				# Commercial frontage plant boxes draw four groups of three
+				# pigments before any free-standing trees.
+				if business and Architecture.profile(front,region) in [Architecture.Form.ATELIER,Architecture.Form.ARCADE]:
+					for i in 12:survey._rng.randi_range(0,4)
+				var tint:=Color(TINT[style])
+				if not business and region.begins_with("us-"):tint=Color(Architecture.Residences.LIMEWASH[style])
 				point.x+=(2.78 if business else .16)*(1 if j%2==0 else -1)
-				_instance(point,Vector3(12.28 if business else 6.68,floors*3.02+.53,6.76),Color(TINT[style]),floors)
+				_instance(point,Vector3(12.28 if business else 6.68,floors*3.02+.53,6.76),tint,floors)
+
+			# Occupied plots are skipped in the same x-major order used in
+			# CommuteBlock. Share the actual trunk spacing, pruning, variety
+			# and palette, including flowers and evergreen districts.
+			for j in [0,2,1,3]:
+				if vacant&(1<<j):
+					Trees.green_space(survey,origin+Vector2(13 if j%2==0 else 27,12 if j<2 else 28),region)
+			Trees.avenues(survey,origin,lots,region,sides,roads.widened(k),roads)
+
+func survey_special(survey:Trees.Survey,region:String,origin:Vector2,zone:String,lots:Array,roads) -> bool:
+	var p:=origin+Vector2(20.,20.)
+	var rng:=survey._rng
+	for lot in lots:
+		match lot.kind:
+			"fuel":
+				for s:float in [-1.,1.]:
+					Trees.tree(survey,lot.x+s*11.47,lot.z+1.27,1.45,"",.5,Vector2(0,1),s)
+				return true
+			"clinic":
+				for s:float in [-1.,1.]:
+					for j in 2:Trees.tree(survey,lot.x+s*4.284,lot.z+14.16+j*4.884,1.1,"",.45)
+				return true
+			"dealer":
+				for s:float in [-1.,1.]:
+					for n in [0,2]:Trees.tree(survey,p.x+12.43*s,origin.y+8.95+n*6.97,1.14,region,.604)
+				return true
+			"fishing":
+				for end in [-1.,1.]:
+					if lot.get("pier",0)!=0 or end>0.:Trees.tree(survey,p.x-11.5,p.y+end*8.,1.16,region)
+				return true
+	if zone=="W":
+		for out:Vector2 in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
+			var trunk:=p+out*9.+out.orthogonal()*rng.randf_range(-6.,6.)
+			if not roads.water(trunk) and not roads.contains(trunk,8.):
+				Trees.tree(survey,trunk.x,trunk.y,rng.randf_range(.88,1.3),region)
+		return true
+	if not lots.is_empty():return false
+	if zone=="P":
+		if rng.randi_range(0,5)>0:
+			for dir in [Vector2(1,1),Vector2(1,-1),Vector2(-1,1),Vector2(-1,-1)]:
+				Trees.green_space(survey,p+dir*rng.randf_range(6.1,9.1),region)
+		else:
+			for s in [-1.,1.]:
+				for t in [-1.,1.]:
+					var bed:=p+Vector2(s*8.22,t*8.22)
+					rng.randf() # mound height
+					Trees.tree(survey,bed.x,bed.y,rng.randf_range(1.18,1.58),region,.42)
+					Trees.tree(survey,bed.x+2.71*s,bed.y+2.94*t,.91,region,.41)
+					skip_flowers(rng)
+		return true
+	if zone in ["X","Y"]:
+		for s in [-1.,1.]:
+			Trees.tree(survey,p.x+9.*s,p.y+(-9. if zone=="X" else 9.)*s,1.42,region,.36)
+			skip_flowers(rng)
+		return true
+	return false
+
+# Match the palette and stem offsets in CommuteBlock.flowers without
+# creating detailed planter geometry for the skyline.
+static func skip_flowers(rng:RandomNumberGenerator) -> void:
+	rng.randi_range(0,2)
+	for i in 6:
+		rng.randf()
+		rng.randi_range(0,4)
+		for j in 3:rng.randf()
 
 func install(parent:Node3D,roads,paint:ShaderMaterial) -> void:
 	if tiles.is_empty():return
@@ -220,7 +273,7 @@ func install(parent:Node3D,roads,paint:ShaderMaterial) -> void:
 		page.batch=batch
 		batch.multimesh=mesh
 		# Cover the tree deformation at the very edge of the frustum.
-		batch.custom_aabb=page.bounds.grow(.25 if key.z else .001)
+		batch.custom_aabb=page.bounds.grow(1.6 if key.z else .001)
 		batch.material_override=material
 		batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		batch.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
@@ -245,9 +298,11 @@ func detail(key:Vector2i,on:bool) -> void:
 	if (mask.get_pixelv(key).r>.5)==on:return
 	mask.set_pixelv(key,Color.WHITE if on else Color.BLACK)
 	var bit:=_cell_bit(key)
-	for kind in 2:
-		var page:HorizonPage=tiles.get(Vector3i(key.x>>3,key.y>>3,kind))
-		if not page or not (page.occupied&bit):continue
+	# Buildings can leave the buffer immediately. The much smaller tree
+	# instances are immutable. Each camera clips them at the inner edge
+	# of the fade, independently of chunk ownership or mirror direction.
+	var page:HorizonPage=tiles.get(Vector3i(key.x>>3,key.y>>3,0))
+	if page and page.occupied&bit:
 		if on:page.covered|=bit
 		else:page.covered&=~bit
 		pending_pages[page]=true

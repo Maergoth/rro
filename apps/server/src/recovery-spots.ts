@@ -1,13 +1,15 @@
 import type {ContentRegistry} from "./content.js";
 import {floorAccess} from "./floor-visits.js";
 import {exteriorDoors} from "./trash-bags.js";
+import {stairFootprint} from "./commercial-site-record.js";
+import {avoidGroundFixtures,type CommercialGround} from "./commercial-walk.js";
 
 type Point={x:number;y:number};
 type Door=Point & {edge:string};
 type Room=Point & {width:number;height:number;door:Door};
 export type IceMachine=Point & {id:string;width:number;height:number;rotation:number;front:Point[]};
 type Wall=Door & {openingType:string};
-type Plan={
+type Plan=CommercialGround&{
   width:number;height:number;entrance?:Partial<Point>;
   cells:(Point & {roomTag:string;walkable:number})[];
   objects:(Point & {definitionId:string;rotation:number;rank?:number})[];
@@ -63,6 +65,26 @@ export function atDumpster(worker:{position_x:unknown;position_y:unknown},layout
 }
 
 function apron(plan:Plan,access:Access){
+  if(plan.site){
+    const {width,height}=plan;
+    const clear=new Uint8Array(width*height).fill(1);
+    avoidGroundFixtures(clear,width,plan);
+    for(const c of plan.cells)clear[c.y*width+c.x]=0;
+    for(const door of exteriorDoors(plan)){
+      const {x,y,edge}=door;
+      if(!access.reached[access.index(Math.floor(x),Math.floor(y))])continue;
+      // Keep the bin against the actual door of an inset or detached
+      // building. Never project through another wing or a parking space.
+      const left=edge==="east"?x+.5:edge==="west"?x-4.5:Math.max(0,Math.min(width-4,Math.floor(x)-2));
+      const top=edge==="south"?y+.5:edge==="north"?y-4.5:Math.max(0,Math.min(height-4,Math.floor(y)-2));
+      let possible=true;
+      for(let row=top;row<top+4;row++)for(let col=left;col<left+4;col++){
+        if(row>=0&&col>=0&&row<height&&col<width&&!clear[row*width+col])possible=false;
+      }
+      if(possible)return {x:left,y:top,width:4,height:4,door};
+    }
+    return null;
+  }
   const exit=exteriorDoors(plan).find(d=>access.reached[access.index(Math.floor(d.x),Math.floor(d.y))]);
   if(!exit)return null;
   const {x,y,edge}=exit;
@@ -89,6 +111,7 @@ function receivingBay(plan:Plan){
 function cooler(plan:Plan,access:Access):Room|null{
   const {width,height,index,reached,reachable,blocked,room}=access;
   const available=new Set(reachable.filter(n=>room[n]==="kitchen" || room[n]==="storage"));
+  if(plan.site)for(const n of stairFootprint(plan,width))available.delete(n);
   const receiving=apron(plan,access)?.door;
   const racks=access.fixtures.filter(o=>o.def.id==="dry-storage-rack");
   for(const w of plan.walls){
@@ -174,11 +197,12 @@ function partitions(plan:Plan,cold:Room){
 // Keep the dispenser on its own two half-metre cells. The service side
 // needs two open places, for the ice hatch and the bucket tap. Never cover
 // another station's controls or turn a through aisle into a dead end.
-function dispenser(walls:Wall[],cold:Room|null,access:Access):IceMachine|null{
+function dispenser(walls:Wall[],cold:Room|null,access:Access,plan:Plan):IceMachine|null{
   const {width,index,reached,reachable,blocked,room,fixtures,interactionPoints}=access;
   if(!fixtures.some(f=>f.def.category==="Kitchen" || f.def.id==="bar-well" || f.def.id==="service-station"))return null;
   const available=new Set(reachable.filter(n=>(room[n]==="kitchen" || room[n]==="storage") &&
     !(cold && within(cold,n%width,Math.floor(n/width)))));
+  if(plan.site)for(const n of stairFootprint(plan,width))available.delete(n);
   const traffic=new Set(Object.values(interactionPoints).flat().map(p=>index(Math.floor(p.x),Math.floor(p.y))));
   for(const w of walls){
     if(!["door","arch","service-door"].includes(w.openingType))continue;
@@ -226,6 +250,7 @@ function dispenser(walls:Wall[],cold:Room|null,access:Access):IceMachine|null{
 export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegistry){
   const plan=layout as Plan;
   const key=JSON.stringify([plan.width,plan.height,plan.entrance,
+    plan.site?.stairs,plan.site&&plan.lot?.obstacles,plan.site&&plan.parking,plan.site&&plan.outside,
     plan.cells.map(c=>[c.x,c.y,c.roomTag,c.walkable]),plan.objects.map(o=>[o.definitionId,o.x,o.y,o.rotation,o.rank??1]),
     plan.walls.map(w=>[w.x,w.y,w.edge,w.openingType])]);
   let places=cache.get(key);
@@ -236,7 +261,7 @@ export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegi
     const walls=walkIn?partitions(plan,walkIn):[];
     const floor={...layout,tableSlides:[],walkToWork:true,walls:plan.walls.concat(walls)};
     const service=floorAccess(floor,content.furnitureById);
-    places={walkIn,dumpster,walls,iceMachine:service && dispenser(floor.walls,walkIn,service)};
+    places={walkIn,dumpster,walls,iceMachine:service && dispenser(floor.walls,walkIn,service,plan)};
     if(cache.size>=128)cache.delete(cache.keys().next().value!);
     cache.set(key,places);
   }

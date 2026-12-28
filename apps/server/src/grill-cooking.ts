@@ -22,28 +22,54 @@ export function sideOrder(id:string,label:string,baseSeconds:number,started:unkn
 const flipItems=new Set(["chicken-quarters","jerk-chicken","pancakes","french-toast","steak-eggs",
   "quesadilla","patty-melt","reuben","steak-sandwich","chicken-club","scallops","cauliflower","tofu","eggplant"]);
 
+// Only the surface treatment starts over when a cut moves into butter.
+// Keep the real finish (including a miss) on this ticket, never the burner.
+export type PanFinish={temperatureF:number,targetTempF:number,level:number,marks:string};
+export function panFinish(c:Challenge,heat:number,flips:number,rotation:number):PanFinish{
+  let marks=flips%2===1?c.grillMarks??"none":"none";
+  if(marks==="crosshatch" && Math.abs(rotation-90)>8)marks="parallel";
+  return {temperatureF:probe(c,heat).temperatureF,targetTempF:c.targetTempF??145,
+    level:Math.min(18,Math.floor(heat/250)),marks};
+}
+
 export function cookPlan(recipe:Challenge["recipe"],context:Record<string,unknown>){
   const item=recipeItem(recipe?.artId??recipe?.id);
   const grill=recipe?.action==="grill";
   const flipRequired=!!(grill && item && item.id!=="short-rib" && (turnable.has(item.family)||flipItems.has(item.id)));
-  const targetTempF=recipe?.action==="onion"?200:recipe?.action==="baste"?180:
-    item?.protein==="chicken"?165:item?.protein==="egg"?160:
-    targets[recipe?.portion?.doneness??""]??(recipe?.tomato?160:145);
+  const basting=recipe?.action==="baste";
+  const carry=basting?context.grillCarry as PanFinish|undefined:undefined;
+  const requested=recipe?.portion?.doneness??recipe?.servingRequest?.temperature??"";
+  const targetTempF=recipe?.action==="onion"?200:carry?.targetTempF??(
+    item?.protein==="chicken"?165:item?.protein==="egg"?160:targets[requested]??(recipe?.tomato?160:145));
   const crosshatch=!!(flipRequired && item && fancySteaks.has(item.id));
   const grillMarks=crosshatch?"crosshatch":flipRequired && item &&
     (turnable.has(item.family) || item.protein==="chicken")?"parallel":"none";
   return {flipRequired,crosshatch,grillMarks,targetTempF,flipCount:Number(context.flipCount??0),checkReadyAt:Number(context.checkReadyAt??0),
+    // A stand-alone drill or older save starts with a cooked cut. Basting
+    // adds a few degrees of carryover while the glaze runs on its own clock.
+    ...(basting?{startTempF:carry?.temperatureF??targetTempF,tempRiseF:2}:{}),
     ...(typeof context.firstFlipHeat==="number"?{firstFlipHeat:context.firstFlipHeat}:{})};
 }
 
 export const probeInterval=10_000;
 export function probe(c:Challenge,heat:number){
   const target=c.targetTempF??145;
-  const temperatureF=Math.round(40+(target-40)*heat/Math.max(1,c.target));
+  const start=c.startTempF??40;
+  const temperatureF=Math.round(start+(c.tempRiseF??target-start)*heat/Math.max(1,c.target));
   const readyToFlip=!!c.flipRequired && heat>=c.target*.5;
-  const phase=temperatureF>target+5?"Overdone":temperatureF>=target-3?"Ready to finish":
+  const phase=c.recipe?.action==="baste"?
+    (heat>c.target+c.tolerance?"Glaze overdone":heat>=c.target-c.tolerance?"Ready to finish":"Basting"):
+    temperatureF>target+5?"Overdone":temperatureF>=target-3?"Ready to finish":
     c.flipRequired && !c.flipCount?(readyToFlip?"Ready to flip":"Not ready to flip"):"Still cooking";
   return {temperatureF,readyToFlip,message:temperatureF+"°F · "+phase};
+}
+
+export type CookFinish="underdone"|"on-target"|"overdone";
+function finish(error:number):CookFinish{
+  return Math.abs(error)<=5?"on-target":error<0?"underdone":"overdone";
+}
+export function grillFinish(c:Challenge,heat:number){
+  return finish(probe(c,heat).temperatureF-(c.targetTempF??145));
 }
 
 export function grillFit(c:Challenge,heat:number,flips:number){
@@ -58,7 +84,7 @@ export function grillFit(c:Challenge,heat:number,flips:number){
     Math.min(1,Math.abs(2*c.firstFlipHeat/Math.max(1,c.target)-1)):0;
   const crust=uneven ? .8:Math.max(0,1-.1*(extra+timing));
   const accuracy=Math.round(temperature*crust);
-  const done=Math.abs(error)<=5;
+  const done=finish(error)==="on-target";
   const outcome=(done?"On target":error<0?"Underdone":"Overdone")+" · "+temperatureF+"°F"+
     (uneven?" · Uneven crust":extra?" · "+flips+" flips":"")+
     (timing>=.05?" · Flipped "+(c.firstFlipHeat!<c.target/2?"early":"late")+" −"+Math.round(10*timing)+"%":"");

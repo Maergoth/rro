@@ -6,8 +6,8 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {restaurantMenu,menuDraft,setMenu} from "../dist/server/menu.js";
-import {assortment,catalog,dressings,toppingsFor} from "../dist/server/menu-board.js";
-import {newPreferences,planTopping,talk} from "../dist/server/table-conversation.js";
+import {assortment,catalog,dressings,topping,toppingsFor} from "../dist/server/menu-board.js";
+import {newPreferences,planTopping,talk,applyPreferences,drinkBatches,orderUnitCents} from "../dist/server/table-conversation.js";
 import {chooseCourse,visitMenu} from "../dist/server/visit-menu.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 import {ServiceAfterPrep} from "./serving.mjs";
@@ -76,6 +76,70 @@ function diner(board,i){
   planTopping(person,party,"house","soda",1,800,board);
   return person;
 }
+
+test("drink extras roll per seat regardless of table size, dressing options or food requests",()=>{
+  const counts=Array(8).fill(0);
+  let both=0;
+  for(let i=0;i<1024;i++){
+    const id="drink-extra-"+i;
+    const request=(n,options)=>{
+      const guest={...newPreferences(id,"T1",["salad"],false,n),
+        board:{prices:{},variations:{},dressings:options},
+        plan:{starter:"",dessert:"",refill:"",after:"",opening:Array(n).fill("soda"),pair:false}};
+      planTopping(guest,id,"house","soda",1,0,{customOrderChance:32,varietyHappiness:2});
+      return guest;
+    };
+    const pair=request(2,[]),wide=request(2,dressings),group=request(8,dressings);
+    assert.deepEqual(pair.npcDrinks,wide.npcDrinks);
+    if(pair.npcDrinks && pair.npcChoice)both++;
+    for(let j=0;j<counts.length;j++){
+      const drink=group.npcDrinks?.[j+1];
+      if(j<2)assert.deepEqual(drink,pair.npcDrinks?.[j+1]);
+      if(!drink)continue;
+      counts[j]++;
+      assert.equal(topping(drink.modifier).priceCents,0);
+      assert.equal(group.varietyHappiness,2);
+    }
+  }
+  assert.ok(both>75);
+  for(const count of counts)assert.ok(count>210 && count<320,"Modified drinks per 1024 seats: "+count);
+});
+
+test("mixed extras survive the spoken request, prices, tray grouping and refills without changing other seats",()=>{
+  const party="seat-specific-drinks",seatCount=4;
+  const guest={...newPreferences(party,"T1",["fries"],false,seatCount),
+    board:{prices:{soda:150},variations:{soda:"cola"}},varietyHappiness:2,
+    plan:{opening:Array(seatCount).fill("soda"),starter:"",dessert:"",refill:"soda",after:""},
+    npcDrinks:{1:{slot:"soda",modifier:"cherry"},2:{slot:"soda",modifier:"extra-cherry"},3:{slot:"soda",modifier:"cherry"}}};
+  const ticket=(activity,data={})=>{
+    const context={menuId:"house",drinkId:"soda",offeredMains:["house"],offeredDrinks:["soda"],...data};
+    applyPreferences(context,activity,JSON.stringify(guest),party,true);
+    return context;
+  };
+  const activity="server-contextual-greeting",order=ticket(activity);
+  assert.equal(order.servingDetails,undefined);
+  for(let seat=1;seat<=4;seat++){
+    const {conversation:c}=talk({activity_id:activity,phase_index:seat,id:"hello",party_id:party},order);
+    assert.equal(c.speaker.seat,seat);
+    assert.equal(orderUnitCents(order,"drink","soda",seat),[175,200,175,150][seat-1]);
+    const id=guest.npcDrinks[seat]?.modifier;
+    if(id)assert.ok(c.line.toLowerCase().includes(topping(id).label.toLowerCase()),c.line);
+    else assert.doesNotMatch(c.line,/cherry/i);
+  }
+  const batches=drinkBatches(guest.plan,guest);
+  assert.deepEqual(batches.map(b=>b.drinkSeats),[[1,3],[2],[4]]);
+  const pour="server-beverage-discovery";
+  for(const batch of batches){
+    const prepared=ticket(pour,batch),delivered=ticket("server-delivery-seat-match",{...batch,drinkOnly:true});
+    assert.deepEqual(delivered.servingDetails,prepared.servingDetails);
+    const id=guest.npcDrinks[batch.drinkSeats[0]]?.modifier;
+    assert.deepEqual(prepared.servingDetails?.modifiers??[],id?[id]:[]);
+    assert.equal(prepared.modifierCents??0,id?topping(id).priceCents:0);
+  }
+  const refill={part:"refill",refillSeat:1};
+  assert.deepEqual(ticket(pour,{...refill,repeatDrink:true}).servingDetails.modifiers,["extra-cherry"]);
+  assert.equal(ticket(pour,refill).servingDetails,undefined);
+});
 
 test("More choices increase real, affordable NPC custom requests with diminishing satisfaction gains",t=>{
   const {preview}=venue(t);

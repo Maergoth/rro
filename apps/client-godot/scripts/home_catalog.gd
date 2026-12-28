@@ -251,11 +251,11 @@ func build_tab() -> void:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
 			b.text=TOOLS[tool]
 			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
-		if not draft.floors[0].get("buildSite",false):
+		if not draft.floors[0].get("buildSite",false) and not draft.apartment():
 			var expand:=make_card("expand",choose.bind("expand","",""),44)
 			expand.text="Build on full lot"
 			expand.tooltip_text="Keep your house and open the surrounding land for building."
-		elif draft.level==0:
+		elif draft.level==0 and not draft.apartment():
 			var door:=make_card("garage",choose.bind("garage","",""),44)
 			door.text="Move garage door" if draft.plan.has("garage") else "Garage door"
 			door.tooltip_text="4 m wide. Place toward the street with 7 m of clear space behind it. Bare tiles receive a concrete floor."
@@ -309,7 +309,7 @@ func switch_tab() -> void:
 	for tile in draft.plan.cells:
 		if not draft.level or not draft.steps.has_point(Vector2i(tile.x,tile.y)):count[tile.surfaceId]=0
 	for wall in draft.plan.switches:
-		var id:String=draft.plan.cells[int(wall.y)*draft.limit.size.x+int(wall.x)].surfaceId
+		var id:String=draft.cell_at(draft.plan,int(wall.x),int(wall.y)).surfaceId
 		count[id]=count.get(id,0)+1
 	var heading:=UI.text(grid,Rect2(),"Floor %d    ·    Switches by finish"%(draft.level+1),18,INK,790)
 	heading.custom_minimum_size=Vector2(358,42)

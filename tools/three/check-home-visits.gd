@@ -184,6 +184,23 @@ func run() -> void:
 	room.view.pitch=-.07
 	room.view.eye_camera()
 	await shot("visiting")
+	# The same x/y and floor packets place the visitor on the spiral in
+	# the owner's room, including when eyes cross the upper slab first.
+	room.view.motion.position=Vector2(room.draft.landing)+Vector2(1.5,.5)
+	room.view.motion.snap()
+	room.view.yaw=0.
+	for step in 82:room.view.advance(1./60.,Vector2.UP)
+	assert(room.draft.level==1 and room.view.stairs.walking())
+	var expected:float=room.view.lens.position.y+room.view.WALL_HEIGHT-room.view.Walking.EYE
+	var until:=Time.get_ticks_msec()+2500
+	while Time.get_ticks_msec()<until:
+		if resident.view.actors.has(guest_id) and absf(resident.view.actors[guest_id].goal.y-expected)<.02:break
+		await process_frame
+	assert(resident.view.actors.has(guest_id) and absf(resident.view.actors[guest_id].goal.y-expected)<.02)
+	for step in 86:
+		room.view.advance(1./60.,Vector2.UP)
+		if not room.view.stairs.walking():break
+	assert(room.draft.level==1 and not room.view.stairs.walking() and room.view.motion.allowed(room.view.motion.position))
 	await use_bed(room,true)
 	room.change_level(0)
 	resident.unlock()

@@ -29,6 +29,8 @@ var controls := {}
 var party_size:=2
 var roles := {}
 var role := ""
+var job_scores:Dictionary={}
+var application:Dictionary={}
 var role_sheet: Panel
 var conflict_cell:=-1
 var conflict_text:=""
@@ -103,6 +105,9 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 		notice.text="District unavailable. Retrying in 15 seconds."
 		return
 	var previous: Dictionary=venue
+	if data.has("employment"):game.bootstrap.employment=data.employment
+	job_scores=data.get("jobScores",{})
+	application=data.application if data.get("application") else {}
 	places={}
 	region.sites=[]
 	var open_count:=0
@@ -277,15 +282,27 @@ func show_listing(point: Dictionary) -> void:
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if ui.first_home:settle()
 	elif game.bootstrap.ownedRestaurants.is_empty():
-		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Compare plots at "+Address.address(current),explore_site,LIME,INK,20)
+		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Route to "+Address.address(current),explore_site,LIME,INK,20)
 	else:ui.label(sidebar,Rect2(30,700,500,64),"You already own a restaurant.",18,MID,700,CENTER)
 
 func settle() -> void:
 	controls.settle=ui.button(sidebar,Rect2(33,703,494,65),"Settle in "+str(region.name),game.set_home_region.bind(region.id),LIME,INK,21)
 
 func explore_site() -> void:
-	game.navigate_to(game.show_found_restaurant)
-	if is_instance_valid(game.property_market):game.property_market.choose_location(region,current)
+	if applying or not Address.is_listed(region,current):return
+	var cell:=current
+	var district_id:String=region.id
+	controls.property.disabled=true
+	notice.text="Locating the For Sale sign…"
+	game.api.get_json("/v1/commute/parcel?regionId=%s&cell=%d"%[district_id.uri_encode(),cell],func(ok:bool,result:Dictionary,_code:int):
+		if not is_inside_tree() or region.id!=district_id or current!=cell or not controls.has("property"):return
+		controls.property.disabled=false
+		if not ok or not result.has("lot") or not Address.is_listed(region,current):
+			notice.text=result.get("error",{}).get("message","This address is no longer listed.")
+			return
+		var pin:={"id":district_id+"/commercial/"+str(cell),"kind":"commercial","name":Address.address(cell)}
+		game.phone_services.plan(pin,district_id)
+		game.step_outside("",district_id))
 
 func show_staff(offset: int) -> void:
 	var scroll:=ScrollContainer.new()
@@ -327,9 +344,19 @@ static func advertised_roles(venue:Dictionary) -> Array:
 	var options: Array=[]
 	var offered: Array=venue.get("jobOpenings",[]) if venue.isNpc else ROLES.keys()
 	for id in offered:
+		if id in venue.get("waitingRoles",[]):continue
 		if id=="bartender" and not venue.get("barWells",0):continue
 		if ROLES.has(id) and id not in options:options.append(id)
 	return options
+
+static func job_rating(scores:Dictionary,id:String) -> String:
+	var grade:Dictionary=scores.get(id,{})
+	if not grade:return "No score in the last 30 days"
+	return "30-day average   %.1f%%"%float(grade.average)
+
+func job_choices() -> Array:
+	if not in_home_region():return []
+	return vacancies()+venue.get("waitingRoles",[])
 
 func actions() -> void:
 	var job=game.bootstrap.employment
@@ -342,7 +369,7 @@ func actions() -> void:
 		ui.label(sidebar,Rect2(31,701,249,63),"Jobs in home region only",17,MID,650,CENTER)
 	elif job:
 		ui.label(sidebar,Rect2(31,701,249,63),"Already employed",18,MID,650,CENTER)
-	elif venue.isNpc and vacancies().is_empty():
+	elif job_choices().is_empty():
 		ui.label(sidebar,Rect2(31,701,249,63),"Fully staffed",18,MID,650,CENTER)
 	else:
 		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"Choose a job",jobs,LIME,INK,20)
@@ -385,7 +412,7 @@ func confirm_visit() -> void:
 	role_sheet=null
 	var proceed:=arrive_dining.bind(venue.duplicate(true),party_size)
 	if game.has_method("choose_trip"):
-		game.choose_trip({"kind":"dining","regionId":region.id,"id":venue.id,"name":venue.name},proceed)
+		game.choose_trip({"kind":"dining","regionId":region.id,"id":venue.id,"name":venue.name,"partySize":party_size},proceed)
 	else:proceed.call()
 
 func arrive_dining(destination:Dictionary,count:int) -> void:
@@ -430,19 +457,22 @@ func listing_changed(reason: String) -> void:
 	refresh()
 
 func jobs() -> void:
-	if applying or is_instance_valid(role_sheet) or vacancies().is_empty():return
+	if applying or is_instance_valid(role_sheet) or job_choices().is_empty():return
 	roles.clear()
 	role_sheet=ui.panel(sidebar,Rect2(16,322,528,458),WHITE,27)
 	role_sheet.mouse_filter=Control.MOUSE_FILTER_STOP
-	ui.label(role_sheet,Rect2(15,6,483,58),"Open positions" if venue.isNpc else "Pick your duty",27,INK,820)
-	ui.label(role_sheet,Rect2(16,63,500,39),"Hourly pay at clock-out",18,MID,640)
+	ui.label(role_sheet,Rect2(15,6,483,58),"Job applications",27,INK,820)
+	controls.rating=ui.label(role_sheet,Rect2(16,63,500,39),"",17,MID,640)
 	var i:=0
-	for id in vacancies():
+	for id in job_choices():
 		var b: Button=ui.button(role_sheet,Rect2(15+253*(i%2),103+69*floori(i/2.),241,61),"",choose_role.bind(id),PALE,INK,18)
 		ui.mark(b,11,10,45,id,WHITE,INK)
 		var wage:int=int(venue.get("hourlyCents",{}).get(id,0))
 		ui.label(b,Rect2(63,2,173,29 if wage else 56),ROLES[id],18,INK,760)
-		if wage:
+		if id in venue.get("waitingRoles",[]):
+			ui.label(b,Rect2(63,30,173,26),"Waitlist",16,MID,730)
+			b.tooltip_text="Wait for the next vacancy   ·   "+ui.money(wage)+"/hr"
+		elif wage:
 			var amount:String=ui.money(wage).trim_suffix(".00")
 			ui.label(b,Rect2(63,30,173,26),amount+"/hr"+(" + tips" if id=="server" else ""),16,SEA,730)
 		roles[id]=b
@@ -462,12 +492,32 @@ func choose_role(id: String) -> void:
 	role=id
 	for key in roles:
 		UI.skin(roles[key],Color("c4f4de") if key==id else PALE,SEA if key==id else Color.TRANSPARENT,Color("d9f7e6"),28)
-	controls.hire.text="Accept   ·   "+ROLES[id]
+	var pending:bool=application.get("restaurantId")==venue.id and application.get("roleId")==id
+	var full:bool=id in venue.get("waitingRoles",[])
+	controls.rating.text=job_rating(job_scores,id)
+	if pending:
+		controls.rating.text+="   ·   #%d of %d"%[application.position,application.total]
+		controls.hire.text="Withdraw application"
+	elif full:
+		controls.rating.text+="   ·   Best score hired next"
+		controls.hire.text="Join auto-hire waitlist"
+	else:controls.hire.text="Accept   ·   "+ROLES[id]
 
 func hire() -> void:
-	if applying or not roles.has(role) or role not in vacancies():return
+	if applying or not roles.has(role) or role not in job_choices():return
 	applying=true
 	controls.hire.disabled=true
+	if application.get("restaurantId")==venue.id and application.get("roleId")==role:
+		game.api.post_json("/v1/character/withdraw-application",{"id":application.id},func(ok:bool,data:Dictionary,_code:int):
+			applying=false
+			listing_changed("Application withdrawn." if ok else data.get("error",{}).get("message","Check your application.")))
+		return
+	if role in venue.get("waitingRoles",[]):
+		game.api.post_json("/v1/restaurants/%s/apply"%venue.id,{"roleId":role,"wait":true},func(ok:bool,data:Dictionary,_code:int):
+			applying=false
+			if ok and data.get("employment"):game.load_bootstrap()
+			else:listing_changed("Application saved. Check your rank in Jobs." if ok else data.get("error",{}).get("message","Check your application.")))
+		return
 	notice.text="Taking the job…"
 	game.api.post_json("/v1/restaurants/%s/apply"%venue.id,{"roleId":role},func(ok: bool,data: Dictionary,code: int):
 		applying=false

@@ -14,13 +14,24 @@ const discounts={green:35,blue:25,purple:0,orange:0};
 
 // Hour zero is the guaranteed shop discount. Preserve the first duty worked
 // for the item pool even when a player later switches seats or covers a table.
-export function earnShiftLoot(db:Database,shift:string,worker:string,role:string,duty=role,score=0,automatic=false) {
+const hiringGrade=prepareOnce(`INSERT INTO hiring_scores(character_id,role_id,scored_at,points,samples)
+  VALUES(?,?,?,?,1) ON CONFLICT(character_id,scored_at,role_id)
+  DO UPDATE SET points=points+excluded.points,samples=samples+1`);
+const oldGrades=prepareOnce("DELETE FROM hiring_scores WHERE character_id=? AND scored_at<?");
+export const HIRING_WINDOW=30*86400000;
+export function earnShiftLoot(db:Database,shift:string,worker:string,role:string,duty=role,score=0,automatic=false,scoredAt:number|null=Date.now()) {
   if(!automatic)db.prepare(`INSERT INTO shift_loot(shift_id,character_id,role_id) VALUES(?,?,?)
     ON CONFLICT(shift_id,character_id,hour) DO NOTHING`).run(shift,worker,role);
   db.prepare(`INSERT INTO shift_work(shift_id,character_id,step_count,points,server_steps,hands_on) VALUES(?,?,1,?,?,?)
     ON CONFLICT(shift_id,character_id) DO UPDATE SET step_count=step_count+1,points=points+excluded.points,
       hands_on=hands_on+excluded.hands_on,server_steps=server_steps+excluded.server_steps`)
     .run(shift,worker,score,Number(duty==="server"),Number(!automatic));
+  // Match the action-weighted shift report, including failed actions. Cover
+  // work demonstrates aptitude for the ticket's job, even after switching duty.
+  if(scoredAt!=null){
+    oldGrades(db).run(worker,scoredAt-HIRING_WINDOW);
+    hiringGrade(db).run(worker,role,scoredAt,score);
+  }
 }
 
 export function gradeChances(value:number) {

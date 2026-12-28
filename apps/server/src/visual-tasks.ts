@@ -12,7 +12,7 @@ import {PREBUS,readSeating,type Seating,type Turnover} from "./host-service.js";
 import {judgeSeats,type SeatPlan} from "./seat-service.js";
 import {courseItem} from "./meal-sequence.js";
 import {talk,judgeConversation,greetingSequence,type Conversation,type ServingRequest,type ServingDetails} from "./table-conversation.js";
-import {cookPlan,grillFit,sideOrder} from "./grill-cooking.js";
+import {cookPlan,grillFit,sideOrder,type PanFinish} from "./grill-cooking.js";
 import { mains, drinks, sides, ingredients, courseDish, drinkById } from "./menu.js";
 
 const games = {
@@ -46,6 +46,7 @@ export function challengeKind(task: Pick<Ticket, "owner_role_id" | "activity_id"
   const role = task.owner_role_id;
   const activity = task.activity_id.slice(role.length + 1);
   if(role==="host-busser" && activity==="restroom-entry-standard")return "restock";
+  if(role==="host-busser" && activity==="closing-room")return "scrub";
   if (role === "dishwasher") {
     if (activity === "scrape-waste") return "trash";
     if (activity === "breakage-containment") return "spill";
@@ -130,6 +131,8 @@ export interface Challenge {
   flipCount?:number;
   firstFlipHeat?:number;
   targetTempF?:number;
+  startTempF?:number;
+  tempRiseF?:number;
   checkReadyAt?:number;
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
   service?: ReturnType<typeof serviceBoard>["service"];
@@ -548,6 +551,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const sideOptions=useSides?sides.filter(s=>availableSides.includes(s.id) || s.label===side):[];
   const optionIds=useSides?sideOptions.map(s=>s.id):options.map(item=>item.id);
   const action=dish.heat[phase]??"grill";
+  const carry=onHeat && action==="baste"?context.grillCarry as PanFinish|undefined:undefined;
   // The request survives handoffs. Cooks pick the actual cut from stock.
   const key=(context.reorderStage?task?.id:task?.party_id??task?.id)+"/"+dish.id+"/"+(context.course??1);
   const stageSeconds=onHeat?dish.heatSeconds[phase]:undefined;
@@ -572,6 +576,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const protein=portion?recipeProtein(slot,board):null;
   return {
     ...(protein?{protein,proteinLabel:cuts.find(c=>c.protein===protein)!.label}:{}),
+    ...(carry?{searedLevel:carry.level,searedMarks:carry.marks}:{}),
     ...(food && (onPass || onHeat)?{artId:food.id,family:food.family,modifiers:mealArt?.modifiers??[],
       temperature:mealArt?.temperature??String(context.orderedTemperature??food.defaultTemperatureId??"")}:{}),
     ...(sideImage?{sideArt:sideImage}:{}),
@@ -835,7 +840,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     // A standard burger has about 22 s each side, a baste about 4 s.
     if(recipe?.stageSeconds && recipe.action==="grill")tolerance=Math.round(tolerance*.30);
     if (kind === "pour") tolerance += (mix?drinks[variant]!.toleranceMs-230:0)+Number(context.visualPourMs ?? 0);
-    assist = kind === "sear" ? recipe?.action==="baste"?"Spoon butter over the steak three times.":
+    assist = kind === "sear" ? recipe?.action==="baste"?"Spoon butter over the cut three times.":
       recipe?.action==="onion"?"Stir the onions through half a turn.":"Cook to the requested temperature." : `${mix?"Bar · ":""}Hold window ±${tolerance} ms`;
   } else if (kind==="rack" || kind==="trash") {
     // The response is indexed by the item's original position, independent

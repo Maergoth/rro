@@ -59,9 +59,10 @@ func camera() -> void:
 	var i:int=dealer.chosen
 	var at:Vector2=dealer.entrance+Lot.location(i)
 	var lens:Camera3D=dealer.street.lens
-	var car:=Vector3(at.x,.75,at.y)
+	var base:=float(dealer.shop.get("level",0.))
+	var car:=Vector3(at.x,base+.75,at.y)
 	var dir:=Vector3(-Lot.side(i)*cos(orbit),0.,sin(orbit))
-	lens.position=Vector3(at.x,height,at.y)+dir*distance
+	lens.position=Vector3(at.x,base+height,at.y)+dir*distance
 	lens.position.z=minf(lens.position.z,dealer.entrance.y+32.52)
 	lens.look_at(car,Vector3.UP)
 	var aspect:=size.x/maxf(size.y,1.)
@@ -133,6 +134,12 @@ func inspect() -> void:
 
 func confirm() -> void:
 	confirming=true
+	redraw()
+
+func return_to_directory() -> void:
+	inspecting=false
+	dealer.street.city.update_camera()
+	reset()
 	redraw()
 
 func manage(key:="") -> void:
@@ -347,8 +354,10 @@ func showcase(board:Panel,v:Dictionary,have:Dictionary,quote:Dictionary,tint:Col
 		elif dealer.ledger.items:button(board,"garage",Rect2(30,651,474,58),"My garage    ·    Repairs & trade-in",manage)
 		button(board,"locate",Rect2(30,728,474,65),"Inspect car" if nearby else "Find bay "+Lot.number(i),inspect if nearby else dealer.locate,true)
 		return
-	button(board,"seat",Rect2(30,643,231,62),"Sit inside",dealer.sit)
-	button(board,"test",Rect2(273,643,231,62),"Test drive",dealer.sit.bind(true))
+	if dealer.shop.has("level"):
+		button(board,"directory",Rect2(749,699,191,52),"Lot directory",return_to_directory).disabled=dealer.committing()
+	button(board,"seat",Rect2(30,643,231,62),"Sit inside",dealer.sit).disabled=not nearby or dealer.committing()
+	button(board,"test",Rect2(273,643,231,62),"Test drive",dealer.sit.bind(true)).disabled=not nearby or dealer.committing()
 	if have:button(board,"garage",Rect2(30,726,474,65),"View in my garage",manage.bind(v.key),true)
 	elif quote:
 		button(board,"buy",Rect2(30,726,474,65),"Cash or loan",confirm,true).disabled=not nearby

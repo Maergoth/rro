@@ -61,6 +61,8 @@ func setup(directory) -> void:
 	if not basic:service.weather(region())
 
 func region() -> String:
+	var city=host.game.get("city")
+	if is_instance_valid(city):return city.region
 	var trip=host.game.get("travel")
 	if is_instance_valid(trip) and trip.region:return trip.region
 	var world=host.game.get("current_floor")
@@ -207,6 +209,7 @@ func open_app(slug:String,push:=true,peer:Dictionary={}) -> void:
 	if slug in ["main","quit","options"]:
 		system_action(slug)
 		return
+	if current=="jobs" and slug!="jobs":host.employer={}
 	if slug=="homes":
 		host.homes()
 		return

@@ -1,0 +1,55 @@
+# City streets, parking and traffic
+
+## Shared street
+
+The same login reports its position and selected vehicle to `/v1/city`. The server checks the region, survey revision, time available for movement, water and the full vehicle footprint. The public view extends 160 metres. A position expires for other players and property interactions after eight seconds. A sign requires an on-foot report within 3.5 metres and close to ground level.
+
+Street returns and car positions are independent of the smaller district coordinates. Reopening uses the last street visited unless a bed or live shift takes priority. A disconnect mid-drive returns the car to its previous legal stop. Another driver can take that stop while it is vacant. The recovering driver then gets a free space. Parking and the driver's exit update together. No marked bay is required outside the driving lanes.
+
+A custom garage uses the saved grid centre and both mirrored half-metre axes. The door width, bay depth, car rotation and ownership determine clearance. The front is open to the owner, so a bumper can extend onto the driveway. A garage sold to another owner stops being a usable return point. The garage does not reserve the whole yard.
+
+Active NPC dining parties take real spaces in the shared court or at the curb. The choice is stable while the party is present, subject to a free space. Automatic curb placement reserves crossings and public driveways. New arrivals leave room around each live driver and can reuse a bay that a driver just left. A test drive keeps the player’s own parked car in place. Guests who walk, parties that leave and human diners do not receive synthetic parked cars.
+
+On an edited restaurant lot diners try the business’s marked spaces first. The car faces its wheel stop even on a rotated stripe. Moving or erasing a stripe and reserving a bay for the fleet invalidate affected allocations immediately. The same car bodies govern street parking and collisions.
+
+## Riding with another player
+
+Aim at a stopped personal car and interact to ask for a ride. The driver answers with Y or N. Both the request and the answer require nearby players on the same survey with active logins. One passenger can share the car. Their camera follows the existing street vehicle and they can look around. Their own vehicle stays parked. Driver and passenger use the same consent directory as the smaller district.
+
+The server uses the driver’s verified position, damage and vehicle for the whole ride. A passenger can step out while stopped. Parking drops both people at separate clear door positions. A confirmed flood takes both people to Relay and only the driver’s car needs repairs. A lost driver connection returns the rider to pickup. The driver retains the usual legal parking recovery. A disconnected rider leaves the driver in control.
+
+## Passing vehicles
+
+`city_traffic.gd` pairs incoming and outgoing lanes by angle at each [surveyed intersection](CITY_STREETS.md). Short approaches use smaller bends. The inside lanes on divided roads shift toward their own centrelines to give oncoming cars clearance. Neighbouring junction points within 11 metres share a turn reservation to avoid two cars locking each other across a median. Vehicles keep left in the British and Japanese regions.
+
+The client builds circuits as nearby streets come into view. Circuit distance weights the number of homes beside the route when estimating demand. The same route stays populated across dense blocks and open country. A shared timestamp, local time and region seed determine starting positions and vehicle choices. A circuit starts from its lowest lane ID so clients can approach from opposite directions and still place a car at the same point. Only nearby cars become active. The client decodes the production models on workers and applies the same tyre contact, paint, wheel and brake-light conventions as the player's car.
+
+Drivers yield locally to pedestrians, other traffic and reported vehicles. A pedestrian can check approaching cars before crossing. Parking and actual player poses remain server-controlled. Passing vehicles do not reserve spaces, move money or generate network updates. Two clients can see different braking or queue positions after local obstacles.
+
+## Local schedules
+
+The active restaurant draws a walking crew from nearby houses and apartments. `city_residents.gd` assigns each a name, home, workplace, uniform and daily round trip. The same survey, home and restaurant produce the same person after reconnecting. A cook leaves in time for prep. A dishwasher heads home after cleanup. Larger dining rooms with more working tables draw more walkers at lunch and dinner. Other neighbours still make visits outside those hours.
+
+The client reads local time from the server, including its daylight-saving adjustment, and uses the timestamp for seconds within the minute. The breakfast, lunch and dinner periods match `regional-time.ts`. The route runs from the porch to the host stand over surveyed sidewalks and marked crossings, then reverses after the shift. Looking at someone walking to work or home within four metres reveals their name and destination. For player restaurants the trips depend on the observed room serving guests.
+
+When the venue supplies a roster, workers use those names, appearance seeds and uniforms. A person already serving in the observed shift is omitted from the commute. For longer trips the client searches the surveyed sidewalk route for two stops on the same directed circuit. Each stop must be on the rider’s side of the road, clear of crossings and junctions. The loop must save more than 18 seconds over walking even in the slower direction. Otherwise the entire trip stays on foot.
+
+A carpool approaches the first stop, brakes, takes the worker along the real lane path, drops them at the second stop and continues in traffic. The worker walks the remaining distance to the door. The return follows the circuit forward from work to home. A queue delays the passenger’s appearance at the other end. Looking at the nearby car shows the worker’s name and destination. This represents a passenger pickup, with no reserved worker parking or permanent ownership of the passing car. Boarding and leaving are changes between the curb walker and occupied vehicle. There is no door or seat animation for these background passengers.
+
+These daily schedules are reconstructed locally around the active venue. The trip itself creates no duty slot, wages or server traffic ticks. Passing traffic responds to the region's local hour and restaurant rush periods. Changes in demand affect newly admitted cars. Crossings, queues and braking react to local obstacles and may differ across players.
+
+## Checks
+
+Use `node --test tests/city-crew-rides.test.mjs tests/city-guest-parking.test.mjs` after a server build. `node tools/three/check-city-client.mjs --ride` runs two headless clients against one temporary local server and checks consent, camera follow, parking and drop-off. `node tools/three/check-city-walkers.mjs` reconstructs crew trips in the 13 regional fixtures, including both directions of eligible carpools, lane geometry, pickup and drop-off points and crosswalk delays.
+
+Run `npm run build:server`, then `node --test tests/city-presence.test.mjs`. Cases include two characters, save and reopen, late movement and exit messages from a previous trip, withdrawn parking rights, both garage directions, diner departure, road and water checks, property signs and a shift return. `node tools/three/build-city-world.mjs --check` compares the deployed atlas source with the local proposals.
+
+After producing all surveys with `node tools/three/city-parcels.mjs`, run `node tools/three/check-city-route.mjs` with `GODOT` pointing to the project engine. The headless traffic check passed on 801,944 directed lanes in all 13 surveys. The Gulf Coast exercise checked worker-loaded models, matching clock positions when circuits load in a different order, right of way, pedestrian and vehicle collisions, restarting after braking, nearby traffic for one simulated minute and removal outside the active area.
+
+The separate headless journey passed in all 13 regions. It walks from an upstairs apartment to a parked car and the host stand, then steers from the actual driveway to the street. The driver visits the manor, drives to the coast, walks to the water and returns to the same bay and apartment. The journey uses the vehicle controller and building collision geometry. Passing traffic is tested separately.
+
+`node tools/three/check-city-walkers.mjs` exercised 62 restaurant approaches, 17 local visits, 62 crossings and 77 daily commutes across all 13 regions. The schedule checks cover the local clock, shifting demand, repeat identities, departure and return, crossing delays and absence from the street while working.
+
+`node tools/three/check-city-client.mjs --flood` drives through a mapped water edge on an isolated server. A confirmed flood returns the player and damaged vehicle to a free space at a nearby Relay. The server checks also retry the same incident after a lost response and verify a single charge.
+
+Rendered views and real two-client observation are still open. Check dusk and rain, tyre contact on grades, curb clearance, an occupied crossing, the front door after shift change and the return drive after another player takes a bay.

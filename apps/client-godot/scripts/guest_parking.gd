@@ -53,20 +53,21 @@ func sync(view,entries:Array,refresh:=true) -> void:
 	previous=entries
 	for place in addresses.values():place.erase("guestBays")
 	wanted.clear()
+	var occupied:={}
 	for row in entries:
 		var place:Dictionary=addresses.get(row[0],{})
 		if not place:continue
 		var i:=int(row[1])
 		var seed_value:=int(row[2])
-		var spot:Dictionary
-		if i<0:
-			spot={"x":floorf(place.x/40.)*40.+(12. if i==-1 else 28.),"z":place.z+6.*place.facing,
-				"yaw":-PI*.5 if place.facing<0 else PI*.5}
-		else:
+		var spot:=Parking.guest_slot(place,i)
+		if not spot:continue
+		var point:=Vector2(spot.x,spot.z)
+		if occupied.has(point):continue
+		occupied[point]=true
+		if i>=0:
 			place.guestBays=int(place.get("guestBays",0))|(1<<i)
-			spot=Parking.slot(place,i)
 		var key:="%s/%d/%d"%[place.id,i,seed_value]
-		wanted[key]={"key":key,"seed":seed_value,"point":Vector2(spot.x,spot.z),"cell":Preparation.cell(spot),
+		wanted[key]={"key":key,"seed":seed_value,"point":point,"cell":Preparation.cell(spot),"venue":place.id,"bay":i,
 			"yaw":spot.yaw,"dir":Vector2.UP.rotated(-spot.yaw),"curb":i<0,"speed":0.}
 	for place in addresses.values():
 		for shown in view.map_blocks.get(Preparation.cell(place),[]):
@@ -81,6 +82,15 @@ func blocks(point:Vector2,radius:float) -> bool:
 
 func visible_here(view,entry:Dictionary) -> bool:
 	if not view.batches.has(entry.cell) or view.position_2d.distance_squared_to(entry.point)>90.*90.:return false
+	# The GPS roster and the block geometry stream independently. Never
+	# place a car in a stale row, or on a plot whose stripes are not loaded.
+	var marked:=false
+	for plot in view.map_blocks.get(entry.cell,[]):
+		if plot.get("id")!=entry.venue:continue
+		var spot:=Parking.guest_slot(plot,entry.bay)
+		marked=not spot.is_empty() and Vector2(spot.x,spot.z).is_equal_approx(entry.point)
+		break
+	if not marked:return false
 	if view.car:
 		var origin:Vector3=view.car.position
 		if Vector2(origin.x,origin.z).distance_squared_to(entry.point)<2.6*2.6:return false
@@ -93,7 +103,7 @@ func advance(activity,dt:float) -> void:
 		if not WorkerThreadPool.is_task_completed(task):return
 		WorkerThreadPool.wait_for_task_completion(task)
 		task=-1
-		if wanted.has(loading.key) and visible_here(view,loading):
+		if wanted.has(loading.key) and wanted[loading.key].point==loading.point and visible_here(view,loading):
 			var root:=Node3D.new()
 			var model:=Art.instance(activity.renderer,loading.code,loading.trim,pending,loading.seed)
 			root.add_child(model)

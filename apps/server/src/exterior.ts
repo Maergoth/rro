@@ -1,7 +1,9 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,location,parcelAt,residentialFeatures,seed} from "./district-lots.js";
-import {homeSnapshot} from "./home-snapshot.js";
-import {readHomePlan,type HomeLayout} from "./home-layout.js";
+import {areaAt,businessLots,location,parcelAt,residencePoint,residentialFeatures,seed} from "./district-lots.js";
+import {isCityLot} from "./city-world.js";
+import {requireCityGround} from "./property-sign.js";
+import {homeSnapshot,readResidencePlan} from "./home-snapshot.js";
+import type {HomeLayout} from "./home-layout.js";
 import {ApiError,type Database} from "./types.js";
 
 const roofs=["gable","hip","flat","shed","mansard"];
@@ -31,9 +33,9 @@ function option(value:unknown,allowed:string[]){
 // The original front garden keeps its coordinates. Rows run back through
 // the house into its rear yard, then into any adjoining land. The first
 // extra column is always 14, even when the garage is moved to the outside.
-function homeYard(lot:number,shape:unknown,plan:ReturnType<typeof homeSnapshot>,hasGarage:boolean,grounds:unknown,garageSide?:string){
+function homeYard(region:string,lot:number,shape:unknown,plan:ReturnType<typeof homeSnapshot>,hasGarage:boolean,grounds:unknown,garageSide?:string){
   const {width,height}=plan;
-  const parcel=parcelAt(lot,shape??"single");
+  const parcel=parcelAt(lot,shape??"single",undefined,region);
   const entry=Math.floor(width/2)*.5+.25;
   // Match HomeFacade's metre footprint and half-cell porch setback. The
   // parked address is stable even though its rendered garage moved over.
@@ -42,10 +44,10 @@ function homeYard(lot:number,shape:unknown,plan:ReturnType<typeof homeSnapshot>,
   const extension=lawn&&(parcel.shape==="wide"||parcel.shape==="block")?7:0;
   const rear=lawn&&parcel.back===2?14:0;
   if(plan.buildSite){
-    const fit=Math.min(1,(14+extension*2)/(width*.5),(13+rear)/(height*.5));
+    const fit=isCityLot(lot)?1:Math.min(1,(14+extension*2)/(width*.5),(13+rear)/(height*.5));
     const front=Math.max(0,height*.5*fit-8-rear)-.5;
     const center=7-extension;
-    const {x,facing}=location(lot);
+    const {x,facing}=residencePoint(region,lot);
     const flip=garageSide?garageSide==="left":(x%40<20?1:-1)!==facing;
     const opening=plan.garage?.width??8;
     const bay=plan.garage?center+((plan.garage.x+opening/2-Math.floor(width/2))*.5*fit)*(flip?-1:1):null;
@@ -126,13 +128,13 @@ function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string,p
   };
 }
 
-export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:Record<string,unknown>,loadedPlan?:HomeLayout){
+export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:Record<string,unknown>,loadedPlan?:HomeLayout,session?:string){
   check((kind==="home"||kind==="restaurant")&&typeof site==="string","Choose a property.");
   const home=kind==="home";
   const apply=()=>{
     // Scope grants to the current property, including when a lease changes.
     // A key or permission to move furniture never grants exterior edits.
-    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,r.name,${loadedPlan?"NULL AS layout_json":"h.layout_json"},s.region_id,p.shape
+    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,s.unit_floor,r.name,${loadedPlan?"NULL AS layout_json":"h.layout_json"},s.region_id,p.shape
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id JOIN regions r ON r.id=s.region_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       WHERE s.site_id=? AND s.character_id=?`).get(site,id)
@@ -140,6 +142,8 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       JOIN district_sites d ON d.restaurant_id=r.id JOIN regions g ON g.id=d.region_id
       WHERE r.id=? AND r.owner_character_id=? AND r.status='active'`).get(site,id);
     if(!place)throw new ApiError(403,"You can only customize your own property.");
+    if(home&&edit&&!loadedPlan&&isCityLot(place.lot))
+      requireCityGround(db,id,session??"",String(place.region_id),place.lot);
     if(home&&place.tenure==="family")throw new ApiError(403,"Only your parents can change the family home's exterior.");
     const saved=db.prepare(`SELECT version,design FROM property_exteriors WHERE ${home?"home_id":"restaurant_id"}=?`).get(site);
     let version=Number(saved?.version??0);
@@ -147,10 +151,11 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",
         ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
-    const snapshot=home?homeSnapshot(loadedPlan??readHomePlan(String(place.layout_json),place.tenure),true):undefined;
+    const city=home&&isCityLot(place.lot)?{cityLot:true}:{};
+    const snapshot=home?{...homeSnapshot(loadedPlan??readResidencePlan(String(place.layout_json),place.tenure,place.type,place.area),true),...city}:undefined;
     const features=snapshot?.buildSite?{hasGarage:!!snapshot.garage,buildSite:true,planWidth:snapshot.width,planHeight:snapshot.height,
-      ...(snapshot.garage?{garage:snapshot.garage}:{})}:home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot)):undefined;
-    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot,features?.hasGarage??true,edit?record(edit.exterior).grounds??design.grounds:design.grounds,design.garageSide):undefined;
+      ...(snapshot.garage?{garage:snapshot.garage}:{})}:home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot),snapshot?.levels.length,Number(place.unit_floor)):undefined;
+    const yard=snapshot?homeYard(String(place.region_id),Number(place.lot),place.shape,snapshot,features?.hasGarage??true,edit?record(edit.exterior).grounds??design.grounds:design.grounds,design.garageSide):undefined;
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
       const next=validate(edit.exterior,yard,design.garageSide,design.grounds,home?design:undefined);
@@ -158,6 +163,8 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
         throw new ApiError(403,"Renters can customize the yard only.");
       check(!snapshot?.buildSite||next.garageSide===design.garageSide,"Move this garage on the floor plan.");
       check(!features||features.hasGarage||next.garageSide===design.garageSide,"This property has no garage to move.");
+      if(features&&"apartmentStories" in features)
+        throw new ApiError(403,"The apartment grounds and stairwell are shared. Build inside your flat.");
       design=next;
       version++;
       db.prepare(`INSERT INTO property_exteriors(home_id,restaurant_id,version,design) VALUES(?,?,?,?)
@@ -169,10 +176,10 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       const p=location(lot);
       area=areaAt(p.x,p.z);
     }
-    const address=home?location(Number(place.lot)):undefined;
+    const address=home?residencePoint(String(place.region_id),Number(place.lot)):undefined;
     const flipPlan=address?(address.x%40<20?1:-1)!==address.facing:undefined;
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,
-      ...(home?{yard,regionId:place.region_id,...address,...features}:{}),...(place.shape?{parcelShape:place.shape}:{}),
+      ...(home?{yard,regionId:place.region_id,...address,...features,...city}:{}),...(place.shape?{parcelShape:place.shape}:{}),
       stories:snapshot?.levels.length??1,snapshot,flipPlan,rental,exterior:design};
   };
   // The unified builder already runs in the home transaction. Read-only

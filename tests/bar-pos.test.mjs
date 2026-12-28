@@ -14,7 +14,7 @@ import {allAdults,npcMix} from "../dist/server/bar-service.js";
 import {visualChallenge,groupedChecks,judgeStep} from "../dist/server/visual-tasks.js";
 import {refreshPayment,paymentContext,changeCheck,paidBarSales,openChecks,posAdjustment,creditRefusedOrder} from "../dist/server/pos-checks.js";
 import {checkbackNeeds} from "../dist/server/checkback.js";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {inspectCards,visualAnswer} from "./visual-inputs.mjs";
 
 test("a joined table can order a mixed round, correct one entry and credit just the missing wine",t=>{
   const slots=["lime","soda","orange","lime","lime","lime","orange","lime","lime"];
@@ -40,7 +40,8 @@ test("a joined table can order a mixed round, correct one entry and credit just 
     assert.equal(!!c.verifyIds,i===1);
     if(c.verifyIds){
       assert.throws(()=>take(i+1,{deferOrder:true}),/Check IDs/);
-      take(i+1,{checkIds:true});
+      const result=inspectCards(decision=>take(i+1,{checkIds:true,...decision}));
+      assert.equal(result.idResult.seat,i+1);
     }
     const row=i?wanted:c.menu.find(r=>r.id==="orange");
     courseLines.push({seat:i+1,inputs:[row.id,row.modifiers.length?0:-1,-1]});
@@ -185,12 +186,12 @@ function setup(t,primary=false,round){
     const {slots,board}=round;
     db.prepare(`UPDATE party_orders SET drink_id=?,offered_drinks_json=?,
       guest_voice=json_remove(json_set(guest_voice,'$.plan.opening',json(?),'$.board',json(?),
-        '$.plan.refill','soda','$.plan.refillSeats',json('[0,1]')),'$.npcChoice')
+        '$.plan.refill','soda','$.plan.refillSeats',json('[0,1]')),'$.npcChoice','$.npcDrinks')
       WHERE party_id=?`).run(slots[0],JSON.stringify(Object.keys(board.variations)),JSON.stringify(slots),JSON.stringify(board),party);
   }else if(primary){
     assert.ok(allAdults(party,2));
     db.prepare(`UPDATE party_orders SET drink_id='sunset',offered_drinks_json='["soda","sunset"]',
-      guest_voice=json_set(guest_voice,'$.plan.opening',json('["sunset","sunset"]'),
+      guest_voice=json_set(json_remove(guest_voice,'$.npcDrinks'),'$.plan.opening',json('["sunset","sunset"]'),
         '$.board.variations.sunset','island','$.board.variations.soda','soda')
       WHERE party_id=?`).run(party);
   }
@@ -344,7 +345,7 @@ test("POS reserves mixers for earlier unmade orders and reevaluates stock on sub
   send(1);
   assert.equal(available(),false);
   assert.throws(()=>send(2),/sold out/);
-  stock.run(ingredient.ml,ingredient.ml,house,ingredient.id);
+  stock.run(ingredient.ml,2000,house,ingredient.id);
   assert.equal(available(),true);
   send(2);
 });
@@ -443,7 +444,12 @@ test("primary alcohol requires a server ID check before taking notes and never c
   action("task.action",{taskId,phase:0,inputs:visualAnswer(line().challenge)});
   assert.equal(line().challenge.conversation.verifyIds,true);
   assert.throws(()=>take({deferOrder:true}),/Check IDs/);
-  assert.ok(take({checkIds:true}).idsChecked);
+  const start=take({checkIds:true});
+  assert.equal(start.idCard.seat,1);
+  assert.equal(start.idsChecked,undefined);
+  assert.throws(()=>take({deferOrder:true}),/Check IDs/);
+  assert.throws(()=>take({checkIds:true,idNumber:"stale",idDecision:"accept"}),/current card/);
+  assert.ok(inspectCards(decision=>take({checkIds:true,...decision})).idsChecked);
   assert.ok(!line().challenge.conversation.verifyIds);
   assert.equal(view().bar.ids.filter(r=>r.partyId===party && r.allowed).length,2);
   assert.equal(db.prepare("SELECT count(*) n FROM bar_ids WHERE party_id=? AND checked_by=?").get(party,worker).n,2);

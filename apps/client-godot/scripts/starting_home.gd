@@ -1,11 +1,9 @@
 extends Control
-## Browse the server's current housing offers without opening or buying a home.
-## Only the final character checkout commits the address and charge.
+## Choose a first address from the same listings shown in Homes.
+## A viewing starts at the sign. Money changes hands only on site.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Globe=preload("res://scripts/world_globe.gd")
-const Finance=preload("res://scripts/home_finance.gd")
-const Parcels=preload("res://scripts/parcel_picker.gd")
 const INK:=Color("103e5d")
 const SEA:=Color("007c80")
 const MID:=Color("466d81")
@@ -14,7 +12,6 @@ const ICE:=Color("e6f3f7")
 const MINT:=Color("d7f7ee")
 const LIME:=Color("beef69")
 const CORAL:=Color("a23e25")
-const GOLD:=Color("ffe3a1")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 const MODES:={
@@ -23,40 +20,30 @@ const MODES:={
 	"buy":["Buy","estate","Own your home and change the floor plan."],
 	"build":["Build","plot","Buy a lot and pay for construction as you build."]
 }
-const AREAS:={"country":"Country","suburb":"Suburbs","city":"City"}
 const COUNTRIES:={"us":"USA","ca":"Canada","mx":"Mexico","gb":"UK","fr":"France","jp":"Japan"}
 
 var game
 var cash:int
-var offers:Array
-var sizes:Array
-var parcel:Dictionary={}
-var quoted:Array=[]
-var picker:Parcels
+var request:=0
 var stack:VBoxContainer
 var scroll:ScrollContainer
 var family_rate:String
 var mode:=""
 var country:Dictionary
 var region:Dictionary
-var area:="suburb"
 var selected:Dictionary
 var globe:Globe
-var areas_by_region:Dictionary
 var page:Control
 var details:Panel
 var flags:Dictionary
 var controls:Dictionary
 var rows:Dictionary
 var busy:=false
-var quote:Panel
 
 func setup(host) -> void:
 	game=host
 	cash=game.character_draft.wallet.cashCents
 	var options:Dictionary=game.bootstrap.housingOptions
-	offers=options.listings
-	sizes=options.get("parcelSizes",[])
 	family_rate="%d%% of shift income"%options.incomePercent
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	# Keep the view through the windshield live behind the road atlas.
@@ -98,34 +85,17 @@ func new_page(title:String) -> void:
 
 func back() -> void:
 	if busy:return
-	if is_instance_valid(picker):
-		picker.back()
-		return
-	if is_instance_valid(quote):
-		quote.queue_free()
-		quote=null
-		page.show()
-		controls.loan.grab_focus()
-		return
+	request+=1
 	if mode:show_options()
 	else:game.car_picker.step_out()
 
 func matches(item:Dictionary,action:String) -> bool:
 	match action:
+		"family":return item.id=="house"
 		"rent":return item.id!="plot" and item.rentCents>0
 		"buy":return item.id!="plot" and item.priceCents>0
 		"build":return item.id=="plot" and item.priceCents>0
 	return false
-
-func starting_price(action:String) -> String:
-	if action=="family":return family_rate
-	var lowest:=0
-	for item in offers:
-		if matches(item,action):
-			var amount:int=item.monthlyCents if action=="rent" else item.priceCents
-			if not lowest or amount<lowest:lowest=amount
-	if not lowest:return ""
-	return "From "+UI.money(lowest)+(" / month" if action=="rent" else " to "+action)
 
 func show_options() -> void:
 	var previous:=mode
@@ -134,43 +104,28 @@ func show_options() -> void:
 	var index:=0
 	for action in MODES:
 		var spec:Array=MODES[action]
-		var rate:=starting_price(action)
+		var rate:String={"family":family_rate,"rent":"Weekly payments","buy":"Cash or financing","build":"Vacant land"}[action]
 		var card:=button(page,Rect2(60+751*(index%2),152+360*floori(index/2.),729,331),"",open_map.bind(action),PAPER)
 		controls[action]=card
-		card.disabled=rate.is_empty()
 		var tint:Color=[MINT,Color("dbeeff"),Color("ffebce"),Color("e9e3fb")][index]
 		panel(card,Rect2(22,24,249,283),tint,23)
 		Art.place(card,Rect2(23,80,246,167),{"id":spec[1]})
 		UI.text(card,Rect2(300,38,400,52),spec[0],31,INK,870)
-		UI.text(card,Rect2(301,93,401,44),rate if rate else "Unavailable",22,SEA,810)
+		UI.text(card,Rect2(301,93,401,44),rate,22,SEA,810)
 		var info:=UI.text(card,Rect2(301,149,384,83),spec[2],20,MID,580)
 		info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		info.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-		if rate:
-			UI.text(card,Rect2(301,241,313,51),"Choose a region" if action=="family" else "View on map",20,INK,790)
-			UI.mark(card,"right",653,253,28,SEA)
+		UI.text(card,Rect2(301,241,313,51),"Choose a region" if action=="family" else "View on map",20,INK,790)
+		UI.mark(card,"right",653,253,28,SEA)
 		index+=1
 	controls[previous if previous else "family"].grab_focus()
 
 func open_map(action:String) -> void:
 	if busy:return
 	mode=action
-	area="suburb" if mode=="family" else "country"
 	selected={}
-	parcel={}
-	quoted=[]
-	new_page({"family":"Your parents’ home","rent":"Homes for rent","buy":"Homes for sale","build":"Build your home"}[mode])
-	# A neighborhood can fill up between characters on the same account.
-	# Keep each map limited to the current set of available addresses.
-	areas_by_region.clear()
-	for item in offers:
-		if mode!="family" and not matches(item,mode):continue
-		if not areas_by_region.has(item.regionId):areas_by_region[item.regionId]=[]
-		if item.area not in areas_by_region[item.regionId]:areas_by_region[item.regionId].append(item.area)
-	var countries:=[]
-	for source in game.bootstrap.world.countries:
-		var regions:Array=source.regions.filter(func(r):return areas_by_region.has(r.id))
-		if not regions.is_empty():countries.append({"id":source.id,"name":source.name,"regions":regions})
+	new_page({"family":"Your parents’ home","rent":"Homes for rent","buy":"Homes for sale","build":"Vacant land"}[mode])
+	var countries:Array=game.bootstrap.world.countries.filter(func(entry):return not entry.regions.is_empty())
 	if countries.is_empty():
 		UI.text(page,Rect2(100,350,1400,84),"No homes available",30,PAPER,800,CENTER)
 		return
@@ -207,39 +162,10 @@ func show_country(entry:Dictionary) -> void:
 
 func show_region(entry:Dictionary) -> void:
 	if busy:return
-	if entry.get("id")!=region.get("id"):
-		parcel={}
-		quoted=[]
 	region=entry
-	var available:Array=areas_by_region[region.id]
-	if area not in available:area=available[0]
 	globe.region_id=entry.id
 	globe.queue_redraw()
 	rebuild()
-
-func choose_area(key:String) -> void:
-	if busy or key==area:return
-	parcel={}
-	quoted=[]
-	area=key
-	rebuild()
-
-func open_lots() -> void:
-	if busy or is_instance_valid(picker):return
-	page.hide()
-	picker=Parcels.new()
-	UI.place(self,picker,Rect2(0,0,1600,900))
-	picker.closed.connect(lot_chosen)
-	picker.setup(game.api,region.id,region.name,area,sizes,selected.get("id",""),mode,parcel)
-
-func lot_chosen(next:Dictionary,listings:Array) -> void:
-	picker=null
-	page.show()
-	if next:
-		parcel=next
-		quoted=listings
-		rebuild()
-	controls.parcel.grab_focus()
 
 func rebuild() -> void:
 	if is_instance_valid(details):
@@ -248,151 +174,85 @@ func rebuild() -> void:
 	details=panel(page,Rect2(826,127,711,727),PAPER,37)
 	UI.flag(details,country.id,34,33,41)
 	UI.text(details,Rect2(91,16,580,58),country.name,29,INK,820)
-	for group in ["regions","areas"]:
-		var options:Array=country.regions if group=="regions" else AREAS.keys().filter(func(id):return id in areas_by_region[region.id])
-		var width:=655./options.size()
-		controls[group]={}
-		for i in options.size():
-			var choice=options[i]
-			var district:bool=group=="regions"
-			var key:String=choice.id if district else choice
-			var caption:String=choice.name if district else AREAS[key]
-			var current:bool=key==(region.id if district else area)
-			var callback:=show_region.bind(choice) if district else choose_area.bind(key)
-			var tab:=button(details,Rect2(32+i*width,80 if district else 137,width-8,48),caption,callback,LIME if current else ICE,17)
-			controls[group][key]=tab
+	var width:float=655./country.regions.size()
+	controls.regions={}
+	for i in country.regions.size():
+		var choice:Dictionary=country.regions[i]
+		var tab:=button(details,Rect2(32+i*width,80,width-8,48),choice.name,show_region.bind(choice),LIME if choice.id==region.id else ICE,17)
+		controls.regions[choice.id]=tab
 	rows.clear()
-	var previous:String=selected.get("id","")
 	selected={}
-	if sizes:
-		var caption:="Change lot    ·    "+Parcels.caption(parcel) if parcel else "Choose an address" if mode=="family" else "Choose a vacant lot & size"
-		controls.parcel=button(details,Rect2(29,194,653,48),caption,open_lots,MINT if parcel else GOLD,18)
-	if mode=="family":
-		Art.place(details,Rect2(235,248,241,161),{"id":"cottage"})
-		UI.text(details,Rect2(20,400,671,48),"Live with parents",29,INK,840,CENTER)
-		UI.text(details,Rect2(20,444,671,41),family_rate+"   ·   No upfront cost",21,SEA,730,CENTER)
-		UI.text(details,Rect2(20,496,671,71),"You can move out later.\nYou can’t edit your parents’ house.",19,MID,580,CENTER)
-	else:
-		scroll=ScrollContainer.new()
-		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.follow_focus=true
-		UI.place(details,scroll,Rect2(29,250,653,321))
-		stack=VBoxContainer.new()
-		stack.add_theme_constant_override("separation",6)
-		scroll.add_child(stack)
-		for item in (quoted if quoted else offers):
-			if item.regionId!=region.id or item.area!=area or not matches(item,mode):continue
-			if selected.is_empty() or item.id==previous:selected=item
-			add_listing(item)
-		if rows.has(previous):scroll.ensure_control_visible.call_deferred(rows[previous])
-		if selected.is_empty():
-			UI.text(details,Rect2(24,350,663,58),"No listings here",23,MID,740,CENTER)
-	controls.erase("loan")
-	var financed:=mode in ["buy","build"] and selected.has("terms")
-	controls.confirm=button(details,Rect2(29,634,316 if financed else 653,66),"",confirm,LIME,21)
-	if financed:controls.loan=button(details,Rect2(357,634,325,66),"",review_loan,MINT,18)
-	controls.status=UI.text(details,Rect2(31,576,649,50),"",18,MID,660,CENTER)
-	select(selected)
+	var caption:="Move in with your parents. They handle the decorating." if mode=="family" else "Visit the sale sign to inspect the property before you decide."
+	UI.text(details,Rect2(29,139,653,37),caption,18,MID,630,CENTER)
+	scroll=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	UI.place(details,scroll,Rect2(29,183,653,378))
+	stack=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",6)
+	scroll.add_child(stack)
+	controls.confirm=button(details,Rect2(29,634,653,66),"Finding addresses…",confirm,LIME,21)
+	controls.confirm.disabled=true
+	controls.status=UI.text(details,Rect2(31,564,649,65),"",18,MID,660,CENTER)
+	controls.status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	request+=1
+	game.api.get_json("/v1/housing?regionId="+region.id.uri_encode()+"&city=true",received.bind(request))
+
+func received(ok:bool,data:Dictionary,_status:int,serial:int) -> void:
+	if serial!=request or not is_inside_tree() or is_queued_for_deletion():return
+	if not ok:
+		failed(data.get("error",{}).get("message","Couldn’t load addresses."))
+		return
+	for offer:Dictionary in data.get("cityListings",[]):
+		if not matches(offer,mode):continue
+		if not selected:selected=offer
+		add_listing(offer)
+	if selected:select(selected)
+	else:failed("No matching addresses here. Try another region.")
 
 func add_listing(item:Dictionary) -> void:
-	var price:=UI.money(item.monthlyCents)+" / month" if mode=="rent" else UI.money(item.priceCents)
-	var info:="%d × %d tiles   ·   %d items   ·   %d %s per type"%[item.width,item.height,item.objectLimit,item.bonusSlots,"bonus" if item.bonusSlots==1 else "bonuses"]
-	if item.id!="plot" and item.get("floorCount",1)>1:info="%d floors   ·   "%item.floorCount+info
-	if mode=="build":
-		Art.place(details,Rect2(238,247,235,155),item)
-		UI.text(details,Rect2(24,392,663,51),item.name+"    ·    "+price,27,INK,820,CENTER)
-		UI.text(details,Rect2(24,448,663,38),info,19,SEA,700,CENTER)
-		var description:=UI.text(details,Rect2(24,489,663,78),item.description,18,MID,580,CENTER)
-		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		return
+	var site:Dictionary=item.parcel
 	var row:=button(stack,Rect2(),"",select.bind(item),ICE)
-	row.custom_minimum_size=Vector2(631,69)
-	Art.place(row,Rect2(4,3,93,62),item)
-	UI.text(row,Rect2(107,3,319,34),item.name,20,INK,780)
-	UI.text(row,Rect2(107,34,492,28),info,15,MID,630)
-	UI.text(row,Rect2(418,3,207,34),price,19,SEA,790,RIGHT)
-	rows[item.id]=row
-
-func due() -> int:
-	if selected.is_empty():return 0
-	return int(selected.rentCents if mode=="rent" else selected.priceCents)
+	row.custom_minimum_size=Vector2(631,73)
+	Art.place(row,Rect2(4,4,93,62),item)
+	var title:=UI.text(row,Rect2(107,3,307,34),item.address,19,INK,780)
+	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	var size_note:String=site.name if item.id!="studio" else "Shared stairwell"
+	var desc:String="Family home" if mode=="family" else item.name
+	UI.text(row,Rect2(107,35,496,28),desc+"   ·   "+size_note,16,MID,630)
+	var price:=family_rate if mode=="family" else UI.money(item.rentCents)+" / week" if mode=="rent" else UI.money(item.priceCents)
+	UI.text(row,Rect2(410,3,205,34),price,18,SEA,790,RIGHT)
+	rows[site.id]=row
 
 func select(item:Dictionary) -> void:
 	if busy:return
 	selected=item
 	for id in rows:
-		var active:bool=id==selected.id
+		var active:bool=id==item.parcel.id
 		UI.skin(rows[id],MINT if active else ICE,SEA if active else Color.TRANSPARENT,Color("caedea"),18)
 		rows[id].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,18,3))
-	var amount:=due()
-	var missing:=selected.is_empty() and mode!="family"
-	var accept:Button=controls.confirm
-	var status:Label=controls.status
-	accept.disabled=missing or amount>cash
-	accept.mouse_default_cursor_shape=CURSOR_ARROW if accept.disabled else CURSOR_POINTING_HAND
-	accept.text="Choose "+region.name if mode=="family" else "Choose a home" if missing else "Choose "+selected.name
-	if amount>cash:
-		accept.text="Over budget"
-		status.text=UI.money(amount-cash)+" more needed"
-		status.add_theme_color_override("font_color",CORAL)
-	else:
-		status.add_theme_color_override("font_color",MID)
-		status.text="" if not amount else ("First week   " if mode=="rent" else "Due now   ")+UI.money(amount)+"     ·     "+UI.money(cash-amount)+" left"
-	if controls.has("loan"):
-		var down:=int(selected.terms.downCents)
-		accept.text="Cash   ·   "+UI.money(amount)
-		controls.loan.text="Loan   ·   "+UI.money(down)+" down"
-		controls.loan.disabled=down>cash
-		if amount>cash:
-			status.text=UI.money(down-cash)+" more needed for a loan" if down>cash else "Review a fixed loan for "+UI.money(selected.terms.paymentCents)+" / month"
-			if down<=cash:status.add_theme_color_override("font_color",SEA)
-	if sizes and not parcel and not missing:
-		accept.text="Choose a lot"
-		accept.disabled=false
-		accept.mouse_default_cursor_shape=CURSOR_POINTING_HAND
-		status.text="Pick a street address to continue." if mode=="family" else "Standard lot prices shown. Choose your lot to confirm the total."
-		status.add_theme_color_override("font_color",MID)
-		if controls.has("loan"):controls.loan.disabled=true
+	controls.confirm.disabled=false
+	controls.confirm.text="Move in" if mode=="family" else "Visit this address"
+	if mode=="family":controls.status.text="No upfront cost. Move out whenever you’re ready."
+	elif mode=="rent":controls.status.text="Rent starts when you sign the lease. You can look around for free."
+	else:controls.status.text="Financing from "+UI.money(item.terms.downCents)+" down. Visiting is free."
 
-func review_loan() -> void:
-	if busy or controls.loan.disabled or is_instance_valid(quote):return
-	page.hide()
-	quote=panel(self,Rect2(390,146,820,604),PAPER,36)
-	UI.text(quote,Rect2(38,27,744,58),"Finance "+selected.name+"?",34,INK,830,CENTER)
-	UI.text(quote,Rect2(38,87,744,42),(Parcels.caption(parcel) if parcel else region.name+"   ·   "+AREAS[area])+"   ·   Cash price "+UI.money(selected.priceCents),19,SEA,700,CENTER)
-	var terms:=UI.text(quote,Rect2(50,130,720,255),Finance.schedule(selected.terms),20,INK,610)
-	terms.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var remaining:=cash-int(selected.terms.downCents)
-	UI.text(quote,Rect2(48,396,724,62),UI.money(remaining)+" left after the down payment",22,SEA,740,CENTER)
-	controls.cancel=button(quote,Rect2(42,491,292,68),"Cancel",back)
-	controls.finance=button(quote,Rect2(348,491,430,68),"Accept fixed loan",confirm.bind(true),LIME,21)
-	controls.cancel.grab_focus()
-
-func confirm(financed:=false) -> void:
-	if busy or (controls.loan.disabled if financed else controls.confirm.disabled):return
-	if sizes and not parcel:
-		open_lots()
+func confirm() -> void:
+	if busy or controls.confirm.disabled:return
+	if not selected:
+		rebuild()
 		return
+	var site:Dictionary=selected.parcel
 	busy=true
-	var intent:={"action":mode,"regionId":region.id,"area":area}
-	if parcel:intent.parcel={"lot":parcel.lot,"shape":parcel.shape}
-	if mode!="family":
-		intent.listingId=selected.id
-		intent.expectedCents=due()
-	if financed:
-		intent.expectedCents=int(selected.terms.downCents)
-		Finance.apply(intent,selected)
-		controls.finance.disabled=true
-		controls.cancel.disabled=true
-		controls.finance.text="Moving in…"
-	if controls.has("loan"):controls.loan.disabled=true
 	controls.confirm.disabled=true
-	controls.status.text="Moving in…"
-	game.car_picker.move_in(intent)
+	controls.status.text="Moving in…" if mode=="family" else "Checking the address…"
+	game.car_picker.move_in({"action":"family" if mode=="family" else "visit","regionId":region.id,"area":selected.area,
+		"parcel":{"lot":site.lot,"id":site.id,"shape":site.shape,"revision":site.revision}})
 
 func failed(message:String) -> void:
 	busy=false
-	if is_instance_valid(quote):back()
-	select(selected)
+	selected={}
+	controls.confirm.disabled=false
+	controls.confirm.text="Refresh addresses"
 	controls.status.add_theme_color_override("font_color",CORAL)
 	controls.status.text=message

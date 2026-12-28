@@ -50,7 +50,7 @@ var staff_hub
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var prep_strip
-var sanitation_button
+var cleanup_marks
 var portion_button: Button
 var portion_board
 var activity_window
@@ -67,6 +67,11 @@ var wallet_label: Label
 var current_builder: BuilderPalette
 var treasury_label: Label
 var current_site
+var plan_bar
+var studio_overlay:PanelContainer
+var studio_return:Callable
+var studio_name:=""
+var studio_actions:HBoxContainer
 var repay: Button
 var owner_shift: Button
 var open_new_site:=false
@@ -253,6 +258,7 @@ func admin_check_in() -> void:
 		return
 	var location:="Character menus"
 	if current_shift_id:location="Restaurant"
+	elif is_instance_valid(city):location="Region · "+str(preload("res://scripts/neighborhood.gd").CITIES.get(city.region,city.region))
 	elif is_instance_valid(travel):location="District · "+str(travel.region)
 	elif car_context:location="Vehicle · "+str(car_context.get("regionId",""))
 	elif current_home_id:location="Home"
@@ -329,6 +335,8 @@ func open_game_menu(restore:=Callable()) -> void:
 		read_local("phone",func():
 			_put_phone_away()
 			if restore.is_valid():restore.call(),{},current_floor.iso.lens,_phone_movement)
+	elif is_instance_valid(city):
+		read_local("phone",restore,{},city.camera)
 	elif is_instance_valid(travel) and is_instance_valid(travel.street):
 		read_local("phone",restore,{},travel.street.lens,travel.street.photo_input)
 	else:read_local("phone",restore)
@@ -340,6 +348,8 @@ func system_confirmation(destination:String,restore:Callable) -> void:
 	game_menu.setup(self,restore,destination)
 
 func finish_session(destination:String) -> void:
+	return_city={}
+	city_region=""
 	realtime.close()
 	current_shift_id=""
 	current_restaurant_id=""
@@ -370,8 +380,9 @@ func show_graphics() -> void:
 		video_panel.queue_free()
 		video_panel = null
 		if is_instance_valid(current_floor):current_floor.visits_blocked=_blocking_panel_open())
-	# Use the live restaurant as the preview while on duty.
-	video_panel.open(not is_instance_valid(game_menu) and not is_instance_valid(current_editor) and not is_instance_valid(current_floor))
+	# The title screen owns the sample scene. In play, preserve the camera
+	# under the phone, shift or editor so each change is visible in place.
+	video_panel.open(false)
 
 func show_title() -> void:
 	sound.music("awning")
@@ -427,7 +438,8 @@ func refresh_fps() -> void:
 		fps_details=null
 	fps_counter.visible=advanced or (mode is bool and mode)
 	if not fps_counter.visible:return
-	var generating:bool=settings.get("frame_gen",false) and is_instance_valid(current_floor)
+	var source:SubViewport=preload("res://scripts/video_settings.gd").generation.source
+	var generating:bool=is_instance_valid(source) and source.call("get_frame_generation")
 	var title:=(" %d rendered FPS " if generating else " %d FPS ")%roundi(Engine.get_frames_per_second())
 	if advanced:title+=fps_details.report(self,settings)
 	fps_counter.text=title
@@ -543,6 +555,8 @@ func make_theme() -> Theme:
 	return result
 
 func clear_screen() -> void:
+	delivery_receipt={}
+	restroom_job=""
 	game_menu=null
 	video_panel=null
 	parlor=null
@@ -555,6 +569,7 @@ func clear_screen() -> void:
 	title_screen = null
 	roster=null
 	career_view=null
+	city=null
 	travel=null
 	exterior_window=null
 	current_editor=null
@@ -568,7 +583,7 @@ func clear_screen() -> void:
 	social=null
 	current_task_panel = null
 	prep_strip = null
-	sanitation_button = null
+	cleanup_marks = null
 	portion_button = null
 	portion_board = null
 	activity_window=null
@@ -579,6 +594,9 @@ func clear_screen() -> void:
 	visit_note=null
 	current_builder = null
 	current_site=null
+	plan_bar=null
+	studio_overlay=null
+	studio_return=Callable()
 	current_inventory_panel = null
 
 func add_background() -> void:
@@ -737,15 +755,10 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 		elif not character.get("homeRegionId"):
 			show_region_select()
 		elif outside:
-			var block=null
-			if is_instance_valid(restaurant_block) and restaurant_block.matches(outside.restaurantId):
-				block=restaurant_block.depart()
-				restaurant_block=null
-			step_outside(outside.restaurantId,outside.regionId,{},block)
-			if outside.get("role") and outside.role!="guest":
-				travel.shift_report=outside
-				if block:travel.show_report()
-				recap={}
+			recap={}
+			var arrival:={"restaurantId":outside.restaurantId}
+			if outside.get("role") and outside.role!="guest":arrival.report=outside
+			open_city(outside.regionId,arrival)
 		elif world_region:
 			# A home transaction changes the shared wallet, draft and attributes.
 			# Return to the same map selection once they have refreshed together.
@@ -762,10 +775,13 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 			if force_residence and not location.get("bed",false):location={}
 			force_residence=false
 			if location.get("shiftId"):
+				return_city={"region":location.regionId,"restaurantId":location.siteId}
 				join_shift(location.shiftId,location.role,str(location.roleId) if location.roleId else "",1,0,
-					func(_error):step_outside(location.siteId,location.regionId),true)
-			elif location.get("kind")=="home":open_address(location.regionId,location.ownerId)
-			elif location.get("kind") in ["street","restaurant"]:step_outside(location.siteId,location.regionId,{},null,true)
+					func(_error):open_city(location.regionId,{"restaurantId":location.siteId}),true)
+			elif location.get("kind")=="restaurant":open_city(location.regionId,{"restaurantId":location.siteId})
+			elif location.get("bed") and location.get("regionId"):open_city(location.regionId,{"bed":true})
+			elif location.get("kind")=="home" and location.get("ownerId")==character.id:enter_residence()
+			elif location.get("regionId"):open_city(location.regionId)
 			else:enter_residence()
 		else:
 			show_home()
@@ -798,6 +814,25 @@ func navigate_to(screen: Callable) -> void:
 	screen.call()
 
 func navigate_back() -> void:
+	if is_instance_valid(current_site):
+		if current_site.pending:
+			plan_bar.warn("Wait for the current request to finish.")
+			return
+		if current_site.plan and current_site.draft.dirty():
+			plan_bar.warn("Save or discard your changes before leaving.")
+			return
+	if is_instance_valid(studio_overlay):
+		current_site.suspend()
+		studio_overlay.queue_free()
+		studio_overlay=null
+		current_builder=null
+		current_site=null
+		plan_bar=null
+		current_restaurant_id=""
+		var resume:=studio_return
+		studio_return=Callable()
+		if resume.is_valid():resume.call()
+		return
 	if nav_stack.size() > 1:
 		nav_stack.pop_back()
 		nav_stack.back().call()
@@ -888,7 +923,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif is_instance_valid(current_editor) and bootstrap.character.training.starter:return
 	elif is_instance_valid(career_view) and (career_view.sheet or career_view.must_train or career_view.controls.has("back")):
 		career_view.back(true)
-	elif nav_stack.size()>1:
+	elif is_instance_valid(studio_overlay) or nav_stack.size()>1:
 		navigate_back()
 	else:return
 	get_viewport().set_input_as_handled()
@@ -909,13 +944,13 @@ func set_home_region(region_id: String) -> void:
 	)
 
 func enter_residence() -> void:
-	var home:Dictionary=bootstrap.housing if bootstrap.get("housing") else {}
-	open_address(home.get("regionId",bootstrap.character.homeRegionId),bootstrap.character.id)
+	var home=bootstrap.get("housing")
+	if home and home.get("cityLot"):
+		open_city(home.regionId,{"home":true})
+	else:open_city(bootstrap.character.homeRegionId,{"home":true})
 
 func leave_residence() -> void:
-	if bootstrap.get("housing"):
-		step_outside(bootstrap.housing.siteId,bootstrap.housing.regionId)
-	else:enter_residence()
+	open_city(city_region if city_region else bootstrap.character.homeRegionId)
 
 func board_vehicle(region:String,origin:String,slot:Dictionary,vehicle:String) -> void:
 	car_context={"regionId":region,"originId":origin,"parking":slot,"vehicle":vehicle}
@@ -955,31 +990,45 @@ func crew_button(restaurant_id: String) -> Button:
 		crew_board.open_board(api,restaurant_id))
 	return button
 
-func choose_trip(destination:Dictionary,direct:Callable) -> void:
-	if is_instance_valid(travel) or not current_shift_id.is_empty():return
+var city
+var return_city:Dictionary={}
+var city_region:=""
+
+func open_city(region:String,arrival:Dictionary={}) -> void:
+	if current_shift_id or not region:return
+	city_region=region
 	release_block()
+	if is_instance_valid(travel):travel.finish(Callable())
+	car_context={}
+	current_home_id=""
+	return_city={}
+	clear_screen()
+	city=preload("res://scripts/city_play.gd").new()
+	add_child(city)
+	city.setup(self,region,arrival)
+
+func choose_trip(destination:Dictionary,_direct:Callable) -> void:
+	if current_shift_id:return
 	if destination.get("id") and not (bootstrap.character.get("phone",false) or bootstrap.character.get("workTablet",false)):
-		show_status("Set routes with a phone or tablet. You can buy one from the paper at home.")
+		show_status("Set routes with a phone or tablet.")
 		return
-	travel=preload("res://scripts/travel.gd").new()
-	add_child(travel)
-	travel.setup(self,destination,direct)
+	var arrival:Dictionary={}
+	if destination.get("id"):arrival={"destination":destination}
+	if is_instance_valid(city) and city.connected and city.region==destination.regionId:
+		if arrival:city.route_to(destination)
+		return
+	open_city(destination.regionId,arrival)
 
 func leave_vehicle() -> void:
 	if not car_context:return
 	step_outside(car_context.originId,car_context.regionId,car_context.parking)
 
-func step_outside(address:String,region:String,parked:={},outside=null,resume:=false,exit_door:={}) -> void:
+func step_outside(address:String,region:String,_parked:={},outside=null,_resume:=false,_exit_door:={}) -> void:
 	if current_shift_id:return
-	release_block()
-	car_context={}
-	current_home_id=""
-	clear_screen()
-	travel=preload("res://scripts/travel.gd").new()
-	add_child(travel)
-	var route:={"regionId":region,"kind":"roam","outside":true,"parked":parked,"resume":resume}
-	if exit_door:route.exit_door=exit_door
-	travel.setup(self,route,Callable(),address,outside)
+	if is_instance_valid(outside):outside.queue_free()
+	if address and return_city.get("restaurantId")==address and return_city.get("region")==region:
+		open_city(region,{"restaurantId":address})
+	else:open_city(region)
 
 func exit_home_to_street(_owner_id:String,region_id:String,site_id:="",outside=null,exit_door:={}) -> void:
 	step_outside(site_id,region_id,{},outside,false,exit_door)
@@ -1002,23 +1051,23 @@ func travel_to_work(restaurant_id:String,job_role:String,crew_house:Dictionary={
 	if not destination:
 		refresh_employer()
 		return
-	# Hold off on roles, wage quotes and shift requests until the entrance.
-	var arrive:=work_at_door.bind(restaurant_id,job_role)
-	if crew_house:arrive=work_at_door.bind(restaurant_id,job_role,true)
-	if car_context.get("originId")==restaurant_id and car_context.get("regionId")==destination.regionId:
-		arrive.call()
+	# A route sets a destination. Only the host stand can start a shift.
+	if not (bootstrap.character.get("phone",false) or bootstrap.character.get("workTablet",false)):
+		show_status("Set routes with a phone or tablet.")
 		return
-	choose_trip({"kind":"work","id":restaurant_id,"name":destination.name,"regionId":destination.regionId},arrive)
+	var plan:={"work":restaurant_id,"role":job_role,"crew":not crew_house.is_empty()}
+	if is_instance_valid(city) and city.connected and city.region==destination.regionId:
+		city.route_to_work(restaurant_id,plan)
+	else:open_city(destination.regionId,plan)
 
 func work_at_door(restaurant_id:String,role_id:String,with_crew:=false) -> void:
 	car_context={}
 	show_home(true)
 	career_view.open_team("" if with_crew else restaurant_id,role_id,1,restaurant_id)
 
-func open_address(region:String,id:String,crossing:Dictionary={}) -> void:
-	car_context={}
-	show_home(true,not crossing.is_empty())
-	career_view.open_housing(region,id,false,crossing)
+func open_address(region:String,id:String,_crossing:Dictionary={}) -> void:
+	if id==bootstrap.character.id:enter_residence()
+	else:open_city(region,{"destination":{"kind":"home","ownerId":id}})
 
 func clock_in_to_job(employment: Dictionary) -> void:
 	travel_to_work(employment.restaurantId,employment.roleId)
@@ -1308,7 +1357,7 @@ func floor_dialog_open() -> bool:
 	if has_node("GuestRequests"):return true
 	# These can open between snapshots, before visits_blocked is refreshed.
 	return _blocking_panel_open() \
-		or (is_instance_valid(crew_board) and crew_board.visible) or (is_instance_valid(sanitation_button) and is_instance_valid(sanitation_button.card))
+		or (is_instance_valid(crew_board) and crew_board.visible)
 
 func show_shift() -> void:
 	sound.set_playlist(str(latest_snapshot.get("restaurant",{}).get("playlist","mix")),realtime.clock_offset if realtime.authenticated else 0)
@@ -1372,9 +1421,6 @@ func show_shift() -> void:
 		terminal.pressed.connect(func():preload("res://scripts/company_computer.gd").open(self,""))
 		strip.add_child(terminal)
 	if presence_kind=="employee":
-		sanitation_button=preload("res://scripts/sanitation.gd").new()
-		strip.add_child(sanitation_button)
-		sanitation_button.setup(self,latest_snapshot)
 		portion_button=Button.new()
 		portion_button.name="PortionMeat"
 		portion_button.tooltip_text="See daily prep targets, portion proteins and slice ingredients."
@@ -1396,18 +1442,11 @@ func show_shift() -> void:
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
-		if compact:
-			var settings:=Button.new()
-			settings.name="ShiftSettings"
-			settings.text="Settings"
-			settings.pressed.connect(show_graphics)
-			strip.add_child(settings)
-	var leave:=Button.new()
-	leave.text="Clock out" if compact else "Leave table" if dining else "Leave"
-	if compact and latest_snapshot.shift.get("manualClose",false) and latest_snapshot.shift.state=="open":
-		leave.tooltip_text="Your pay stops now. Service continues for an hour after the last employee clocks out."
-	leave.pressed.connect(request_leave_shift)
-	strip.add_child(leave)
+	if presence_kind!="employee":
+		var leave:=Button.new()
+		leave.text="Leave table" if dining else "Leave"
+		leave.pressed.connect(request_leave_shift)
+		strip.add_child(leave)
 	if presence_kind=="employee":
 		prep_strip=preload("res://scripts/prep_strip.gd").new()
 		root.add_child(prep_strip)
@@ -1442,6 +1481,9 @@ func show_shift() -> void:
 		realtime.look_received.connect(current_floor.iso.set_look)
 	if presence_kind == "employee":
 		current_floor.enable_visits(str(bootstrap.character.id))
+		cleanup_marks=preload("res://scripts/sanitation.gd").new()
+		current_floor.add_child(cleanup_marks)
+		cleanup_marks.setup(current_floor,latest_snapshot)
 		current_floor.visit_requested.connect(func(spot_id: String):
 			if not current_shift_id.is_empty() and not current_floor.visits_blocked:
 				realtime.send_command("floor.check",current_shift_id,{"spotId":spot_id}))
@@ -1554,16 +1596,37 @@ func send_movement(direction: Vector2) -> void:
 	realtime.queue_motion(current_shift_id,direction,motion.sequence,motion.fast)
 	if direction==Vector2.ZERO:current_floor.last_sent_direction=Vector2.ZERO
 
-var drink_ticket:=""
+var delivery_receipt:={}
+var restroom_job:=""
 
-func _open_drink() -> void:
+func _open_restroom_job() -> void:
+	for job in latest_snapshot.get("tasks",[]):
+		if job.id!=restroom_job or job.get("claimedByCharacterId")!=bootstrap.character.id or not job.get("challenge"):continue
+		restroom_job=""
+		_open_station(job)
+		return
+
+func _open_delivery() -> void:
+	if delivery_receipt.is_empty():return
 	for t in latest_snapshot.get("tasks",[]):
-		# A pour can already have a challenge while it is still unassigned.
-		# The table.serve receipt and the snapshot can arrive in either order.
-		if t.id==drink_ticket and t.get("partyId") and t.get("challenge") and t.claimedByCharacterId==bootstrap.character.id:
-			drink_ticket=""
-			_open_station(t)
-			return
+		if t.id!=delivery_receipt.taskId:continue
+		if t.get("claimedByCharacterId")!=bootstrap.character.id:continue
+		if delivery_receipt.get("partyId") and t.get("partyId")!=delivery_receipt.partyId:continue
+		var ctx:Dictionary=t.get("context",{})
+		if not t.get("partyId"):
+			# Brew at the station first. A delivery can also have a challenge
+			# before its table arrives, but must wait for the matching party.
+			if not delivery_receipt.get("openDrink") or t.get("activityId")!="server-beverage-discovery":continue
+			if not ctx.get("freePour") or ctx.get("dispenserId") or not t.get("challenge") or t.challenge.get("kind")!="pour":continue
+		if delivery_receipt.get("openMeal") and t.get("phaseIndex")!=1:continue
+		# Direct hand pickups skip tray packing. ActivityRound requests their
+		# first visual challenge once the server confirms the destination.
+		if not t.get("challenge"):
+			if not delivery_receipt.get("openDrink") or t.get("phaseIndex")!=1:continue
+			if not ctx.get("freePour") or not ctx.get("drinkCarried"):continue
+		delivery_receipt={}
+		_open_station(t)
+		return
 
 func dining_done(snapshot:Dictionary) -> bool:
 	return presence_kind=="guest" and snapshot.get("visit",{}).get("stage","") in ["paid","closed"]
@@ -1582,10 +1645,9 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 			guest_orders.hide()
 		exit_restaurant_to_street()
 		return
-	if drink_ticket:_open_drink()
 	if is_instance_valid(social):social.sync(snapshot)
 	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
-	if is_instance_valid(sanitation_button):sanitation_button.refresh(snapshot)
+	if is_instance_valid(cleanup_marks):cleanup_marks.refresh(snapshot)
 	if is_instance_valid(training_button):training_button.visible=can_train(snapshot)
 	if snapshot.shift.state!="open" and is_instance_valid(menu_window) and menu_window is OfficeTerminal:
 		menu_window.close()
@@ -1623,6 +1685,8 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(current_task_panel):
 		current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 		sample=Hitches.record(&"task_panel",sample)
+	if delivery_receipt:_open_delivery()
+	if restroom_job:_open_restroom_job()
 	if is_instance_valid(activity_window):
 		activity_window.snapshot(snapshot.get("tasks",[]))
 		sample=Hitches.record(&"activity_window",sample)
@@ -1657,13 +1721,17 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		if not taps is TapService or (taps.request!=command_id and taps.task!=str(result.taskId)):
 			# Escape, focus loss or a quick retry can precede the start receipt.
 			realtime.send_command("task.release",current_shift_id,{"taskId":result.taskId})
-	if result.get("openDrink"):
-		drink_ticket=result.taskId
-		_open_drink()
+	if result.get("openDrink") or result.get("openMeal"):
+		delivery_receipt=result
+		_open_delivery()
+	if result.get("restroomService"):
+		restroom_job=result.taskId
+		_open_restroom_job()
+	if result.get("refill") is Dictionary and result.refill.has("paper"):
+		show_status("Restocked   ·   Soap +%d   Towels +%d   Paper +%d"%[result.refill.soap,result.refill.towels,result.refill.paper])
 	if result.get("released") or result.has("walkingTo") or result.has("checked"):show_status("")
-	if result.get("checkedIn"):show_status(result.get("message","Guests appreciated the check-in."))
+	if result.get("checkedIn"):preload("res://scripts/guest_reply.gd").present(self,result)
 	if result.get("discarded") and result.get("canId"):show_status(result.get("message","Tray cleared."))
-	if result.has("checkInRequest"):preload("res://scripts/guest_requests.gd").open(self,"",result.checkInRequest)
 	if result.get("redirected") or result.get("resolved"):show_status(str(result.message))
 	if result.get("cleanCarried"):show_status(result.get("message","Carry the clean dishes to the shelf at the pass."))
 	if result.get("bagCarried"):show_status("Take the bag outside to the dumpster.")
@@ -1785,10 +1853,43 @@ func show_my_restaurant() -> void:
 	var owned: Array = bootstrap.get("ownedRestaurants", [])
 	if owned.is_empty(): show_found_restaurant(); return
 	var restaurant: Dictionary = owned[0]; current_restaurant_id = str(restaurant.get("id", ""))
-	var root := make_shell("Restaurant studio")
+	setup_studio(make_shell("Restaurant studio"),restaurant)
+
+# Launch the same studio over the current block. The CityPlay instance owns
+# the player's position and resumes observing the edited site on close.
+func open_city_studio(id:String,on_closed:Callable) -> void:
+	var list:Array=bootstrap.get("ownedRestaurants",[]).filter(func(r):return r.id==id)
+	if not list or is_instance_valid(studio_overlay):
+		on_closed.call()
+		return
+	current_restaurant_id=id
+	studio_return=on_closed
+	studio_overlay=PanelContainer.new()
+	studio_overlay.name="StreetConstruction"
+	add_child(studio_overlay)
+	studio_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var skin:=StyleBoxFlat.new()
+	skin.bg_color=Color("0c202f")
+	skin.set_content_margin_all(14.)
+	studio_overlay.add_theme_stylebox_override("panel",skin)
+	var root:=VBoxContainer.new()
+	studio_overlay.add_child(root)
+	var top:=HBoxContainer.new()
+	root.add_child(top)
+	UI.back_button(top,Rect2(0,0,120,46),navigate_back)
+	var title:=Label.new()
+	title.text="Restaurant studio"
+	title.add_theme_font_size_override("font_size",22)
+	top.add_child(title)
+	setup_studio(root,list[0])
+
+func setup_studio(root:VBoxContainer,restaurant:Dictionary) -> void:
+	studio_name=restaurant.name
 	var finances := Label.new(); finances.text = "%s  ·  ★ %.2f  ·  sanitation %d  ·  treasury $%.2f" % [restaurant.get("name", "My restaurant"), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0)), float(restaurant.get("treasuryCents", 0))/100.0]; finances.add_theme_color_override("font_color", Color("80cdb1")); root.add_child(finances)
 	treasury_label=finances
 	var service_actions := HBoxContainer.new(); root.add_child(service_actions)
+	studio_actions=service_actions
+	service_actions.visible=not is_instance_valid(studio_overlay)
 	owner_shift = Button.new(); owner_shift.text = "Go to work"; owner_shift.custom_minimum_size.y = 48
 	owner_shift.pressed.connect(func() -> void:
 		if not is_instance_valid(career_view):
@@ -1838,16 +1939,24 @@ func show_my_restaurant() -> void:
 	var palette:=PanelContainer.new()
 	studio.add_child(palette)
 	current_site=preload("res://scripts/site_editor.gd").new()
+	current_site.venue_name=restaurant.name
 	current_site.blocked=func():return floor_dialog_open() or is_instance_valid(travel) or (is_instance_valid(career_view) and is_instance_valid(career_view.sheet))
 	current_site.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	current_site.custom_minimum_size=Vector2(670,420)
 	current_site.edit.connect(handle_build_action)
+	current_site.reload_requested.connect(refresh_builder_shop)
+	plan_bar=preload("res://scripts/restaurant_plan_bar.gd").new()
+	root.add_child(plan_bar)
+	plan_bar.setup(current_site)
+	current_site.plan_changed.connect(project_plan)
 	studio.add_child(current_site)
 	current_builder=BuilderPalette.new()
 	current_builder.content=bootstrap.content
 	current_builder.site=current_site
 	current_builder.tool_selected.connect(current_site.pick_tool)
-	current_builder.open_supplies.connect(open_supplier.bind(true))
+	current_builder.open_supplies.connect(func():
+		if current_site.pending or current_site.draft.dirty():plan_bar.warn("Save or discard before ordering supplies.")
+		else:open_supplier(true))
 	current_builder.refresh_shop.connect(refresh_builder_shop)
 	palette.add_child(current_builder)
 	var borrow:=Button.new()
@@ -1861,52 +1970,54 @@ func show_my_restaurant() -> void:
 
 func refresh_builder_shop() -> void:
 	var studio=current_site
+	if not is_instance_valid(studio) or studio.pending or (studio.plan and studio.draft.dirty()):return
+	studio.pending=true
+	studio.plan_changed.emit()
 	api.get_json("/v1/restaurants/%s/layout" % current_restaurant_id, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok and is_instance_valid(current_site) and current_site==studio:update_plan(data)
+		if not is_instance_valid(studio) or current_site!=studio:return
+		if ok:update_plan(data)
+		else:
+			studio.pending=false
+			studio.plan_changed.emit()
+			plan_bar.warn(data.get("error",{}).get("message","Could not load the plan. Reopen the studio to retry."))
 	)
 
 var property_market
 
 func show_found_restaurant() -> void:
-	var root:=make_shell("Become an owner")
-	property_market=preload("res://scripts/property_market.gd").new()
-	property_market.http=api
-	property_market.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	root.add_child(property_market)
-	property_market.prepare(bootstrap)
-	property_market.purchase.connect(func(payload: Dictionary):
-		api.post_json("/v1/restaurants",payload,func(ok: bool,_data: Dictionary,_code: int):
-			if ok:
-				open_new_site=true
-				load_bootstrap()
-			elif is_instance_valid(property_market):property_market.quote()))
+	# Browse on the district map. The transaction lives at the street sign.
+	show_market_screen()
 
 func handle_build_action(action: String, payload: Dictionary) -> void:
 	if current_restaurant_id.is_empty(): return
 	match action:
-		"parking","lot","expand":api.post_json("/v1/restaurants/%s/layout/%s"%[current_restaurant_id,action],payload,build_response)
+		"draft","parking","lot","expand":api.post_json("/v1/restaurants/%s/layout/%s"%[current_restaurant_id,action],payload,build_response)
 		"fitting":api.post_json("/v1/restaurants/%s/layout/objects/%s/fitting"%[current_restaurant_id,payload.id],payload,build_response)
 		"sell":api.delete_json("/v1/restaurants/%s/layout/objects/%s"%[current_restaurant_id,payload.id],build_response)
 		"repair":repair_selected_builder_object(payload.id)
-		"floor": api.patch_json("/v1/restaurants/%s/layout/floor" % current_restaurant_id, payload, build_response)
-		"wall": api.put_json("/v1/restaurants/%s/layout/walls" % current_restaurant_id, payload, build_response)
-		"place": api.post_json("/v1/restaurants/%s/layout/objects" % current_restaurant_id, payload, build_response)
-		"move":
-			var id := str(payload.get("id", "")); payload.erase("id"); api.patch_json("/v1/restaurants/%s/layout/objects/%s" % [current_restaurant_id, id], payload, build_response)
+		_:build_response(false,{"error":{"message":"Update the server to save construction plans."}},409)
 
 func update_plan(data: Dictionary) -> void:
-	if not is_instance_valid(current_builder):return
-	current_builder.set_layout(data)
-	if is_instance_valid(current_site):
-		current_site.apply_layout(data,bootstrap.content.furniture,bootstrap.content.construction)
-		var ready_for_service:bool=data.width>0 and data.get("openingChecklist",{}).get("ready",true)
+	if not is_instance_valid(current_builder) or not is_instance_valid(current_site):return
+	if not current_site.pending and current_site.plan and current_site.draft.dirty():return
+	current_site.apply_layout(data,bootstrap.content.furniture,bootstrap.content.construction)
+
+func project_plan() -> void:
+	if not is_instance_valid(current_site):return
+	var data:Dictionary=current_site.plan
+	var locked:bool=current_site.pending or not data or current_site.draft.dirty()
+	for control in studio_actions.get_children():
+		if control is BaseButton:control.disabled=locked
+	if data:
+		if not is_same(current_builder.layout,data):current_builder.set_layout(data)
+		var ready_for_service:bool=data.width>0 and (not data.has("site") or not data.cells.is_empty()) and data.get("openingChecklist",{}).get("ready",true)
 		var closed:bool=bootstrap.opening!=null and not bootstrap.opening.open
-		owner_shift.disabled=not ready_for_service or closed
+		owner_shift.disabled=locked or not ready_for_service or closed
 		owner_shift.text="Closed today" if closed else "Go to work" if ready_for_service else "Setup needed"
 		owner_shift.tooltip_text="" if ready_for_service else "See Opening checklist"
-		repay.disabled=data.debtCents==0
+		repay.disabled=locked or data.debtCents==0
 		repay.text="Repay $%.2f"%(minf(100000.,data.debtCents)/100.)
-		treasury_label.text="%s    ·    %s    ·    Form %d    Function %d    ·    Treasury $%.2f    ·    Owner debt $%.2f"%[bootstrap.ownedRestaurants[0].name,data.lot.area,data.lot.form,data.lot.function,data.treasuryCents/100.,data.debtCents/100.]
+		treasury_label.text="%s    ·    %s    ·    Form %d    Function %d    ·    Treasury $%.2f    ·    Owner debt $%.2f"%[studio_name,data.lot.area,data.lot.form,data.lot.function,data.treasuryCents/100.,data.debtCents/100.]
 
 func build_response(ok: bool, data: Dictionary, _code: int) -> void:
 	if ok:sound.play_effect("build")
@@ -1915,12 +2026,15 @@ func build_response(ok: bool, data: Dictionary, _code: int) -> void:
 		var total: int=data.get("costCents",-data.get("refundCents",0))
 		var summary: String="Treasury   ·   −"+current_site.cash(total) if total>0 else "Treasury   ·   +"+current_site.cash(-total) if total<0 else "Layout saved"
 		current_site.say(summary)
-		show_status("")
+		plan_bar.message.text=summary
+		if not is_instance_valid(studio_overlay):show_status("")
 	elif not ok:
 		var msg: String=data.get("error",{}).get("message","Could not save layout.")
-		show_status(msg)
+		if not is_instance_valid(studio_overlay):show_status(msg)
 		if is_instance_valid(current_site):
 			current_site.pending=false
+			current_site.plan_changed.emit()
+			plan_bar.warn(msg)
 			current_site.say(msg)
 
 func repair_selected_builder_object(id: String) -> void:

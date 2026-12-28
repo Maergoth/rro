@@ -1,13 +1,21 @@
 extends RefCounted
-## A counter and its tickets are real pick targets. Servers only ever see
-## existing ticket IDs, with the same claim check as a task from the floor.
+## The counter targets the glass under the crosshair. Ticketed rounds use
+## their tasks. Open drinks must still occupy the same pad when claimed.
 const Glass=preload("res://scripts/table_glass.gd")
 var shelves:Dictionary={}
+var claims:Dictionary={}
 
 func sync(hud) -> void:
 	var keep:={}
+	var loose:={}
+	for row in hud.data.get("bar",{}).get("ready",[]):
+		if row.get("openPour") and row.get("id"):loose[row.id]=row
+	for id in claims.keys():
+		if not loose.has(id):claims.erase(id)
 	for station in hud.events:
 		if station.key not in ["service-station","bar-well"]:continue
+		station.erase("glasses")
+		station.erase("rounds")
 		var model:Node3D=hud.room.iso.placed.get(station.objectId)
 		if not is_instance_valid(model):continue
 		var jobs:=[]
@@ -16,14 +24,19 @@ func sync(hud) -> void:
 			if not hud._drink_pickup(job) or ctx.get("practice") or ctx.get("guestChallenge"):continue
 			if ctx.get("freePour") and not ctx.get("dispenserId") and ctx.get("pouredBy")!=hud.room.local_id:continue
 			if job.get("challengeKind")=="tray":jobs.append(job)
-		if not jobs:continue
+		if not jobs and (station.key!="bar-well" or not loose):continue
 		var view=hud.room.iso
 		var glasses:=[]
 		if station.key=="bar-well":
-			for cup in view.bar_art.stations.get(station.objectId,[]):
+			var cups:Array=view.bar_art.stations.get(station.objectId,[])
+			for i in cups.size():
+				var cup:Glass=cups[i]
 				if not cup.visible:continue
+				var key:String=cup.get_meta("glass_id","")
+				if loose.has(key) and loose[key].wellId==station.objectId and int(loose[key].slot)==i+1:
+					glasses.append(target(cup,{}).merged({"preparedId":key,"slot":i+1}))
+					continue
 				for job in jobs:
-					var key:String=cup.get_meta("glass_id","")
 					if key and (job.context.get("barGlass")==key or job.id==key or key in job.context.get("barGlasses",[])):
 						glasses.append(target(cup,job))
 						break
@@ -75,7 +88,8 @@ func sync(hud) -> void:
 		if glasses:
 			station.glasses=glasses
 			var rounds:={}
-			for item in glasses:rounds[item.job.id]=item.job
+			for item in glasses:
+				if item.job:rounds[item.job.id]=item.job
 			station.rounds=rounds.values()
 	for id in shelves.keys():
 		if keep.has(id):continue
@@ -103,6 +117,9 @@ func aimed(place:Dictionary,lens:Camera3D) -> Dictionary:
 			closest=distance
 			chosen=item
 	if not chosen:return {}
+	if chosen.has("preparedId"):
+		return place.merged({"pickup":chosen.preparedId,"preparedId":chosen.preparedId,"slot":chosen.slot,
+			"title":"Take "+str(chosen.title),"hit_distance":closest},true)
 	var more:="   ·   Shift + E   Round" if place.rounds.size()>1 else ""
 	return place.merged({"pickup":chosen.job.id,"title":str(chosen.title)+more,"hit_distance":closest},true)
 
@@ -111,6 +128,16 @@ func take(hud,aim:Dictionary,combine:bool) -> void:
 	# to its neighbor or the next ticket occupying that slot.
 	for place in hud.events:
 		if place.get("objectId")!=aim.objectId or not place.has("rounds") or not hud._in_reach(place):continue
+		if aim.has("preparedId"):
+			if not place.glasses.any(func(item):return item.get("preparedId")==aim.preparedId and item.slot==aim.slot):break
+			if not hud.data.get("bar",{}).get("ready",[]).any(func(item):return item.get("id")==aim.preparedId and item.get("openPour") and item.wellId==place.objectId and int(item.slot)==aim.slot):break
+			if claims.has(aim.preparedId) or not hud._require_tray(hud._tray_spaces_used()+1):return
+			hud._close_picker()
+			var live=hud.game.realtime
+			if not live.command_rejected.is_connected(_retry):live.command_rejected.connect(_retry)
+			claims[aim.preparedId]=live.send_command("bar.claim",hud.game.current_shift_id,
+				{"wellId":place.objectId,"slot":aim.slot,"preparedId":aim.preparedId,"destination":"carry"})
+			return
 		for task in place.rounds:
 			if task.id!=aim.pickup:continue
 			var aboard:int=hud._tray_spaces_used()
@@ -121,3 +148,7 @@ func take(hud,aim:Dictionary,combine:bool) -> void:
 			hud.game.begin_activity(task.merged({"drinkLoads":batch.ids.slice(1)}) if batch else task)
 			return
 	hud.game.show_status("That glass is no longer in reach.")
+
+func _retry(command:String,_message:String) -> void:
+	var id=claims.find_key(command)
+	if id!=null:claims.erase(id)

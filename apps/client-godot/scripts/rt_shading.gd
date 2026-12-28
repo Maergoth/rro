@@ -15,7 +15,9 @@ layout(std430,set=0,binding=4) readonly buffer Params {
 	vec4 sun;
 	vec4 sunlight;
 	vec4 room_max;
-	vec4 lights[]; // centre, range / linear colour times energy, cone cosine / axis, half attenuation
+	vec4 lights[288]; // 96 sets of centre and range, linear colour and cone, axis and half attenuation
+	vec4 world_to_site[3];
+	uint sheltered[];
 } params;
 layout(std430,set=0,binding=5) readonly buffer Paint { vec4 colors[]; } paint;
 
@@ -95,6 +97,21 @@ bool blocked(vec3 start,int index,uint layers) {
 	return occluded(start,to_lamp/dist,dist-stop,layers);
 }
 
+vec3 in_site(vec3 p) {
+	vec4 world=vec4(p,1.);
+	return vec3(dot(world,params.world_to_site[0]),dot(world,params.world_to_site[1]),dot(world,params.world_to_site[2]));
+}
+
+bool inside_site(vec3 local) {
+	vec3 extent=params.room_max.xyz;
+	if(any(lessThan(local,vec3(0.,-.08,0.))) || any(greaterThanEqual(local,extent+vec3(0.,.07,0.))))return false;
+	ivec2 tile=ivec2(local.xz*2.);
+	ivec2 size=ivec2(extent.xz*2.);
+	int level=int((local.y+.08)/3.);
+	int bit=tile.x+size.x*(tile.y+level*size.y);
+	return (params.sheltered[bit>>5] & (1u<<uint(bit&31)))!=0u;
+}
+
 // Trace toward the sun only where that ray can reach an exterior wall
 // below the ceiling. The actual jambs, mullions, blinds and room geometry
 // determine visibility, independently of the camera or shadow-map budget.
@@ -103,6 +120,12 @@ vec3 sun_at(vec3 start,vec3 normal) {
 	float falloff=dot(normal,dir);
 	if(params.sunlight.r<=0. || falloff<=0. || (int(params.settings.x)&LIGHTING)==0) return vec3(0.);
 	vec3 extent=params.room_max.xyz;
+	if(params.room_max.w>.5) {
+		// In a freeform building the window can be far inside the lot.
+		// Trace the real roof and wall openings, including the floor above.
+		if(occluded(start,dir,length(extent)+.5,ROOM))return vec3(0.);
+		return params.sunlight.rgb*falloff;
+	}
 	if(any(lessThan(start,vec3(0.))) || any(greaterThan(start,extent))) return vec3(0.);
 	vec2 edge=mix(start.xz,extent.xz-start.xz,greaterThanEqual(dir.xz,vec2(0.)));
 	vec2 travel=edge/max(abs(dir.xz),vec2(.000001));
@@ -177,7 +200,8 @@ vec3 bounce(vec3 p,vec3 n,vec3 base) {
 // The pre-pass supplies roughness even for small details left out of the
 // collision geometry. Use a short ray across glossy faces to read their ID.
 int material(vec3 p,vec3 n,float rough) {
-	if(p.y<.035 && n.y>.85) return rough<.61?FLOOR:0;
+	float height=params.room_max.w>.5 ? mod(in_site(p).y+.08,3.)-.08 : p.y;
+	if(height<.035 && n.y>.85) return rough<.61?FLOOR:0;
 	if(rough>.46) return 0;
 	float distance_to_hit;
 	vec4 face=trace(p+.06*n,-n,.12,ROOM,distance_to_hit);
@@ -242,7 +266,7 @@ void main() {
 	vec4 view=params.inv_proj*vec4(uv*2.-1.,z,1.);
 	vec3 p=(params.camera_world*vec4(view.xyz/max(1e-7,view.w),1.)).xyz;
 	int features=int(params.settings.x);
-	valid=valid && z>0. && p.y>-.08 && p.y<2.72;
+	valid=valid && z>0. && (params.room_max.w>.5 ? inside_site(in_site(p)) : p.y>-.08 && p.y<2.72);
 	gather_lamps(p,valid,features);
 	if(!valid) return;
 	vec4 packed_nr=texelFetch(normal_roughness,pixel,0);

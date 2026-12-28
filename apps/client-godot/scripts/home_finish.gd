@@ -7,10 +7,11 @@ const Relief=preload("res://runtime3d/surface_relief.gd")
 static func bind_pages(material:ShaderMaterial,relief:Relief=null) -> ShaderMaterial:
 	if not relief:
 		# Standalone catalog and auction previews have no room library.
-		if material:return material
+		var level:=int(Engine.get_meta("rro_video",{}).get("surfaces",2))
+		if material and material.get_shader_parameter("quality")==level:return material
 		relief=Relief.new()
 		relief.root="res://runtime3d/data/"
-		relief.level=int(Engine.get_meta("rro_video",{}).get("surfaces",2))
+		relief.level=level
 	if material and material.get_shader_parameter("quality")==relief.level:return material
 	if not material:
 		material=ShaderMaterial.new()

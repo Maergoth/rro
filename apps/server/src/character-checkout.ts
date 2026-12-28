@@ -47,8 +47,8 @@ export function finishMove(db:Database,id:string,body:Record<string,unknown>) {
     if(!db.prepare("UPDATE career_paths SET choice='solo' WHERE character_id=? AND choice='moving'").run(id).changes)
       throw new ApiError(409,"Use the housing market to move.");
     chooseStartingHome(db,id,body);
-    // The client can disconnect after paying but before its first home visit.
-    // Replace the dealership curb now. Leave the pose unset for normal arrival.
+    // A family home has its own address. A first viewing has only a
+    // regional checkpoint, so it must not create a deed or lease here.
     db.prepare(`INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id)
       SELECT character_id,'home',region_id,site_id FROM residential_sites WHERE character_id=?`).run(id);
   });

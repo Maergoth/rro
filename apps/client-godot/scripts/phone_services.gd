@@ -141,11 +141,19 @@ func weather(region:String) -> void:
 		changed.emit(),true)
 
 func plan(place:Dictionary,region:String) -> void:
+	# A route can be the first phone action after selecting a character.
+	# Bind now so the next alarm tick can't clear a newly chosen address.
+	if game:bind_player()
 	pending={"place":place,"region":region}
 
 func apply_route(street) -> bool:
-	if not pending or pending.region!=street.region or not street.has_navigation():return false
+	if not pending or pending.region!=street.region:return false
 	var place:Dictionary=pending.place
+	if place.has("realty"):
+		street.shopping_homes=true
+		street.realty.selected=place.realty
+		street.moved.emit(street.position_2d.x,street.position_2d.y)
+	elif not street.has_navigation():return false
 	var selected:=false
 	for p in street.places:
 		if p.id==place.id:
@@ -162,6 +170,6 @@ func apply_route(street) -> bool:
 		place={"kind":"pin","id":"pin","name":place.name,"slot":slot,"x":slot.x,"z":slot.z,"facing":1}
 	street.free_roam=true
 	street.set_destination(place)
-	street.hud.tell("GPS   ·   "+str(place.name))
+	street.hud.tell(str(place.name)+"   ·   Inspect the For Sale sign on foot" if pending.place.has("realty") else "GPS   ·   "+str(place.name))
 	pending={}
 	return true

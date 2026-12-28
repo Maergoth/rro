@@ -246,8 +246,9 @@ func _show_table(ids:Array) -> void:
 	_selected=ids
 	var party:String=str(tables[ids[0]].party) if ids and tables[ids[0]].party else ""
 	if round_state.get("party")!=party:
+		var rings:Dictionary=round_state.get("rings",{})
 		round_state.clear()
-		round_state.merge({"party":party,"seat":1,"open":false,"group":""})
+		round_state.merge({"party":party,"seat":1,"open":false,"group":"","rings":rings})
 	round_state.data=round_data(snapshot_data,party)
 	for child in get_children():
 		remove_child(child)
@@ -278,6 +279,7 @@ func _show_table(ids:Array) -> void:
 	if round_state.has("moving"):_line(self,"Moving item…",MINT,15,330)
 	elif round_state.get("feedback"):_line(self,round_state.feedback,MINT,15,330)
 	var bill:Dictionary=checks.get(first.party,{})
+	if game and round_state.data:_served_glasses()
 	if game and bill.get("canOrderBar",false) and round_state.data and round_state.data[0]:
 		var tabs:=HBoxContainer.new()
 		add_child(tabs)
@@ -305,6 +307,36 @@ func _seat(n:int) -> void:
 
 func _category(group:String) -> void:
 	round_state.group=group
+	_show_table(_selected)
+
+func _needs_charge(item:Dictionary) -> bool:
+	return item.get("status")=="served" and int(item.get("pendingPriceCents",0))>0 and int(item.get("seat",0))>0 and not str(item.get("id","")).is_empty()
+
+# These glasses have already passed the service checks. The POS can add
+# their existing charge even when this check can't start another round.
+func _served_glasses() -> void:
+	var seen:={}
+	for item in round_state.data[2]:
+		if not _needs_charge(item) or seen.has(item.id):continue
+		seen[item.id]=true
+		var caption:="Ring in %s · Seat %d · $%.2f"%[item.label,int(item.seat),item.pendingPriceCents*.01]
+		var button:=_action(self,caption,_ring_in.bind(item.partyId,int(item.seat),item.id),true)
+		button.disabled=not str(round_state.get("pending","")).is_empty() or round_state.get("rings",{}).has(item.id)
+		if button.get_theme_font("font").get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x>302:
+			button.text=caption.replace(" · Seat ","\nSeat ")
+			button.custom_minimum_size.y=57
+
+func _ring_in(party:String,seat:int,id:String) -> void:
+	if round_state.get("party")!=party or round_state.get("pending") or round_state.get("rings",{}).has(id):return
+	if terminal.has("point") and not game.current_floor.floor_hud._in_reach(terminal):return
+	var rows:Array=round_data(snapshot_data,party)
+	if not rows or not rows[2].any(func(item):return _needs_charge(item) and item.id==id and int(item.seat)==seat):return
+	var payload:={"partyId":party,"seat":seat,"servedId":id}
+	if terminal.has("objectId"):payload.objectId=terminal.objectId
+	round_state.pending=game.realtime.send_command("bar.order",game.current_shift_id,payload)
+	if not round_state.has("rings"):round_state.rings={}
+	round_state.rings[id]=round_state.pending
+	round_state.feedback="Adding drink to seat %d…"%seat
 	_show_table(_selected)
 
 func _bar_round() -> void:
@@ -336,7 +368,7 @@ func _bar_round() -> void:
 		if int(row.seat)==seat:checked=row
 	var allowed:=false
 	if not checked and round_state.data[0].any(func(item):return item.alcoholic and item.get("available",true)):
-		_action(self,"Check ID",_send_bar.bind(seat,"",false),true).disabled=busy
+		_line(self,"Check ID at the guest’s table.",GOLD,16,330)
 	elif checked:
 		allowed=checked.allowed and not checked.cutOff
 		var status:="Limit reached" if checked.cutOff else "ID verified" if allowed else "No alcohol"
@@ -379,11 +411,21 @@ func _send_bar(seat:int,id:String,verified:bool) -> void:
 	if terminal.has("point") and not game.current_floor.floor_hud._in_reach(terminal):return
 	var payload:={"seat":seat,"partyId":round_state.party}
 	if terminal.has("objectId"):payload.objectId=terminal.objectId
-	if id:payload.merge({"drinkId":id,"verified":verified})
-	round_state.pending=game.realtime.send_command("bar.order" if id else "bar.id",game.current_shift_id,payload)
+	if not id:return
+	payload.merge({"drinkId":id,"verified":verified})
+	round_state.pending=game.realtime.send_command("bar.order",game.current_shift_id,payload)
 	_show_table(_selected)
 
 func _response(command_id:String,_result:Variant) -> void:
+	var rings:Dictionary=round_state.get("rings",{})
+	var served=rings.find_key(command_id)
+	if served!=null:
+		# Keep the row disabled until the paid entry replaces it in a
+		# snapshot, even if the operator briefly selected another table.
+		if not _result is Dictionary:rings.erase(served)
+		if round_state.get("pending")==command_id:
+			round_state.feedback="Drink added to check." if _result is Dictionary else str(_result)
+		elif is_inside_tree() and is_visible_in_tree():_show_table(_selected)
 	if round_state.get("pending")!=command_id:return
 	round_state.pending=""
 	if round_state.has("moving"):

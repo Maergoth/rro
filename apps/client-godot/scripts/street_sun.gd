@@ -17,40 +17,6 @@ var last_reflections:=-1
 var last_gaze:=Vector3.ZERO
 var shoe_marks:=MultiMesh.new()
 var uniforms:Array[WeakRef]=[]
-static var banks:ImageTexture
-var bank_mix:=-1.
-
-static func prepare_banks() -> void:
-	if banks:return
-	var file:=FileAccess.open("res://runtime3d/data/relay-clouds.bin",FileAccess.READ)
-	if not file or file.get_length()!=4+2048*256*4 or file.get_buffer(4).get_string_from_ascii()!="RCL1":
-		push_error("Missing Relay cloud relief. Run the model staging step.")
-		return
-	var page:=Image.create_from_data(2048,256,false,Image.FORMAT_RGBA8,file.get_buffer(2048*256*4))
-	page.generate_mipmaps()
-	banks=ImageTexture.create_from_image(page)
-
-# Interpolate between four block centres. This reaches zero outside the
-# study area and avoids a sudden change while walking or driving through it.
-static func cloud_weight(blocks:Dictionary,cell:Vector2) -> float:
-	if blocks.is_empty():return 0.
-	var grid:=cell-Vector2(.5,.5)
-	var corner:=Vector2i(grid.floor())
-	var f:=grid-Vector2(corner)
-	var x:=smoothstep(0.,1.,f.x)
-	var low:=lerpf(float(blocks.has(corner)),float(blocks.has(corner+Vector2i.RIGHT)),x)
-	var high:=lerpf(float(blocks.has(corner+Vector2i.DOWN)),float(blocks.has(corner+Vector2i.ONE)),x)
-	return lerpf(low,high,smoothstep(0.,1.,f.y))
-
-func update_banks(street) -> void:
-	var weight:=cloud_weight(street.relay_blocks,street.position_2d/street.BLOCK)
-	if weight==bank_mix:return
-	if weight>0. and bank_mix<=0.:
-		prepare_banks()
-		weather.sky.set_shader_parameter("bank_relief",banks)
-	bank_mix=weight
-	weather.sky.set_shader_parameter("relay_sky",weight if banks else 0.)
-
 func dress(actor:Node3D,under_roof:=false) -> void:
 	if actor.has_meta(&"street_light"):return
 	var layers:={}
@@ -118,14 +84,20 @@ func ground_walkers(street) -> void:
 
 func install(street,sky:Weather,hour:float,ground:MeshInstance3D) -> void:
 	weather=sky
-	bank_mix=-1.
-	update_banks(street)
 	start_ms=Time.get_ticks_msec()
 	start_hour=hour
 	field.setup()
 	ground.layers|=Radiance.LAYER
 	ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	key=DirectionalLight3D.new()
+	prepare_key()
+	street.district.add_child(key)
+	for surface:ShaderMaterial in [street.paint,street.asphalt]:
+		surface.set_shader_parameter("district_sun",true)
+		surface.set_shader_parameter("bounce_field",field.texture)
+	refresh(street,start_ms)
+
+func prepare_key() -> void:
 	key.name="StreetSun"
 	key.sky_mode=DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	key.light_bake_mode=Light3D.BAKE_DISABLED
@@ -142,11 +114,21 @@ func install(street,sky:Weather,hour:float,ground:MeshInstance3D) -> void:
 	key.directional_shadow_fade_start=.76
 	key.directional_shadow_blend_splits=true
 	key.directional_shadow_split_1=.24
-	street.district.add_child(key)
-	for surface:ShaderMaterial in [street.paint,street.asphalt]:
-		surface.set_shader_parameter("district_sun",true)
-		surface.set_shader_parameter("bounce_field",field.texture)
-	refresh(street,start_ms)
+
+func sample_key() -> void:
+	key.basis=Basis.looking_at(-weather.sun)
+	# Clouds scatter the direct beam, rain dims it and sunset fades it.
+	var front:=smoothstep(.05,1.,weather.cloud)
+	key.light_energy=weather.daylight*(1.-.84*front*front)*(1.-.63*weather.rain)*smoothstep(.0,.16,weather.sun.y)
+	key.visible=key.light_energy>.001
+	var quality:int=Video.values.get("shadows",2)
+	last_lighting=Video.values.get("lighting",2)
+	last_reflections=Video.values.get("reflections",0)
+	if quality!=last_quality:
+		last_quality=quality
+		key.shadow_enabled=quality>0
+		key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL if quality<=1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		key.directional_shadow_max_distance=[0.,38.,76.,112.][quality]
 
 func hour_at(now:int) -> float:
 	return fposmod(start_hour+(now-start_ms)/3600000.,24.)
@@ -176,13 +158,8 @@ func refresh(street,now:int) -> void:
 	var hour:=hour_at(now)
 	street.sky_conditions.localTime="%02d:%02d"%[floori(hour),floori(hour*60.+.000001)%60]
 	weather._sample(street.sky_conditions,hour)
-	key.basis=Basis.looking_at(-weather.sun)
+	sample_key()
 	align(street)
-	# Cloudy days have a larger diffuse fraction. Keep a weak directional
-	# term in overcast weather and fade through the horizon before night.
-	var front:=smoothstep(.05,1.,weather.cloud)
-	key.light_energy=weather.daylight*(1.-.84*front*front)*(1.-.63*weather.rain)*smoothstep(.0,.16,weather.sun.y)
-	key.visible=key.light_energy>.001
 	var daylight:=Color("8898b0").lerp(Color.WHITE,weather.daylight)
 	for i in range(uniforms.size()-1,-1,-1):
 		var fabric:=uniforms[i].get_ref() as ShaderMaterial
@@ -191,9 +168,6 @@ func refresh(street,now:int) -> void:
 			continue
 		fabric.set_shader_parameter("outdoor_tint",daylight)
 		fabric.set_shader_parameter("street_power",key.light_energy)
-	var quality:int=Video.values.get("shadows",2)
-	last_lighting=Video.values.get("lighting",2)
-	last_reflections=Video.values.get("reflections",0)
 	# Dry streets already reflect through the glass and finish shaders.
 	# Request the extra screen pass only while a film of water is present.
 	if street.street_sky:
@@ -202,11 +176,6 @@ func refresh(street,now:int) -> void:
 			street.street_sky.ssr_depth_tolerance=.12
 			street.street_sky.ssr_enabled=true
 		elif street.street_sky.ssr_enabled:street.street_sky.ssr_enabled=false
-	if quality!=last_quality:
-		last_quality=quality
-		key.shadow_enabled=quality>0
-		key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL if quality<=1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		key.directional_shadow_max_distance=[0.,38.,76.,112.][quality]
 	for material:ShaderMaterial in [street.paint,street.asphalt]:set_weather(material)
 	if street.horizon.material.shader:
 		var previous=street.horizon.material.get_shader_parameter("visibility_km")
@@ -243,7 +212,6 @@ func set_weather(material:ShaderMaterial,distant:=false) -> void:
 
 func update(street,window:bool) -> void:
 	if not key:return
-	update_banks(street)
 	var now:=Time.get_ticks_msec()
 	if now>=next_sample or last_quality!=Video.values.get("shadows",2) or last_lighting!=Video.values.get("lighting",2) or last_reflections!=Video.values.get("reflections",0):
 		refresh(street,now)

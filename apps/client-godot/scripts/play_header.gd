@@ -57,14 +57,17 @@ func build(title_text:String,icon:String) -> void:
 	title=UI.text(row,Rect2(),title_text,19,PAPER,720,HORIZONTAL_ALIGNMENT_LEFT,true)
 	title.size_flags_horizontal=SIZE_EXPAND_FILL
 	title.tooltip_text=title_text
+	title.mouse_filter=MOUSE_FILTER_PASS
 	refresh_ui_scale()
 
 func command(caption:String,handler:Callable,shortcut:="") -> Button:
 	var button:=Button.new()
 	button.text=caption
 	button.pressed.connect(handler)
-	row.add_child(button)
+	# Finish styling before joining the live container. Otherwise every
+	# override refreshes the theme and invalidates the row's minimum size.
 	_style_button(button,shortcut)
+	row.add_child(button)
 	return button
 
 func personal(character:Callable,items:Callable) -> void:
@@ -85,8 +88,8 @@ func menu(caption:String,handler:Callable) -> Button:
 	toggle=Button.new()
 	toggle.text=caption
 	toggle.pressed.connect(handler)
-	row.add_child(toggle)
 	_style_button(toggle,"Tab")
+	row.add_child(toggle)
 	arrow=UI.mark(toggle,"right",0,0,16,PAPER)
 	arrow.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT,PRESET_MODE_KEEP_SIZE)
 	arrow.position.x-=9

@@ -50,12 +50,20 @@ static func employee(identity:String,role:String) -> Dictionary:
 		if look.apron==2:look.belt="leather-belt"
 	return look
 
+# Only the first seven bytes of the visit's hash travel to the street.
+static func public_party(party:String) -> String:
+	return "front-"+party.sha256_text().left(14)
+
 # Each guest keeps their look through the queue, seating, reconnect and exit.
 # Use a party-wide permutation so even adjacent seats have different outfits.
 static func visitor(identity:String,seat:int) -> Dictionary:
 	var rng:=RandomNumberGenerator.new()
+	var party:=identity.get_slice("/",0)
+	if party.begins_with("party_"):party=public_party(party)
+	var anonymous:=party.begins_with("front-") and party.length()==20 and party.substr(6).is_valid_hex_number(false)
+	if anonymous:identity=party+"/"+str(seat)
 	rng.seed=("wardrobe/"+identity).sha256_text().left(14).hex_to_int()
-	var seed_bytes:=identity.get_slice("/",0).sha256_buffer()
+	var seed_bytes:=party.substr(6).hex_decode() if anonymous else party.sha256_buffer()
 	var look:=DEFAULT.duplicate()
 	look.merge({"casual":true,"apron":2,"tray":false,"towel":false,
 		"broad":rng.randf()<.49,"earrings":rng.randf()<.31,

@@ -2,6 +2,8 @@
 
 ## Standing direction from Ryan
 
+Keep the **Game to-do** tab of the Google Doc **R&R Feedback** current. Read it at the start of game work and after a context reset. Add new requests and confirmed gaps, remove each item once implemented and verified, and keep any remaining playtest or deployment checks explicit. Preserve other tabs and contributor edits. Keep completed work and test evidence in the repository.
+
 For world and supporting-system work, use the [Relay reference pair and world plan](docs/WORLD_VISUAL_PLAN.md). It records the target, player route and graphics preset tradeoffs. Consult the [implementation handoff](docs/WORLD_PASS_HANDOFF.md) for unfinished work and check current source before acting on a historical finding.
 
 Build a continuous, shared restaurant world. Ryan’s Star Citizen comparison is about physical interaction, believable systems and consistent workmanship at every distance. Use original, polished stylized art. A player should recognize the same room, materials, light, people and equipment from the street, through the doorway and at arm’s length. Moving or changing roles should preserve the place and the activity in it.

@@ -1,6 +1,8 @@
 import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {clinicSites} from "./district-lots.js";
+import {cityPlayer} from "./city-presence.js";
+import {atCounter,cityServices} from "./city-services.js";
 import {markWorkPoints,near} from "./floor-work.js";
 import {getLayout} from "./layout-service.js";
 import {streetPlayer} from "./street-presence.js";
@@ -10,15 +12,18 @@ import {condition,restoreHealth} from "./vitals.js";
 type Body=Record<string,unknown>;
 
 function clinic(db:Database,id:string,session:string,body:Body,now:number){
-  const peer=streetPlayer(db,id,now);
+  const city=cityPlayer(db,id,now);
+  const peer=city??streetPlayer(db,id,now);
   if(!peer||peer.mode!=="foot"||peer.session!==session||peer.regionId!==body.regionId||
     db.prepare("SELECT 1 FROM home_visitors WHERE character_id=? AND expires_at>?").get(id,now))
     throw new ApiError(409,"Walk to the clinic after clocking out.");
-  const site=clinicSites(db,peer.regionId).find(place=>place.id===body.clinicId);
+  const site=city?cityServices(db,city.regionId).find(place=>
+    place.kind==="clinic"&&place.id===body.clinicId&&atCounter(city,place)):
+    clinicSites(db,peer.regionId).find(place=>place.id===body.clinicId);
   const {x,z}=body;
   if(!site||typeof x!=="number"||!Number.isFinite(x)||typeof z!=="number"||!Number.isFinite(z)||
     Math.hypot(peer.x-site.x,peer.z-site.z)>5||Math.hypot(x-peer.x,z-peer.z)>2)
-    throw new ApiError(409,"Move closer to the clinic entrance.");
+    throw new ApiError(409,"Walk inside and face the clinic reception desk.");
 }
 
 export function healthCare(db:Database,reg:ContentRegistry,id:string,session:string,body:Body,now=Date.now()){

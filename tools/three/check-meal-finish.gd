@@ -54,6 +54,18 @@ func verify() -> void:
 	for item in [["salmon",Meal.FLAKE],["ribeye",Meal.SEARED],["garden",Meal.PRODUCE],["cake",Meal.BAKED],["reuben",Meal.GLAZE]]:
 		if not tags(art.serving({"menuId":item[0]})).has(Vector2(1,item[1])):errors.append("Missing finish "+item[0])
 	var burger:=art.serving({"menuId":"house","side":"mac"})
+	var steak:=art.serving({"menuId":"ribeye"})
+	if not tags(steak,"2c6b70").has(Vector2(0.,Meal.CERAMIC)):errors.append("Missing glazed rim")
+	var original:PackedColorArray=steak.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	for finish in ["underdone","overdone"]:
+		var cooked:=art.serving({"menuId":"ribeye","cookFinish":finish})
+		var colors:PackedColorArray=cooked.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+		var codes:PackedVector2Array=cooked.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+		if original==colors:errors.append("Grilling result absent on "+finish)
+		for i in codes.size():
+			if original[i]!=colors[i] and codes[i].y!=Meal.SEARED:
+				errors.append("Grilling affected a side or the plate")
+				break
 	if not tags(burger,"27646b").has(Vector2(1,Meal.BASE)):errors.append("Missing food on plated burger")
 	var warmer:=Hold.new()
 	tags(warmer.side_pan("peas",4),"344252")

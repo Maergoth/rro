@@ -1,0 +1,133 @@
+// Metric streets and banks use the same response, normals and wet-weather
+// reflections as the rest of the block. CitySurvey supplies local line lists.
+uniform bool atlas_ground = false;
+uniform float atlas_belt = 640.;
+
+vec4 survey_segment(int i){
+	return texelFetch(terrain,ivec2(i%1024,i/1024),0);
+}
+
+float cross_2d(vec2 a,vec2 b){
+	return a.x*b.y-a.y*b.x;
+}
+
+float survey_bank(vec2 pos,vec2 anchor,ivec2 shore,float coast){
+	// The page stores the fill at its anchor. Count crossings from there
+	// to this fragment, so even very narrow islands keep the actual shape.
+	bool wet=shore.y<0;
+	int count=wet ? -shore.y-1 : shore.y;
+	float gap=4.;
+	vec2 ray=pos-anchor;
+	for(int i=0;i<count;i++){
+		vec4 edge=survey_segment(shore.x+i);
+		vec2 a=edge.xy-anchor;
+		vec2 b=edge.zw-anchor;
+		vec2 ab=edge.zw-edge.xy;
+		if((cross_2d(ray,a)>0.)!=(cross_2d(ray,b)>0.)){
+			float t=cross_2d(a,ab)/cross_2d(ray,ab);
+			if(t>0. && t<=1.)wet=!wet;
+		}
+		vec2 p=pos-edge.xy;
+		gap=min(gap,length(p-ab*clamp(dot(p,ab)/max(.0001,dot(ab,ab)),0.,1.)));
+	}
+	float bank=max(wet ? gap : -gap,coast-atlas_belt);
+	return clamp(.696+.138*bank,.28,1.);
+}
+
+vec3 atlas_surface(vec2 pos,inout int kind,inout float curb){
+	ivec2 page=clamp(ivec2(floor((pos+vec2(atlas_belt))/32.)),ivec2(0),textureSize(zoning,0)-1);
+	ivec4 header=ivec4(texelFetch(zoning,page,0));
+	int road_count=header.y%1024;
+	int path_count=header.y/1024;
+	float nearest=144.;
+	int paint_index=-1;
+	float along=0.;
+	float remaining=0.;
+	for(int i=0;i<road_count;i++){
+		int index=header.x+2*i;
+		vec4 line=survey_segment(index);
+		vec2 ab=line.zw-line.xy;
+		vec2 p=pos-line.xy;
+		float len2=max(.0001,dot(ab,ab));
+		float t=clamp(dot(p,ab)/len2,0.,1.);
+		vec2 d=p-ab*t;
+		float dd=dot(d,d);
+		if(dd<nearest){
+			nearest=dd;
+			paint_index=index+1;
+			along=t*sqrt(len2);
+			remaining=(1.-t)*sqrt(len2);
+		}
+	}
+	curb=sqrt(nearest);
+	vec2 anchor=vec2(page)*32.+vec2(16.125,15.875)-vec2(atlas_belt);
+	vec2 outside=max(-pos,pos-vec2(12000.,8960.));
+	float coast=max(outside.x,outside.y);
+	float feature=survey_bank(pos,anchor,header.zw,coast);
+	kind=curb<6. ? 2 : curb<10. ? 1 : 0;
+	vec3 soil=land(pos,mix(.28,feature,smoothstep(9.92,10.08,curb)),curb,kind);
+	float path=abs(coast-(atlas_belt-40.));
+	if(path<1.8 && kind==0 && feature<.48){
+		soil=mix(vec3(.82,.76,.65),soil,smoothstep(1.5,1.8,path));
+		kind=1;
+	}
+	vec4 marks=paint_index>=0 ? survey_segment(paint_index) : vec4(0.,0.,-100.,-100.);
+	int flags=int(marks.y);
+	float phase=marks.x+((flags&64)!=0 ? remaining : along)+4.;
+	float junction=min((flags&16)!=0 ? along : 20.,(flags&32)!=0 ? remaining : 20.);
+	vec3 street=road(curb,phase,phase,vec2(curb,phase),false,(flags&7)>=3,true,6.);
+	// Lane markings end at the mouth of each junction. Their phase follows
+	// the street around curves even when the next source segment is reversed.
+	vec3 asphalt=vec3(.295,.330,.37)*(.94+.06*abs(sin(1.62*curb)));
+	street=mix(street,asphalt,(1.-smoothstep(7.7,9.,junction))*stripe(curb-5.85));
+	float lateral=min(abs(along-marks.z),abs(along-marks.w));
+	float bars=stripe(abs(mod(curb+.45,.9)-.45)-.245)*stripe(curb-5.65);
+	street=mix(street,asphalt,stripe(lateral-1.95)*stripe(curb-.28));
+	street=mix(street,vec3(.976,.956,.873),.96*bars*stripe(lateral-1.65));
+	// A bridge's outer walk has a raised-looking kerb and expansion joints.
+	if((flags&8)!=0){
+		float joint=stripe(abs(mod(phase+2.,4.)-2.)-.026);
+		street*=1.-.28*joint;
+		street=mix(street,vec3(.5,.48,.44),stripe(abs(curb-9.82)-.155));
+	}
+	vec3 pigment=mix(street,soil,smoothstep(9.95,10.05,curb));
+	// A driveway drops the public curb. A footpath ends against it.
+	// Both stay on these same triangles throughout hills and level pads.
+	if(path_count>0 && curb>5.9 && kind!=10){
+		float sdf=2.;
+		vec2 slab=vec2(0.);
+		bool drive=false;
+		for(int j=0;j<path_count;j++){
+			int i=header.x+2*(road_count+j);
+			vec4 link=survey_segment(i);
+			float radius=survey_segment(i+1).x;
+			vec2 axis=link.zw-link.xy;
+			float span=length(axis);
+			axis/=max(.001,span);
+			vec2 q=vec2(cross_2d(axis,pos-link.xy),dot(axis,pos-link.xy));
+			float d=max(abs(q.x)-abs(radius),max(-q.y,q.y-span));
+			d=max(d,(radius<0. ? 6. : 10.)-curb);
+			if(d<sdf){
+				sdf=d;
+				slab=q;
+				drive=radius<0.;
+			}
+		}
+		if(sdf<.14){
+			float coverage=1.-smoothstep(-.035,.035,sdf);
+			vec3 concrete=drive ? vec3(.68,.655,.605) : vec3(.795,.776,.695);
+			float groove=abs(mod(slab.y+1.,2.)-1.);
+			if(drive)groove=min(groove,abs(slab.x));
+			concrete*=1.-.29*stripe(groove-.012);
+			concrete*=1.-.2*stripe(abs(sdf+.08)-.021);
+			pigment=mix(pigment,concrete,coverage);
+			if(sdf<=.0)kind=1;
+		}
+	}
+	if(kind<=2){
+		vec3 before=pigment;
+		neighborhood_ground(pigment,pos,vec2(curb-6.,phase),vec2(curb),kind);
+		if(kind==0)pigment=mix(pigment,before,smoothstep(.37,.46,feature));
+	}
+	return pigment;
+}

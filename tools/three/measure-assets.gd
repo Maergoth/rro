@@ -39,18 +39,29 @@ class Sample:
 	# Mirror the dominant-axis UV pitch and layer dispatch in
 	# outdoor_detail.gdshaderinc. Only count maps bound to this material.
 	static func finish_id(alpha:float) -> int:
+		var byte:=roundi(alpha*255.)
+		if byte in [210,237]:return Outdoor.METAL
+		if byte==236:return Outdoor.ROCK
+		if byte in [214,215,233,234,241,242]:return Outdoor.CLEAR
+		if byte in [209,211,212,213,217]:return byte
 		if alpha<.018 or (alpha>.52 and alpha<.54) or (alpha>.85 and alpha<.91):return Outdoor.CLEAR
 		return roundi(alpha*255./8.)-1 if alpha<.514 else -1
 
 	func yard_map() -> bool:
-		if kind==Outdoor.CLEAR:return false
+		if kind==Outdoor.CLEAR or kind==Outdoor.LAMP:return false
 		if kind in [Outdoor.WATER,Outdoor.JET,Outdoor.FOUNTAIN]:
 			water+=1
 			return false
 		var slot:String
 		var picture
 		var pitch:Vector2
-		if kind<0 or (kind>=5 and kind<=8) or kind>=13:
+		if kind>=209:
+			# Forecourt equipment samples the fine grain of the paving
+			# page. Display glass uses only its value, never its normals.
+			slot="equipment grain"
+			picture=outdoor.get_shader_parameter("outdoor_maps")
+			pitch=Vector2.ONE*1.75
+		elif kind<0 or (kind>=5 and kind<=8) or kind>=13:
 			var layer:=7 if kind<0 else kind-9 if kind>=13 else kind-5
 			slot=Outdoor.Normals.SETS[Outdoor.Normals.YARD][layer]
 			picture=outdoor.get_shader_parameter("normal_pages")
@@ -94,7 +105,7 @@ class Sample:
 			var relief:=false
 			if outdoor:
 				sampled=yard_map()
-				relief=sampled and outdoor.get_shader_parameter("detail_level")>=2
+				relief=sampled and kind!=212 and outdoor.get_shader_parameter("detail_level")>=2
 			elif mat is ShaderMaterial and mat.shader==preload("res://scripts/streetscape.gdshader"):
 				# Land art uses one pass with a finish byte per vertex.
 				# A pass only counts as mapped if every finish has its page.
@@ -284,7 +295,8 @@ func measure_block(block:Scenery,id:String) -> void:
 	for rows in [block._boxes,block._foliage]:
 		var mesh:=BoxMesh.new() if is_same(rows,block._boxes) else block._foliage_mesh()
 		for i in rows.size():
-			sample.kind=Scenery.surface_kind(rows[i][1],is_same(rows,block._foliage),i)
+			var pigment:String=rows[i][1]
+			sample.kind=Outdoor.LEAVES if is_same(rows,block._foliage) else Sample.finish_id(Color(pigment).a)
 			sample.survey(mesh,rows[i][0])
 	records.append(sample.record(id))
 	block.free()

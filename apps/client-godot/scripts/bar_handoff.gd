@@ -3,6 +3,8 @@ extends Control
 ## share a numbered pad, or a glass leaves the well to be served.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Printer=preload("res://scripts/bar_tickets.gd")
+const Hand=preload("res://scripts/drink_hand.gd")
+const Clearance=preload("res://scripts/shift_clearance.gd")
 const NAVY:=Color("0e2735ed")
 const SEA:=Color("0a665f")
 const PAPER:=Color("fff5db")
@@ -43,6 +45,7 @@ var blocked:={}
 var slot:=0
 var _paper:Node3D
 var guest:=Rect2()
+var hand:=Rect2()
 var complete:=false
 var destination:=""
 
@@ -104,6 +107,8 @@ func layout() -> void:
 	if complete and work.at_counter(work.active):person=cam.seat_point(work.active,work.game.latest_snapshot.get("parties",[]))
 	cam.follow_seat(person)
 	if complete:
+		var limits:=Clearance.band(self,work.game)
+		hand=Rect2(1374,clampf(609.,limits.x+8.,maxf(limits.x+8.,limits.y-112.)),104,104)
 		for i in 8:pads.append(_local(cam.anchor(cam._view.bar_art._slot(i))))
 		for cup in work.bar.get("ready",[]):
 			if cup.wellId==work.well_id:blocked[int(cup.get("slot",0))]=true
@@ -347,7 +352,10 @@ func handle(event:InputEvent) -> bool:
 	var piece:=dragging
 	dragging=0
 	var drop:=pad_at(at)
-	if piece==CUP and _edge(at):
+	if piece==CUP and work.camera.on_tool("sink",event.position):
+		work._drain()
+		return true
+	if piece==CUP and (_edge(at) or Hand.hit(hand,at)):
 		_carry()
 		return true
 	if drop and blocked.has(drop):
@@ -362,7 +370,7 @@ func handle(event:InputEvent) -> bool:
 	elif piece==CUP and guest.has_area() and guest.has_point(at):
 		destination="guest"
 	else:
-		work._message("Drop on a numbered pad." if piece==TICKET or work.active.get("openPour") else "Use a numbered pad or drag to the screen edge to walk.")
+		work._message("Drop on a numbered pad." if piece==TICKET else "Drag the glass to your hand or a numbered pad.")
 	_place_cup()
 	queue_redraw()
 	if destination:work._keep()
@@ -455,8 +463,11 @@ func _draw() -> void:
 		var serving:=dragging==CUP and guest.has_point(cursor)
 		draw_arc(guest.get_center(),35,0,TAU,48,MINT if serving else PAPER,2,true)
 		_tag(Rect2(guest.get_center()-Vector2(74,74),Vector2(148,32)),seat,serving)
+	if dragging!=TICKET:
+		Hand.draw(self,hand,face,dragging==CUP and Hand.hit(hand,cursor))
 	if dragging==CUP:
-		_tag(Rect2(596,789,408,38),"Drop on a free numbered pad" if unticketed else "Drag to the screen edge to carry",true)
+		var draining:bool=work.camera.on_tool("sink",_world(cursor))
+		_tag(Rect2(596,789,408,38),"Release to empty the glass" if draining else "Drop on your hand or a free pad",true)
 	for item in [CUP,TICKET]:
 		if (staged&item) or item==dragging or (item==TICKET and (unticketed or work._slots()<=0)):continue
 		var center:=glass if item==CUP else ticket

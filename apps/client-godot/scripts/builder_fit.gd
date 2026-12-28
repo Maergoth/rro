@@ -44,7 +44,9 @@ func prepare(data:Dictionary) -> void:
 	aisles.clear()
 	aisles.resize(room.get_area())
 	walkable.resize(room.get_area())
-	walkable.fill(0)
+	# Ground outside the walls can join two detached rooms. It supports
+	# walking but never counts as a floor for equipment.
+	walkable.fill(1 if data.has("site") and not data.get("level",0) else 0)
 	var door:Dictionary=data.get("entrance",{})
 	entry=_index(Vector2i(door.get("x",-1),door.get("y",-1)))
 	for c in data.get("cells",[]):
@@ -52,6 +54,7 @@ func prepare(data:Dictionary) -> void:
 		if c.get("walkable",true):
 			walkable[_index(tile)]=1
 			free[tile]=true
+		else:walkable[_index(tile)]=0
 		if not c.get("walkable",true) or c.get("roomTag")=="restroom":reserved[tile]=true
 	for w in data.get("walls",[]):
 		var a:=Vector2i(w.x,w.y)
@@ -76,12 +79,25 @@ func prepare(data:Dictionary) -> void:
 				for y in dims.y:reserved[slides[o.id]+Vector2i(x,y)]=true
 		if o.get("access") and o.get("state")!="broken" and o.get("wear",0)<100:
 			stations.append([o,Rect2i(slides.get(o.id,Vector2i(o.x,o.y)),dims)])
-	for tile:Vector2i in free:
-		var n:=_index(tile)
+	if data.has("site"):
+		for stairs in data.site.stairs:
+			if data.get("level",0) not in [int(stairs.level),int(stairs.level)+1]:continue
+			for y in 8:
+				for x in 3:
+					var tile:=Vector2i(stairs.x+x,stairs.y+y)
+					reserved[tile]=true
+					if y>0 and y<7:walkable[_index(tile)]=0
+		for area:Rect2i in data.get("blockedYard",[]):
+			_block(area,true)
+			for y in range(area.position.y,area.end.y):
+				for x in range(area.position.x,area.end.x):reserved[Vector2i(x,y)]=true
+	for n in walkable.size():
+		if not walkable[n]:continue
+		var tile:=Vector2i(n%room.size.x,floori(float(n)/room.size.x))
 		for step in [Vector2i.LEFT,Vector2i.UP]:
 			var other:Vector2i=tile+step
-			if free.has(other) and not _edge(tile,other):
-				var j:=_index(other)
+			var j:=_index(other)
+			if j>=0 and walkable[j] and not _edge(tile,other):
 				aisles[n].append(j)
 				aisles[j].append(n)
 	for tile in reserved:free.erase(tile)
@@ -114,7 +130,7 @@ func _fits(start:Vector2i,dims:Vector2i) -> bool:
 	return true
 
 func has_space(offer:Dictionary) -> bool:
-	if not plan.get("cells"):return true
+	if not plan.get("cells"):return not plan.has("site")
 	var w:=int(offer.width)
 	var h:=int(offer.height)
 	var dims:=Vector2i(mini(w,h),maxi(w,h))

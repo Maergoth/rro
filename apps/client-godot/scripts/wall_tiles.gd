@@ -35,7 +35,7 @@ static func occluder(view,spans:Dictionary) -> OccluderInstance3D:
 	view.dressing.add_child(node)
 	return node
 
-func panel(parent:Node3D,key:String,point:Vector3,yaw:float) -> Node3D:
+func panel(parent:Node3D,key:String,point:Vector3,yaw:float,sunlit:=false) -> Node3D:
 	var wall:=Node3D.new()
 	wall.name=key
 	wall.position=point
@@ -43,8 +43,8 @@ func panel(parent:Node3D,key:String,point:Vector3,yaw:float) -> Node3D:
 	parent.add_child(wall)
 	# Batches never straddle a corner, cross a parallel wall or mix faces.
 	# All members therefore share both visibility and the cutaway height.
-	var group:=Vector3i(roundi(yaw*2/PI),roundi(point.dot(wall.basis.z)*4),
-		floori(point.dot(wall.basis.x)/RUN_METRES))
+	var group:=Vector4i(roundi(yaw*2/PI),roundi(point.dot(wall.basis.z)*4),
+		floori(point.dot(wall.basis.x)/RUN_METRES),int(sunlit))
 	if not styles.has(key):styles[key]={}
 	var groups:Dictionary=styles[key]
 	if not groups.has(group):groups[group]=[]

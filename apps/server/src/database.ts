@@ -13,7 +13,7 @@ import {installHouseStock,installStationTimers} from "./house-upkeep.js";
 import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
-import {ensureAddresses} from "./district-lots.js";
+import {apartmentUnit,ensureAddresses} from "./district-lots.js";
 import {inTravelLane,TOW_DELAY} from "./street-parking.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
 import {auctionWindow,worldDate} from "./calendar.js";
@@ -175,6 +175,17 @@ CREATE TRIGGER IF NOT EXISTS clear_home_access AFTER UPDATE OF tenure ON player_
 WHEN NEW.tenure IS NULL BEGIN DELETE FROM home_access WHERE owner_id=OLD.character_id; END;
 `;
 
+const SITE_SCHEMA=`
+CREATE TABLE IF NOT EXISTS residential_sites (
+  character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  area TEXT NOT NULL CHECK(area IN ('city','suburb','country')),
+  lot INTEGER NOT NULL,
+  site_id TEXT NOT NULL UNIQUE,
+  address TEXT,
+  unit_floor INTEGER NOT NULL DEFAULT 0 CHECK(unit_floor>=0),
+  UNIQUE(region_id,lot,unit_floor)
+);`;
 const PARCEL_SCHEMA=`
 CREATE TABLE IF NOT EXISTS residential_parcels (
   site_id TEXT PRIMARY KEY REFERENCES residential_sites(site_id) ON DELETE CASCADE,
@@ -455,15 +466,7 @@ CREATE TABLE IF NOT EXISTS regions (
 );
 
 ${HOUSING_SCHEMA}
-CREATE TABLE IF NOT EXISTS residential_sites (
-  character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
-  region_id TEXT NOT NULL REFERENCES regions(id),
-  area TEXT NOT NULL CHECK(area IN ('city','suburb','country')),
-  lot INTEGER NOT NULL,
-  site_id TEXT NOT NULL UNIQUE,
-  address TEXT,
-  UNIQUE(region_id,lot)
-);
+${SITE_SCHEMA}
 -- Single addresses need no extra row. The sale/eviction cascade also
 -- releases the garden plots without changing an old street or garage ID.
 ${PARCEL_SCHEMA}
@@ -518,7 +521,7 @@ CREATE TABLE IF NOT EXISTS district_returns (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   kind TEXT NOT NULL, region_id TEXT NOT NULL REFERENCES regions(id),
   site_id TEXT NOT NULL DEFAULT '', vehicle TEXT NOT NULL DEFAULT '',
-  x REAL, z REAL, yaw REAL, floor INTEGER DEFAULT 0, version INTEGER
+  x REAL, y REAL, z REAL, yaw REAL, floor INTEGER DEFAULT 0, version INTEGER
 );
 CREATE TABLE IF NOT EXISTS street_parking (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -666,6 +669,13 @@ CREATE TABLE IF NOT EXISTS restaurant_plots (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   site_json TEXT NOT NULL,
   debt_cents INTEGER NOT NULL DEFAULT 0 CHECK(debt_cents>=0)
+);
+-- The working floor remains in floor_cells, wall_edges and object_instances.
+-- Extra storeys and exterior placements share a revision with that floor.
+CREATE TABLE IF NOT EXISTS commercial_sites (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  plan_json TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS lot_props (
   id TEXT PRIMARY KEY,
@@ -996,6 +1006,7 @@ CREATE TABLE IF NOT EXISTS station_soil (
   station TEXT NOT NULL,
   label TEXT NOT NULL,
   uses INTEGER NOT NULL DEFAULT 0,
+  supplies_json TEXT,
   PRIMARY KEY (restaurant_id,station)
 );
 CREATE TABLE IF NOT EXISTS sanitation_visits (
@@ -1076,6 +1087,15 @@ CREATE TABLE IF NOT EXISTS npc_job_reviews (
   promoted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS npc_job_recent ON npc_job_reviews(employment_id,finished_at DESC);
+CREATE TABLE IF NOT EXISTS hiring_scores (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  scored_at INTEGER NOT NULL,
+  points INTEGER NOT NULL,
+  samples INTEGER NOT NULL,
+  PRIMARY KEY(character_id,scored_at,role_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS pending_jobs_by_worker ON employment_applications(character_id) WHERE status='pending';
 
 CREATE TABLE IF NOT EXISTS opening_line (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -1387,6 +1407,15 @@ CREATE TABLE IF NOT EXISTS bar_ids (
   checked_by TEXT NOT NULL,
   PRIMARY KEY(party_id,seat)
 );
+CREATE TABLE IF NOT EXISTS bar_id_presentations (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL,
+  number TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  backup INTEGER NOT NULL,
+  missed INTEGER NOT NULL,
+  PRIMARY KEY(party_id,seat)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS bar_ice (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   well TEXT NOT NULL,
@@ -1820,6 +1849,8 @@ function migrateRoster(db:Database) {
   } finally {
     if(legacy)db.exec("PRAGMA foreign_keys=ON");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='elevation'").get())
+    db.exec("ALTER TABLE shift_presences ADD COLUMN elevation REAL NOT NULL DEFAULT 0");
 }
 
 // Merge only the points invested above each old stat's base. One character
@@ -1984,6 +2015,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
 
 function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   db.exec(SCHEMA);
+  // Street y is a height in metres, separate from the private indoor floor index.
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('district_returns') WHERE name='y'").get())
+    db.exec("ALTER TABLE district_returns ADD COLUMN y REAL");
   if(!db.prepare("SELECT 1 FROM pragma_table_info('character_vitals')").get()){
     transaction(db,()=>db.exec(`
       DROP TRIGGER IF EXISTS interrupt_recovery;
@@ -2091,6 +2125,35 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('residential_sites') WHERE name='address'").get())
     db.exec("ALTER TABLE residential_sites ADD COLUMN address TEXT");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('residential_sites') WHERE name='unit_floor'").get()){
+    // Replace the ground-only unique index without changing any site,
+    // owner, key, visit or parking reference. Keep legacy enlarged homes
+    // exclusive. Only current, single-storey flat footprints can stack.
+    db.exec("PRAGMA foreign_keys=OFF");
+    try{
+      transaction(db,()=>{
+        db.exec(`CREATE TEMP TABLE previous_sites AS SELECT * FROM residential_sites;
+          DROP TABLE residential_sites;
+          ${SITE_SCHEMA}
+          INSERT INTO residential_sites(character_id,region_id,area,lot,site_id,address)
+            SELECT character_id,region_id,area,lot,site_id,address FROM previous_sites;
+          DROP TABLE previous_sites;`);
+        const update=db.prepare("UPDATE residential_sites SET unit_floor=? WHERE site_id=?");
+        for(const site of db.prepare(`SELECT s.*,h.listing_id FROM residential_sites s JOIN player_housing h USING(character_id)
+          WHERE s.area='city' AND h.listing_id IN ('studio','loft')
+          AND NOT EXISTS(SELECT 1 FROM residential_parcels p WHERE p.site_id=s.site_id)
+          AND NOT EXISTS(SELECT 1 FROM property_exteriors f WHERE f.home_id=s.site_id)
+          AND json_valid(h.layout_json) AND NOT coalesce(json_extract(h.layout_json,'$.buildSite'),0)
+          AND coalesce(json_array_length(h.layout_json,'$.upperFloors'),0)=0
+          AND json_extract(h.layout_json,'$.width')=CASE h.listing_id WHEN 'studio' THEN 12 ELSE 14 END
+          AND json_extract(h.layout_json,'$.height')=CASE h.listing_id WHEN 'studio' THEN 8 ELSE 9 END`).all()){
+          const unit=apartmentUnit(site.listing_id,site.area,String(site.region_id),Number(site.lot))!;
+          update.run(unit.apartmentFloor,site.site_id!);
+        }
+        if(db.prepare("PRAGMA foreign_key_check").get())throw new Error("Apartment migration could not preserve all site references.");
+      });
+    }finally{db.exec("PRAGMA foreign_keys=ON");}
+  }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('host_rotation') WHERE name='last_visit_at'").get())
     db.exec("ALTER TABLE host_rotation ADD COLUMN last_visit_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
@@ -2120,6 +2183,8 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     db.exec("ALTER TABLE parties ADD COLUMN served_soil INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('guest_restroom') WHERE name='stall_index'").get())
     db.exec("ALTER TABLE guest_restroom ADD COLUMN stall_index INTEGER NOT NULL DEFAULT 0 CHECK(stall_index>=0)");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('station_soil') WHERE name='supplies_json'").get())
+    db.exec("ALTER TABLE station_soil ADD COLUMN supplies_json TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('exposed_orders') WHERE name='soil'").get())
     db.exec("ALTER TABLE exposed_orders ADD COLUMN soil INTEGER NOT NULL DEFAULT 100");
   // NPC coworkers use a stable shift slot key and have no character row.
@@ -2280,6 +2345,19 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     // In-memory test databases do not support every persistent pragma.
   }
   migrateRoster(db);
+  // Existing shift reports have a final duty, total and count. Import them
+  // once. New work is timestamped at each action and keeps the actual role.
+  transaction(db,()=>{
+    if(!db.prepare("INSERT OR IGNORE INTO application_meta VALUES('hiring_scores_v1','1')").run().changes)return;
+    const now=Date.now();
+    db.prepare(`INSERT INTO hiring_scores(character_id,role_id,scored_at,points,samples)
+      SELECT p.character_id,p.role_id,COALESCE(p.left_at,p.last_seen_at),SUM(w.points),SUM(w.step_count)
+      FROM shift_work w JOIN shift_presences p ON p.character_id=w.character_id AND p.service_shift_id=w.shift_id
+      JOIN service_shifts s ON s.id=w.shift_id JOIN characters c ON c.id=w.character_id
+      WHERE w.step_count>0 AND p.kind='employee' AND p.role_id IS NOT NULL AND s.service_mode<>'training'
+        AND c.retired_period IS NULL AND COALESCE(p.left_at,p.last_seen_at) BETWEEN ? AND ?
+      GROUP BY 1,2,3`).run(now-30*86400000,now);
+  });
   transaction(db,()=>migrateVehicleTerms(db,registry));
   transaction(db,()=>{
     if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('vehicle_prices_dec2026','1')").run().changes)return;
@@ -2366,13 +2444,15 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     );
     CREATE INDEX temp.home_room ON home_visitors(owner_id);
     CREATE INDEX temp.home_expiry ON home_visitors(expires_at);
-    CREATE TEMP TRIGGER remember_entry AFTER INSERT ON home_visitors BEGIN
+    -- City doors share the street's world coordinates and city_returns.
+    -- A compact map marker here would steal the player's next arrival.
+    CREATE TEMP TRIGGER remember_entry AFTER INSERT ON home_visitors WHEN NEW.visit_id NOT LIKE 'city-%' BEGIN
       DELETE FROM district_returns WHERE character_id=NEW.character_id;
       INSERT INTO district_returns(character_id,kind,region_id,site_id,x,z,yaw,floor,version)
         SELECT NEW.character_id,'home',s.region_id,s.site_id,NEW.x,NEW.y,NEW.yaw,NEW.floor,h.version
         FROM residential_sites s JOIN player_housing h ON h.character_id=s.character_id WHERE s.character_id=NEW.owner_id;
     END;
-    CREATE TEMP TRIGGER remember_exit AFTER DELETE ON home_visitors BEGIN
+    CREATE TEMP TRIGGER remember_exit AFTER DELETE ON home_visitors WHEN OLD.visit_id NOT LIKE 'city-%' BEGIN
       UPDATE district_returns SET x=OLD.x,z=OLD.y,yaw=OLD.yaw,floor=OLD.floor
         WHERE character_id=OLD.character_id AND kind='home'
           AND site_id=(SELECT site_id FROM residential_sites WHERE character_id=OLD.owner_id);

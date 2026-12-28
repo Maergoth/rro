@@ -52,13 +52,16 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel",style)
 	var column:=VBoxContainer.new()
 	add_child(column)
-	var row:=HBoxContainer.new()
+	var row:=HFlowContainer.new()
+	row.add_theme_constant_override("h_separation",6)
+	row.add_theme_constant_override("v_separation",6)
 	column.add_child(row)
 	clock=UI.text(row,Rect2(),"",18,GOLD,810)
 	clock.name="PrepClock"
 	clock.custom_minimum_size=Vector2(132,31)
 	notice=UI.text(row,Rect2(),"",16,Color("e5f5fc"),620)
 	notice.name="PrepNotice"
+	notice.custom_minimum_size.x=180
 	notice.size_flags_horizontal=SIZE_EXPAND_FILL
 	notice.mouse_filter=MOUSE_FILTER_PASS
 	notice.clip_text=true
@@ -86,7 +89,7 @@ func _ready() -> void:
 	cancel=_button(row,"CancelTraining","Cancel",113,_cancel)
 	UI.primary(confirm)
 
-func _button(row: HBoxContainer,key: String,caption: String,width: int,callback: Callable) -> Button:
+func _button(row: Container,key: String,caption: String,width: int,callback: Callable) -> Button:
 	var button:=UI.button(row,Rect2(),caption,callback,16)
 	button.name=key
 	button.custom_minimum_size=Vector2(width,32)

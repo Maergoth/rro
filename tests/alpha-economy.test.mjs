@@ -13,7 +13,7 @@ import {foundRestaurant,getLayout,placeObject} from "../dist/server/layout-servi
 import {DEFAULT_RATES,hourlyPay,lastPay,setWages} from "../dist/server/payroll.js";
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
-import {chooseStartingHome,housingSummary,housingOptions,settleHousing} from "../dist/server/housing.js";
+import {changeHousing,chooseStartingHome,housingSummary,housingOptions,settleHousing} from "../dist/server/housing.js";
 import {purchaseInventoryItem,equipInventoryItem} from "../dist/server/inventory-service.js";
 import {gearForAction} from "../dist/server/gear-stats.js";
 import {personalUpkeep} from "../dist/server/personal-upkeep.js";
@@ -58,7 +58,11 @@ function worker(db,name,car=bike,home=family){
   const profile=player(db,name),id=profile.account.characterId;
   train(db,reg,id,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("stamina")},"test61");
   buyStartingCar(db,reg,id,car);
-  chooseStartingHome(db,id,home);
+  if(home.action==="family")chooseStartingHome(db,id,home);
+  else {
+    db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(home.regionId,id);
+    changeHousing(db,id,{...home,version:0,expectedCents:-home.expectedCents});
+  }
   return {...profile,id};
 }
 
@@ -183,6 +187,16 @@ test("PAY-02 · two six-shift budgets and recovery from a missed installment",as
   assert.equal(lease().balance,balance-payment);
   await api("auth/login",lead.credentials);
   await api("bootstrap");
+  const market=await api("housing?regionId="+regionId+"&city=true");
+  assert.equal(market.familyRate,2);
+  const move={action:"family",regionId,area:"suburb",version:market.version};
+  const moved=await api("housing",move);
+  assert.equal(moved.cashCents,0);
+  await api("housing",move,409);
+  await api("housing",{...move,version:moved.version},409);
+  const start=await api("city",{action:"start",regionId,home:true});
+  const [x,z]=moved.home.parcel.sign;
+  await api("city",{action:"presence",regionId,revision:start.revision,mode:"foot",x,z,y:start.spawn.y,yaw:start.spawn.yaw});
   await api("housing/visits",{action:"enter",ownerId:lead.id});
   assert.equal(housingSummary(db,lead.id).tenure,"family");
   await api("housing/visits",{action:"leave",ownerId:lead.id});

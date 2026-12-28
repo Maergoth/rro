@@ -44,7 +44,8 @@ for(const role of ["host-busser","server","dishwasher"]) test(role+" can refill 
   const refill=work().find(row=>row.challengeKind==="restock");
   const wipe=work().find(row=>row.context.surface==="restroom");
   assert.equal(refill.ownerRoleId,"host-busser");
-  assert.equal(wipe.ownerRoleId,"dishwasher");
+  assert.equal(wipe.ownerRoleId,"host-busser");
+  assert.equal(wipe.challengeKind,"scrub");
   place(pit);
   assert.throws(()=>send("task.claim",{taskId:refill.id,visual:true}),/restroom/);
   place({x:sink.x-1.5,y:sink.y});
@@ -70,6 +71,55 @@ for(const role of ["host-busser","server","dishwasher"]) test(role+" can refill 
   send("hygiene.wash");
   t.mock.timers.tick(WASH_MS);
   assert.ok(!read().hygiene.dirty);
+});
+
+for(const opening of [true,false]) test("preventive restroom service at the basin tops up only missing units during "+(opening?"prep":"service"),t=>{
+  const {db,live,id,house,worker,read,send,place,sink,pit}=fixture(t,opening?LiveService:ServiceAfterPrep,"host-busser");
+  const state=()=>read().sanitation.restroom;
+  const progress=()=>db.prepare("SELECT xp,tasks_completed FROM role_progress WHERE character_id=? AND role_id='host-busser'").get(worker);
+  const before=progress(),full={paper:24,towels:24,soap:24,capacity:24,cleanliness:100};
+  const claim=surface=>send("floor.restroom",{surface});
+  const refill="restroom-supplies",clean="restroom";
+  const answer=({taskId,phaseIndex,challenge},key)=>send("task.action",{taskId,phase:phaseIndex,inputs:visualAnswer(challenge)},key);
+  const basin={x:sink.x-1.5,y:sink.y};place(basin);
+  assert.deepEqual(state(),full);
+  assert.throws(()=>claim("grill"),/cleaning or supplies/);
+  assert.throws(()=>claim(clean),/already clean/);
+  assert.throws(()=>claim(refill),/full/);
+  useRestroom(db,house,live.offerWipe(id),3);
+  send("hygiene.wash");
+  send("hygiene.wash");
+  t.mock.timers.tick(WASH_MS);
+  assert.deepEqual(state(),{...full,paper:21,towels:20,soap:20,cleanliness:93});
+  place(pit);
+  assert.throws(()=>claim(refill),/restroom sink/);
+  place(basin);
+  const first=claim(refill);
+  assert.equal(first.restroomService,true);
+  assert.equal(first.claimed,true);
+  assert.equal(first.challenge.kind,"restock");
+  const job=read().tasks.find(row=>row.id===first.taskId);
+  assert.equal(job.ownerRoleId,"host-busser");
+  assert.equal(job.context.surface,refill);
+  send("task.release",{taskId:first.taskId});
+  const second=claim(refill);
+  assert.equal(second.taskId,first.taskId);
+  place(pit);
+  assert.throws(()=>answer(second),/restroom/);
+  assert.equal(state().soap,20);
+  place(basin);
+  const key=randomUUID(),result=answer(second,key);
+  assert.equal(result.completed,true);
+  assert.deepEqual(result.refill,{paper:3,towels:4,soap:4});
+  assert.deepEqual(state(),{...full,cleanliness:93});
+  assert.throws(()=>claim(refill),/full/);
+  useRestroom(db,house,live.offerWipe(id),1);
+  assert.deepEqual(answer(second,key),result);
+  const wipe=claim(clean);
+  assert.equal(wipe.challenge.kind,"scrub");
+  assert.equal(answer(wipe).completed,true);
+  assert.deepEqual(state(),{...full,paper:23,towels:23,soap:23});
+  assert.deepEqual(progress(),before);
 });
 
 test("a preventive wash works during opening prep without shortening the clean interval",t=>{

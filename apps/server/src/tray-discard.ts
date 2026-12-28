@@ -72,7 +72,7 @@ export function discardTray(db:Database,shift:string,worker:string,id:string,can
   db.prepare("UPDATE shift_cleanup SET dishes=dishes+?,trash=trash+? WHERE shift_id=?").run(discarded,discarded,shift);
   addWaste(db,shift,discarded,can);
   if(can)dirtyHands(db,shift,worker,"Trash",at);
-  if(c.freePour){
+  if(c.freePour && c.pourId){
     // The real request remains open until the last glass is delivered.
     // Discard only the uncredited pour and shrink its reservation.
     db.prepare("UPDATE service_tasks SET state='expired',updated_at=? WHERE id=? AND service_shift_id=? AND state='poured'")

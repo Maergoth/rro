@@ -12,11 +12,12 @@ import {LiveService} from "../dist/server/live-service.js";
 import {signup} from "../dist/server/auth.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {train} from "../dist/server/training.js";
-import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/server/housing.js";
+import {cityResidences,changeHousing,ensureResidence,housing,housingCheckout,housingParcels,housingSummary} from "../dist/server/housing.js";
+import {atSign} from "./property-walk.mjs";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute,towHome} from "../dist/server/commute.js";
-import {publicBay,checkedBay,towDueCars,curbOffset,guestParking} from "../dist/server/street-parking.js";
+import {publicBay,checkedBay,towDueCars,curbOffset,guestParking,windowParking} from "../dist/server/street-parking.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
@@ -172,7 +173,7 @@ test("street sales partition dry frontages without altering normal scenery or li
 });
 
 test("daily city listings leave permanent neighbours, apartments retain their address and park at the curb",t=>{
-  const {db,id,travel,act}=start(t);
+  const {db,id,other,travel,act}=start(t);
   db.prepare("UPDATE characters SET cash_cents=90000000 WHERE id=?").run(id);
   const now=Date.now(),center={x:width/2,z:depth/2};
   const stocks=Array.from({length:4},(_,i)=>commute(db,id,{action:"chunks",regionId,...center,shopHomes:true},now+i*86400000).chunks);
@@ -194,6 +195,17 @@ test("daily city listings leave permanent neighbours, apartments retain their ad
   assert.equal(origin.apartmentStories,before.stories);
   assert.deepEqual([origin.x,origin.z,origin.hasGarage],[address.x,address.z,false]);
   const yard=exterior(db,id,"home",home.siteId);
+  assert.ok(before.apartmentFloor>=1&&before.apartmentFloor<before.apartmentStories);
+  for(const view of [origin,home,yard,housingSummary(db,id)]){
+    assert.equal(view.apartmentFloor,before.apartmentFloor);
+    assert.equal(view.apartmentStories,before.apartmentStories);
+  }
+  assert.throws(()=>act("save",{expandLot:true,expectedCents:0}),/shared/);
+  assert.throws(()=>exterior(db,id,"home",home.siteId,{version:0,exterior:yard.exterior}),/shared/);
+  const side=structuredClone(home.layout);
+  const wall=side.walls.find(w=>w.edge==="west"&&w.x===0);
+  wall.openingType="door";
+  assert.throws(()=>act("save",{layout:side}),/one door/);
   assert.equal(yard.hasGarage,false);
   assert.throws(()=>exterior(db,id,"home",home.siteId,{version:0,exterior:{...yard.exterior,garageSide:"left"}}),/no garage/);
   assert.throws(()=>travel({action:"park",vehicle:"bike",kind:"garage",x:origin.x,z:origin.z,placeId:home.siteId}),/curb/);
@@ -203,6 +215,131 @@ test("daily city listings leave permanent neighbours, apartments retain their ad
   assert.equal(Math.abs(+(parking.z-origin.z).toFixed(1)),7.2);
   db.prepare("UPDATE street_parking SET garage_id=?,x=1,z=1 WHERE character_id=?").run(home.siteId,id);
   assert.deepEqual(travel().parking,parking);
+  // Old street-level saves may contain extra exits. Restore sightlines on
+  // the higher floor without accepting the old entrance as a walk-in door.
+  db.prepare("UPDATE player_housing SET layout_json=? WHERE character_id=?").run(JSON.stringify(side),id);
+  const restored=housing(db,id).home;
+  assert.equal(restored.layout.walls.find(w=>w.edge==="west"&&w.y===wall.y).openingType,"window");
+  const session=who=>String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  homeVisit(db,id,session(id),{action:"grant",ownerId:id,code:visitDirectory(db,other).code,access:"key"});
+  const visit=door=>homeVisit(db,other,session(other),{action:"enter",ownerId:id,door});
+  assert.throws(()=>visit([3,wall.y]),/front door/);
+  const guest=visit([2,Math.floor(side.width/2)]).data.home;
+  assert.equal(guest.apartmentFloor,home.apartmentFloor);
+  assert.equal(guest.apartmentStories,home.apartmentStories);
+});
+
+test("on-site tours match the eventual deed and frontage without granting or reserving a home",t=>{
+  const {db,id,other,travel,act}=start(t);
+  db.prepare("UPDATE characters SET cash_cents=900000000 WHERE id=?").run(id);
+  assert.equal(housing(db,id,regionId,"studio").tourSite,undefined);
+  for(const [area,shape,listingId] of [["city","single","loft"],["suburb","wide","gallery"],["country","block","plot"]]){
+    const lot=housingParcels(db,regionId,area,shape).vacant[0];
+    const tour=(who,model=listingId)=>housing(db,who,regionId,model,undefined,shape,lot);
+    const original=housing(db,id);
+    assert.throws(()=>tour(id,"unknown-model"),{status:404});
+    const {tourSite:site,home:sample}=tour(id);
+    assert.equal(site.id,"tour-"+lot);
+    assert.deepEqual([site.kind,site.tour,site.mine,site.residential,site.accessible,site.ownerId],
+      ["home",true,false,true,true,""]);
+    assert.ok(!site.canBuild&&!sample.siteId&&sample.tenure==="preview");
+    assert.equal(sample.apartmentFloor,site.apartmentFloor);
+    assert.equal(sample.apartmentStories,site.apartmentStories);
+    assert.equal(site.parcelShape,shape);
+    assert.deepEqual(tour(other).tourSite,site);
+    assert.deepEqual(housing(db,id),original);
+    const {home}=act("buy",{area,listingId,parcel:{lot,shape},move:!!original.home,
+      expectedCents:(original.home?.saleCents??0)-sample.priceCents});
+    const {origin,frontages}=travel({originId:home.siteId});
+    assert.deepEqual(sample.layout,home.layout);
+    assert.deepEqual(site.snapshot,frontages[home.siteId]);
+    for(const key of ["x","z","facing","area","address","style","stories","hasGarage","apartmentFloor","apartmentStories",
+      "exterior","buildSite","customLot","planWidth","planHeight"])assert.deepEqual(site[key],origin[key],key);
+    assert.throws(()=>tour(other),{status:409});
+  }
+});
+
+test("upgrading a one-address lease preserves the tenant, keys, receipts and existing landing",t=>{
+  const {db,id,other,reopen,act}=start(t,true);
+  const before=act("rent",{area:"city",listingId:"studio"});
+  const user=who=>String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  homeVisit(db,id,user(id),{action:"grant",ownerId:id,code:visitDirectory(db,other).code,access:"key"});
+  const guest=user(other);
+  db.exec(`PRAGMA foreign_keys=OFF;
+    CREATE TEMP TABLE original AS SELECT * FROM residential_sites;
+    DROP TABLE residential_sites;
+    CREATE TABLE residential_sites(character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
+      region_id TEXT NOT NULL REFERENCES regions(id),area TEXT NOT NULL,lot INTEGER NOT NULL,
+      site_id TEXT NOT NULL UNIQUE,address TEXT,UNIQUE(region_id,lot));
+    INSERT INTO residential_sites SELECT character_id,region_id,area,lot,site_id,address FROM original;
+    DROP TABLE original;`);
+  const restored=reopen();
+  const after=housing(restored,id);
+  assert.equal(after.home.siteId,before.home.siteId);
+  assert.equal(after.home.apartmentFloor,before.home.apartmentFloor);
+  assert.equal(restored.prepare("SELECT unit_floor FROM residential_sites WHERE character_id=?").get(id).unit_floor,before.home.apartmentFloor);
+  assert.deepEqual(after.history,before.history);
+  assert.equal(homeVisit(restored,other,guest,{action:"enter",ownerId:id}).data.home.siteId,before.home.siteId);
+  assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(),[]);
+});
+
+test("separate apartment leases share an address and stairs but keep distinct doors, keys and saved plans",t=>{
+  const {db,id,other,reopen}=start(t,true);
+  const lot=housingParcels(db,regionId,"city","single").vacant[0],parcel={lot,shape:"single"};
+  const sign=who=>housing(db,who,regionId,undefined,undefined,"single",lot);
+  const view=sign(id),model=view.listings.find(m=>m.id==="studio");
+  const [first,second]=view.streetParcel.availableUnits;
+  assert.ok(first>0&&second>0&&first!==second);
+  const rent=(who,apartmentFloor)=>housingCheckout(db,who,"",{action:"rent",version:housing(db,who).version,regionId,area:"city",
+    listingId:"studio",expectedCents:-model.rentCents,parcel,apartmentFloor});
+  streetPresence(db,id,atSign(regionId,lot));
+  const a=rent(id,first).home;
+  assert.equal(a.apartmentFloor,first);
+  const map=housingParcels(db,regionId,"city","single");
+  assert.ok(!map.vacant.includes(lot));
+  assert.equal(map.apartments.find(p=>p.lot===lot).model,"studio");
+  assert.equal(sign(other).streetParcel.sharedModel,"studio");
+  assert.deepEqual(sign(other).listings.map(o=>o.id),["studio"]);
+  const preview=(listing,floor)=>housing(db,other,regionId,listing,undefined,"single",lot,floor);
+  assert.throws(()=>preview("studio",first),{status:409});
+  assert.throws(()=>preview("loft",second),{status:409});
+  assert.throws(()=>preview("plot",second),{status:409});
+  assert.throws(()=>rent(other,second),/sign/);
+  const tours=commute(db,other,{action:"chunks",regionId,...location(lot),shopHomes:true});
+  assert.ok(tours.chunks.some(chunk=>chunk.sales.some(([n,,model])=>n===lot&&model==="studio")));
+  const previewB=preview("studio",second).tourSite;
+  assert.equal(previewB.apartmentFloor,second);
+  streetPresence(db,other,atSign(regionId,lot));
+  const wallet=housing(db,other).cashCents;
+  for(const floor of [first,undefined,0,second+.5,90])assert.throws(()=>rent(other,floor),{status:409});
+  assert.equal(housing(db,other).cashCents,wallet);
+  const b=rent(other,second).home;
+  assert.equal(a.address,b.address);
+  assert.notEqual(a.siteId,b.siteId);
+  assert.equal(b.apartmentFloor,second);
+  const world=reopen();
+  assert.deepEqual(world.prepare("PRAGMA foreign_key_check").all(),[]);
+  for(const [who,mine,theirs] of [[id,a,b],[other,b,a]]){
+    const trip=commute(world,who,{action:"start",regionId,originId:mine.siteId});
+    const neighbor=trip.places.find(p=>p.id===theirs.siteId);
+    assert.equal(neighbor.accessible,false);
+    assert.equal(neighbor.ownerId,"");
+    assert.equal(neighbor.apartmentFloor,theirs.apartmentFloor);
+    assert.equal(trip.origin.apartmentFloor,mine.apartmentFloor);
+    assert.equal(exterior(world,who,"home",mine.siteId).apartmentFloor,mine.apartmentFloor);
+    assert.ok(trip.frontages[mine.siteId].levels[0].pieces);
+    assert.equal(trip.frontages[theirs.siteId].levels[0].pieces,undefined);
+  }
+  const session=who=>String(world.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  assert.throws(()=>homeVisit(world,id,session(id),{action:"enter",ownerId:other}),{status:403});
+  homeVisit(world,other,session(other),{action:"grant",ownerId:other,code:visitDirectory(world,id).code,access:"key"});
+  const visit=homeVisit(world,id,session(id),{action:"enter",ownerId:other});
+  assert.equal(visit.data.home.apartmentFloor,second);
+  homeVisit(world,id,session(id),{action:"leave",ownerId:other,visitId:visit.visitId});
+  changeHousing(world,id,{action:"move-out",version:housing(world,id).version,regionId,area:"city",listingId:"studio"});
+  const vacancies=housing(world,id,regionId,undefined,undefined,"single",lot).streetParcel.availableUnits;
+  assert.ok(vacancies.includes(first)&&!vacancies.includes(second));
+  assert.deepEqual(housing(world,other).home,b);
 });
 
 test("the outer pavement stays dry on every coast and a full car length fits offshore",()=>{
@@ -251,6 +388,14 @@ test("an exact street quote uses the deed's region and area, and two simultaneou
     assert.equal(data.listings.find(m=>m.id===listingId).priceCents,price);
   }
   const purchase=i=>({action:"buy",regionId,area,listingId,parcel,version:quotes[i].data.version,expectedCents:-price});
+  const walkthrough=await request(0,query+"&preview="+listingId);
+  assert.equal(walkthrough.status,200);
+  assert.equal(walkthrough.data.tourSite.id,"tour-"+lot);
+  assert.equal(walkthrough.data.tourSite.snapshot.buildSite,true);
+  assert.equal((await request(0,"housing",purchase(0))).status,409);
+  await request(0,"commute",{...atSign(regionId,lot),y:3.1});
+  assert.equal((await request(0,"housing",purchase(0))).status,409,"An upstairs pose cannot buy at street level");
+  for(const i of buyers)assert.equal((await request(i,"commute",atSign(regionId,lot))).status,200);
   assert.equal((await request(0,"housing",{...purchase(0),expectedCents:-1})).status,409);
   const result=await Promise.all(buyers.map(i=>request(i,"housing",purchase(i))));
   assert.deepEqual(result.map(r=>r.status).sort(),[200,409]);
@@ -263,6 +408,7 @@ test("an exact street quote uses the deed's region and area, and two simultaneou
   assert.equal(deed.priceCents,price);
   assert.match(result[loser].data.error.message,/no longer available/);
   assert.equal((await request(loser,query)).status,409);
+  assert.equal((await request(loser,query+"&preview="+listingId)).status,409);
   assert.equal((await request(loser,"housing?regionId="+regionId+"&lot="+cells[1])).status,409);
   assert.ok(!(await sales()).some(([n,size])=>parcelLots(n,size).some(cell=>cells.includes(cell))));
   for(const i of buyers){
@@ -651,7 +797,7 @@ test("a pre-window family home has the same street-facing windows indoors and ou
   db.prepare("UPDATE player_housing SET layout_json=? WHERE character_id=?").run(before,id);
   const home=housing(db,id).home;
   const positions=home.layout.walls.filter(w=>w.edge==="south"&&w.y===old.height-1&&w.openingType==="window").map(w=>w.x);
-  const facade=travel({originId:home.siteId}).frontages[home.siteId].levels[0];
+  const facade=cityResidences(db,home.regionId,id).find(h=>h.siteId===home.siteId).snapshot.levels[0];
   assert.deepEqual(positions,[2,3,14,15]);
   assert.deepEqual(facade.windows[2],positions);
   assert.equal(facade.pieces.length,old.objects.length);
@@ -915,9 +1061,16 @@ test("restaurant parties share municipal, venue and curb parking without persona
   assert.deepEqual(travel().guestParking,stops);
   const nearby={regionId,mode:"foot",x:site.x,z:site.z,parkingCheck:true};
   assert.deepEqual(streetPresence(db,other,nearby,now).guestParking,stops);
+  const view=windowParking(db,regionId,site.id,now);
+  assert.deepEqual(view,stops);
+  assert.equal(windowParking(db,regionId,site.id,now+150),view);
+  const live=new LiveService(db,reg,10,5,false,true,true);
+  assert.deepEqual(live.snapshot("evening").restaurant.guestParking,stops);
+  live.stop();
   assert.equal(streetPresence(db,other,{...nearby,parkingCheck:false},now+500).guestParking,undefined);
   db.prepare("UPDATE parties SET departed_at=? WHERE service_shift_id='evening'").run(now+1000);
   assert.deepEqual(streetPresence(db,other,nearby,now+2000).guestParking,[]);
+  assert.deepEqual(windowParking(db,regionId,site.id,now+2000),[]);
   assert.ok(commute(db,other,{...target,regionId,vehicle:"bike",action:"park"}).ok);
 });
 

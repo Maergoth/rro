@@ -12,6 +12,9 @@ static var _shared:Dictionary={}
 var _maps := {}
 var _pigments := {}
 var _board_base := {}
+var _room_paints:Array[WeakRef]=[]
+var _room_from_world:=Transform3D.IDENTITY
+var _footprint:ImageTexture
 const Furniture = preload("furniture_finish.gd")
 const Steel = preload("brushed_steel.gd")
 var props:=preload("world_finish.gd").new()
@@ -55,6 +58,45 @@ func refresh(quality: int) -> void:
 
 func _prune() -> void:
 	_meshes=_meshes.filter(func(row):return row[0].get_ref()!=null)
+	_room_paints=_room_paints.filter(func(row):return row.get_ref()!=null)
+
+# Hold one tiny contact mask per room. The two channels describe the two
+# wall directions, so a panel only receives shade from a crossing wall.
+# A clear border keeps a perimeter wall from shading an entire yard.
+static func footprint(size:Vector2,spans:Dictionary) -> Image:
+	var bounds:=Vector2i((size*4.).round())+Vector2i(3,3)
+	var bytes:=PackedByteArray()
+	bytes.resize(bounds.x*bounds.y*2)
+	for at:Vector2i in spans:
+		var span:Dictionary=spans[at]
+		if span.open or at.x<0 or at.y<0 or at.x>bounds.x-3 or at.y>bounds.y-3:continue
+		var horizontal:bool=span.axis.x!=0
+		var stride:=2 if horizontal else bounds.x*2
+		var offset:=((at.y+1)*bounds.x+at.x+1)*2+int(not horizontal)
+		var gain:=100 if span.glass else 255
+		for i in range(offset-stride,offset+stride+1,stride):
+			bytes[i]=maxi(bytes[i],gain)
+	return Image.create_from_data(bounds.x,bounds.y,false,Image.FORMAT_RG8,bytes)
+
+func place_walls(size:Vector2,spans:Dictionary) -> void:
+	var image:=footprint(size,spans)
+	if not _footprint:_footprint=ImageTexture.create_from_image(image)
+	elif _footprint.get_size()==Vector2(image.get_size()):_footprint.update(image)
+	else:_footprint.set_image(image)
+
+func align_room(frame:Transform3D) -> void:
+	var inverse:=frame.affine_inverse()
+	if _room_from_world.is_equal_approx(inverse):return
+	_room_from_world=inverse
+	for ref in _room_paints:
+		var paint:ShaderMaterial=ref.get_ref()
+		if paint:paint.set_shader_parameter("room_from_world",inverse)
+
+func bind_room(paint:ShaderMaterial) -> void:
+	if not _footprint:place_walls(Vector2.ZERO,{})
+	_room_paints.append(weakref(paint))
+	paint.set_shader_parameter("room_from_world",_room_from_world)
+	paint.set_shader_parameter("wall_footprint",_footprint)
 
 func track(mesh: Mesh, surface: int, name: String, original: Material) -> void:
 	if _meshes.size()%64==63:_prune()
@@ -94,6 +136,7 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 				bare.shader=Shader.new()
 				bare.shader.code="shader_type spatial;\n#define FLAT_BOARDS\n"+CODE
 				bare.set_shader_parameter("finish",FLOOR[name][4])
+				bind_room(bare)
 				_board_base[name]=bare
 				_boards(bare,name)
 			plain=_board_base[name]
@@ -131,6 +174,7 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 			_shaders[wall]=shader
 		var paint:=ShaderMaterial.new()
 		paint.shader=_shaders[wall]
+		bind_room(paint)
 		paint.resource_name=plain.resource_name
 		if wall:
 			paint.set_shader_parameter("alloy",plain.resource_name=="Alloy")
@@ -175,8 +219,25 @@ func _boards(paint:ShaderMaterial,name:String) -> void:
 	paint.set_shader_parameter("boards",6)
 	paint.set_shader_parameter("tiles_per_metre",Vector2(.81,8. if name=="oak-plank" else 6.))
 
+const ROOM := """
+uniform mat4 room_from_world = mat4(1.0);
+uniform sampler2D wall_footprint : hint_default_black, filter_linear, repeat_disable;
+varying vec4 room_point;
+
+// Coordinates are in the floor plan's metres, including when the entire
+// room is fitted to a rotated lot or moved up to another storey.
+float contact_shade(bool wall) {
+	vec2 uv=(room_point.xz*4.+1.5)/vec2(textureSize(wall_footprint,0));
+	vec2 edges=texture(wall_footprint,uv).rg;
+	float joint=wall?mix(edges.x,edges.y,room_point.w):max(edges.x,edges.y);
+	float base=wall?1.-smoothstep(.0,.23,abs(room_point.y)):0.;
+	return min(.40,.32*joint*joint+.23*base);
+}
+"""
+
 const CODE := """
 render_mode cull_disabled;
+"""+ROOM+"""
 #ifdef IS_WALL
 """+Steel.CODE+"""
 uniform float metal;
@@ -202,11 +263,13 @@ varying vec3 dir_u;
 varying vec3 dir_v;
 
 void vertex() {
-	vec3 p=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	mat4 local_model=room_from_world*MODEL_MATRIX;
+	vec3 p=(local_model*vec4(VERTEX,1.0)).xyz;
+	vec3 horizontal=abs(normalize(local_model[0].xyz));
+	room_point=vec4(p,horizontal.x);
 #ifdef IS_WALL
 	steel_grade=steel_pigment(COLOR.rgb);
 	// The same partition may be authored from either side of a cell.
-	vec3 horizontal=abs(normalize(MODEL_MATRIX[0].xyz));
 	vec3 u=horizontal;
 	vec3 v=vec3(0.0,-1.0,0.0);
 	if(vertical_grain){ u=v; v=horizontal; }
@@ -215,8 +278,9 @@ void vertex() {
 	vec3 v=vec3(0.0,0.0,1.0);
 #endif
 	coords=vec2(dot(p,u),dot(p,v))*tiles_per_metre;
-	dir_u=(VIEW_MATRIX*vec4(u,0.)).xyz;
-	dir_v=(VIEW_MATRIX*vec4(v,0.)).xyz;
+	mat3 frame=mat3(VIEW_MATRIX)*transpose(mat3(room_from_world));
+	dir_u=normalize(frame*u);
+	dir_v=normalize(frame*v);
 }
 
 vec2 tile(vec2 uv,vec4 rect) {
@@ -333,11 +397,15 @@ void fragment(){
 	ALBEDO=base*(1.0+tint*polish);
 	ROUGHNESS=clamp(finish-.16*polish,.25,1.0);
 #ifdef IS_WALL
+	AO=1.-contact_shade(true);
 	bool porous=finish>=.54 && steel_grade==0;
 	SPECULAR=porous?.12:.5;
 	if(porous) ROUGHNESS=max(.76,ROUGHNESS);
 	polish_steel(steel_grade,polish,METALLIC,ROUGHNESS);
 	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
+#else
+	AO=1.-contact_shade(false);
 #endif
+	AO_LIGHT_AFFECT=.32;
 }
 """

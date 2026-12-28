@@ -3,7 +3,7 @@ extends "check-home-facade.gd"
 ## New processes and isolated profiles. Rendering requires an explicit
 ## --rendered launch and the staged Vulkan client. No pointer capture.
 ## --materials runs the separate, populated first-use sweep instead.
-const Materials=preload("check-street-materials.gd")
+const Materials=preload("street-material-probe.gd")
 var peaks:={}
 var tick:=0
 var peak_frame:=0

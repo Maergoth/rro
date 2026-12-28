@@ -56,7 +56,31 @@ if(services){
   const id=people[1].account.characterId,vehicle="comet-electric-fastback-00";
   db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(id,vehicle);
   commute(db,id,{action:"park",regionId:pickupRegion,kind:"street",vehicle,x:170,z:162.8,yaw:-Math.PI/2,revision:0,meters:18000});
-}else if(directory)foundRestaurant(db,registry,account,{name:"Lantern Cafe",regionId:pickupRegion,finance:true});
+}else if(directory){
+  foundRestaurant(db,registry,account,{name:"Lantern Cafe",regionId:pickupRegion,finance:true});
+  const {getCity}=await import("../../dist/server/city-world.js");
+  const {ensureCityPresence,saveReturn,saveCar}=await import("../../dist/server/city-presence-store.js");
+  const {doorstep,leaveCity}=await import("../../dist/server/city-presence.js");
+  const {cityCourt}=await import("../../dist/server/city-guest-parking.js");
+  const id=people[1].account.characterId,city=getCity(pickupRegion);
+  db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(id,sku);
+  ensureCityPresence(db);
+  const bay=cityCourt(city.trip)[4];
+  saveCar(db).run(id,sku,pickupRegion,city.revision,bay.x,bay.z,bay.yaw);
+  // Start each leg at a real address, using normal street reconnects. The
+  // client must still aim, inspect, sign and pay through the live endpoints.
+  const starts={
+    driver:{x:bay.x+1.75*Math.cos(bay.yaw),z:bay.z-1.75*Math.sin(bay.yaw),y:city.trip.access.padCm*.01,yaw:bay.yaw},
+    plot:doorstep(city.ordinary.find(p=>p.model==="plot")),
+    apartment:doorstep(city.trip.unit)
+  };
+  server.on("request",req=>{
+    for(const [key,p] of Object.entries(starts))if(req.url==="/v1/bootstrap?directoryFixture="+key){
+      leaveCity(db,id);
+      saveReturn(db).run(id,pickupRegion,city.revision,p.x,p.y,p.z,p.yaw);
+    }
+  });
+}
 else {
   const [ownerId,guest]=people.map(p=>p.account.characterId);
   const session=id=>db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id;

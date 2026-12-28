@@ -22,6 +22,8 @@ var tab:="jobs"
 var supplies:Dictionary
 var basket:Array=[]
 var listings:Array=[]
+var job_scores:Dictionary={}
+var application:Dictionary={}
 var studio:Control
 var before:Dictionary
 var bounds:=Control.new()
@@ -66,6 +68,7 @@ func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null
 		launcher=preload("res://scripts/phone_launcher.gd").new()
 		add_child(launcher)
 		launcher.setup(self)
+	elif channel=="sign" and employer.has("cell"):restaurant_site()
 	elif channel in ["gps","sign"]:homes()
 	elif employer:jobs()
 	else:request({"action":"view"})
@@ -100,6 +103,9 @@ func _input(event:InputEvent) -> void:
 func close() -> void:
 	if busy or is_queued_for_deletion():return
 	if apps:apps.leave()
+	if channel=="sign" and employer.has("cell"):
+		game.property_market=null
+		game.status_label=prior_status if is_instance_valid(prior_status) else null
 	game.directory_view=null
 	queue_free()
 	if done.is_valid():done.call()
@@ -118,6 +124,10 @@ func can_navigate() -> bool:
 func navigate_restaurant(place:Dictionary) -> void:
 	if busy or not place.get("id"):return
 	var route_region:String=place.get("regionId",launcher.region())
+	if is_instance_valid(game.get("city")) and game.city.region==route_region and game.city.connected:
+		game.city.route_to(place)
+		close()
+		return
 	if is_instance_valid(game.travel) and not can_navigate():
 		notice.text="Only the driver can set a route. Finish a test drive before changing stops."
 		phone.refresh()
@@ -202,7 +212,7 @@ func request(body:Dictionary,conflict:="") -> void:
 			if launcher:launcher.basic=data.phoneModel=="basic"
 			devices()
 			if conflict:notice.text=conflict
-			elif not viewing:notice.text=Bindings.hint("Device ready. Press P to open it or V to choose a destination while stopped.")
+			elif not viewing:notice.text=Bindings.hint("Device ready. Press P for your phone or M for Maps.")
 		elif tab=="food":
 			groceries()
 			if conflict:notice.text=conflict
@@ -213,6 +223,12 @@ func request(body:Dictionary,conflict:="") -> void:
 func jobs(conflict:="") -> void:
 	if busy:return
 	tab="jobs"
+	if phone:
+		employer={}
+		var city=game.get("city")
+		if is_instance_valid(city) and city.connected and not city.driving() and city.region==game.bootstrap.character.homeRegionId and city.district.at_host(city.player,city.aim,city.tilt):
+			var venue:Dictionary=city.district.trip
+			employer={"id":venue.restaurantId,"name":venue.name}
 	shell()
 	busy=true
 	notice.text="Checking openings…"
@@ -223,6 +239,9 @@ func jobs(conflict:="") -> void:
 			notice.text="Couldn’t reach local employers."
 			return
 		listings=data.restaurants
+		if data.has("employment"):game.bootstrap.employment=data.employment
+		job_scores=data.get("jobScores",{})
+		application=data.application if data.get("application") else {}
 		show_jobs()
 		if conflict:notice.text=conflict)
 
@@ -233,47 +252,93 @@ func show_jobs() -> void:
 	var list:=VBoxContainer.new()
 	viewport.add_child(list)
 	list.size_flags_horizontal=SIZE_EXPAND_FILL
+	var job=game.bootstrap.get("employment")
+	if job:
+		var job_label:=Label.new()
+		list.add_child(job_label)
+		job_label.text="Hired at %s   ·   %s"%[job.restaurantName,District.ROLES.get(job.roleId,job.roleId)]
+		job_label.add_theme_color_override("font_color",GREEN)
+		if phone and not employer:
+			var to_job:={"id":job.restaurantId,"regionId":job.regionId,"name":job.restaurantName,"kind":"work","role":job.roleId}
+			action(list,Rect2(),"Directions to work",navigate_restaurant.bind(to_job),true).custom_minimum_size=Vector2(790,58)
+		if employer:
+			notice.text="Return to the host stand to clock in." if job.restaurantId==employer.id else "You already have a job."
+			action(list,Rect2(),"Back to the door",close,true).custom_minimum_size=Vector2(790,58)
+			return
+	if application:
+		var status:=Control.new()
+		status.custom_minimum_size.y=94
+		list.add_child(status)
+		var label:String="%s   ·   %s"%[application.restaurantName,District.ROLES[application.roleId]]
+		UI.text(status,Rect2(4,2,654,36),label,21,INK,800)
+		var rank:String="Waitlist #%d of %d   ·   "%[application.position,application.total]
+		UI.text(status,Rect2(4,40,660,40),rank+District.job_rating(job_scores,application.roleId),17,GREEN,680)
+		action(status,Rect2(671,13,166,54),"Withdraw",withdraw_request)
+		UI.block(status,Rect2(4,88,838,1),TAN)
 	for house in listings:
 		if employer and house.id!=employer.id:continue
 		if game.bootstrap.ownedRestaurants.any(func(h):return h.id==house.id):continue
 		var roles:=District.advertised_roles(house)
-		if not roles:continue
 		if employer:
-			for key in roles:
-				var b:=action(list,Rect2(),"Apply for "+District.ROLES[key],apply.bind(key),true,21)
+			for key in roles+house.get("waitingRoles",[]):
+				if application.get("restaurantId")==house.id and application.get("roleId")==key:continue
+				var open:bool=key in roles
+				var title:String=("Apply for " if open else "Waitlist   ·   ")+District.ROLES[key]
+				var wage:String=UI.money(int(house.get("hourlyCents",{}).get(key,0))).trim_suffix(".00")
+				title+="   ·   "+wage+"/hr   ·   "+District.job_rating(job_scores,key)
+				var b:=action(list,Rect2(),title,apply.bind(key,not open),open,18)
 				b.custom_minimum_size=Vector2(790,58)
 				count+=1
 		else:
+			if not roles and not (phone and house.get("waitingRoles",[])):continue
 			var row:=Control.new()
 			row.custom_minimum_size.y=92
 			list.add_child(row)
 			UI.text(row,Rect2(4,2,660,38),house.name,23,INK,800)
-			UI.text(row,Rect2(637,2,204,38),"%d seats"%int(house.get("seats",house.get("capacity",0))) if house.get("seats",house.get("capacity",0)) else "Now hiring",16,RUST,690,HORIZONTAL_ALIGNMENT_RIGHT)
-			UI.text(row,Rect2(4,42,853,37),"   ·   ".join(roles.map(func(key):return District.ROLES[key])),17,GREEN,640)
+			if phone:
+				var place:={"id":house.id,"name":house.name,"regionId":game.bootstrap.character.homeRegionId,"kind":"apply"}
+				var link:=action(row,Rect2(646,1,189,40),"Directions",navigate_restaurant.bind(place),true,17)
+				link.tooltip_text="Directions to "+house.name
+			else:
+				UI.text(row,Rect2(637,2,204,38),"%d seats"%int(house.get("seats",house.get("capacity",0))) if house.get("seats",house.get("capacity",0)) else "Now hiring",16,RUST,690,HORIZONTAL_ALIGNMENT_RIGHT)
+			var summary:="   ·   ".join(roles.map(func(key):return District.ROLES[key]))
+			if not summary:summary="Waitlist   ·   "+"   ·   ".join(house.waitingRoles.map(func(key):return District.ROLES[key]))
+			UI.text(row,Rect2(4,42,853,37),summary,17,GREEN,640)
 			UI.block(row,Rect2(4,87,838,1),TAN)
 			count+=1
-	notice.text=("Apply here to take a position." if employer else "Choose Look for job on your GPS and apply when you arrive.") if count else "No openings at the moment."
+	notice.text=("Open jobs hire now. Waitlists automatically hire the highest 30-day score for that role when a spot opens." if employer else "Visit the host stand and open Jobs to apply.") if count else "No openings at the moment."
+	if application:notice.text="The highest 30-day score in that role gets the next opening. Taking another job withdraws your application."
 	if not phone and not employer and not supplies.get("phone",false):
 		if supplies.get("devices",[]):action(page,Rect2(44,620,868,52),"Phones & tablets   ·   from "+UI.money(supplies.device),devices,true)
 		if count:notice.text="Walk inside the restaurant to apply. A phone or tablet can guide you there."
 		if supplies.cash<supplies.device:notice.text="Save "+UI.money(supplies.device-supplies.cash)+" more to buy a phone."
-	elif phone and count:notice.text="Choose Look for job on your GPS to apply in person." if not game.bootstrap.get("employment") else ""
+	elif phone and count and not employer and not application:notice.text="Choose Directions and apply at the host stand." if not job else "Choose Directions to work and check in at the host stand."
 	elif not employer and count:notice.text=Bindings.hint("P   Open your device at home, on foot or in a stopped vehicle.")
 
-func apply(role:String) -> void:
+func withdraw_request() -> void:
+	if busy or not application:return
+	busy=true
+	game.api.post_json("/v1/character/withdraw-application",{"id":application.id},func(ok:bool,data:Dictionary,_code:int):
+		busy=false
+		jobs("Application withdrawn." if ok else data.get("error",{}).get("message","Check your application.")))
+
+func apply(role:String,wait:=false) -> void:
 	if busy:return
 	busy=true
 	notice.text="Applying…"
-	game.api.post_json("/v1/restaurants/%s/apply"%employer.id,{"roleId":role},func(ok:bool,data:Dictionary,_c:int):
+	game.api.post_json("/v1/restaurants/%s/apply"%employer.id,{"roleId":role,"wait":wait},func(ok:bool,data:Dictionary,_c:int):
 		busy=false
 		if not ok:
-			notice.text=data.get("error",{}).get("message","Please try again.")
+			jobs(data.get("error",{}).get("message","Please try again."))
+			return
+		if data.get("application") and not data.get("employment"):
+			jobs("On the waitlist. Check Jobs to see your rank or withdraw.")
 			return
 		game.bootstrap.employment=data.employment
 		game.sound.play_effect("complete")
 		shell()
 		UI.text(page,Rect2(48,219,880,58),"Hired as "+District.ROLES[role],31,INK,810)
-		UI.text(page,Rect2(48,285,855,55),"Use the front door to start your first shift.",21,GREEN,610)
+		UI.text(page,Rect2(48,285,855,55),"Check in at the host stand to start your first shift.",21,GREEN,610)
 		action(page,Rect2(48,375,263,55),"Back to the door",close,true))
 
 func quantity(sku:String,delta:int) -> void:
@@ -314,6 +379,63 @@ func groceries() -> void:
 	elif basket.size()==12:notice.text="Order up to 12 packs at a time."
 	elif supplies.lots.size()+basket.size()>=24:notice.text="Your pantry is full."
 
+func restaurant_site() -> void:
+	prior_status=game.status_label
+	UI.block(bounds,Rect2(0,0,1600,900),INK)
+	var back:=UI.back_button(bounds,Rect2(40,30,145,54),close)
+	back.grab_focus()
+	UI.text(bounds,Rect2(220,18,1030,74),employer.title,33,PAPER,820)
+	notice=UI.text(bounds,Rect2(48,820,1504,56),"Checking the listing…",20,PAPER,710,HORIZONTAL_ALIGNMENT_CENTER)
+	game.status_label=notice
+	game.api.get_json("/v1/world",func(ok:bool,result:Dictionary,_code:int):
+		if not is_inside_tree() or is_queued_for_deletion() or (not is_instance_valid(game.travel) and not is_instance_valid(game.city)):return
+		if not ok:
+			notice.text="Couldn’t check the listing. Inspect the sign again to retry."
+			return
+		for country in result.countries:
+			for entry in country.regions:
+				if entry.id!=(game.city.region if is_instance_valid(game.city) else game.travel.region):continue
+				if not preload("res://scripts/district.gd").is_listed(entry,employer.cell):
+					notice.text="This site is no longer for sale."
+					if is_instance_valid(game.city):return
+					game.travel.street.realty.selected={}
+					game.travel.stream(game.travel.street.position_2d.x,game.travel.street.position_2d.y)
+					return
+				var property:=preload("res://scripts/property_market.gd").new()
+				game.property_market=property
+				property.http=game.api
+				UI.place(bounds,property,Rect2(64,108,1472,691))
+				property.prepare(game.bootstrap,entry,employer.cell)
+				notice.text=""
+				property.purchase.connect(sign_restaurant)
+				return
+		notice.text="This district is no longer available.")
+
+func sign_restaurant(payload:Dictionary) -> void:
+	if busy:return
+	var trip=game.travel
+	var valid:=false
+	if is_instance_valid(game.city):
+		valid=game.city.nearest_sign().get("id","")==employer.get("id")
+	elif is_instance_valid(trip):
+		valid=not trip.street.driving and trip.street.realty.target==employer
+	if not valid:
+		notice.text="Walk back to the sign to complete your purchase."
+		return
+	busy=true
+	notice.text="Signing the deed…"
+	game.api.post_json("/v1/restaurants",payload,func(ok:bool,result:Dictionary,_code:int):
+		if not is_inside_tree():return
+		if ok:
+			game.open_new_site=true
+			game.load_bootstrap()
+			return
+		busy=false
+		notice.text=result.get("error",{}).get("message","Couldn’t complete the purchase.")
+		game.property_market.signing=false
+		game.property_market.consent.button_pressed=false
+		game.property_market.quote())
+
 func homes() -> void:
 	if busy or is_instance_valid(market):return
 	# Share the real listing, tour and transaction screens without creating
@@ -331,10 +453,62 @@ func homes() -> void:
 	market=load("res://scripts/housing_market.gd").new()
 	UI.place(market_bounds,market,Rect2(0,0,1600,900))
 	market.remote_shop=true
-	if channel=="sign":market.street_offer=employer
+	if channel=="sign":
+		market.street_offer=employer
+		market.tour_requested.connect(walk_tour)
+	market.route_requested.connect(route_to_address)
 	market.closed.connect(leave_market)
-	var region:String=game.travel.region if is_instance_valid(game.travel) else game.bootstrap.character.homeRegionId
+	var region:String=launcher.region() if launcher else game.city.region if is_instance_valid(game.get("city")) else game.bootstrap.character.homeRegionId
 	market.setup(market_bounds,region)
+
+func walk_tour(data:Dictionary) -> void:
+	if is_instance_valid(game.get("city")):
+		if busy:return
+		game.status_label=prior_status if is_instance_valid(prior_status) else null
+		close()
+		game.city.start_tour(data)
+		return
+	var trip=game.travel
+	if busy or not is_instance_valid(trip) or not is_instance_valid(trip.street) or trip.street.driving:return
+	employer.listingId=data.home.listingId
+	game.status_label=prior_status if is_instance_valid(prior_status) else null
+	close()
+	trip.start_tour(data)
+
+func route_to_address(place:Dictionary,region:String) -> void:
+	var trip=game.travel
+	if place.get("revision"):
+		if is_instance_valid(game.get("city")) and game.city.region==region:
+			var site:Dictionary=game.city.parcels.get(int(place.lot),{})
+			if site.get("id")!=place.id or game.city.revision!=place.revision:
+				market.status.text="This address changed. Refresh the listing in Homes."
+				return
+			game.city.destination=place
+			game.status_label=prior_status if is_instance_valid(prior_status) else null
+			close()
+			return
+		if at_work:
+			game.phone_services.plan(place,region)
+			market.status.text="Directions saved for when you step outside."
+			return
+		if (is_instance_valid(trip) and is_instance_valid(trip.street) and trip.street.driving) or (is_instance_valid(game.get("city")) and game.city.driving()):
+			market.status.text="Park before changing regions."
+			return
+		game.status_label=prior_status if is_instance_valid(prior_status) else null
+		close()
+		game.open_city(region,{"lot":int(place.lot)})
+		return
+	if is_instance_valid(trip):
+		if not is_instance_valid(trip.street) or trip.region!=region or (trip.ride and trip.ride.rider) or (trip.street.dealer and trip.street.dealer.seated):
+			market.status.text="Leave the passenger seat or test drive to set the route."
+			return
+		game.phone_services.plan(place,region)
+		game.status_label=prior_status if is_instance_valid(prior_status) else null
+		close()
+		game.phone_services.apply_route(trip.street)
+	else:
+		game.phone_services.plan(place,region)
+		market.status.text="Saved for your next walk outside   ·   "+str(place.name)+"   ·   Inspect the For Sale sign to move in."
 
 func leave_market(changed:bool) -> void:
 	if changed:
@@ -351,6 +525,10 @@ func market_saved(ok:bool,data:Dictionary,_code:int) -> void:
 	game.bootstrap=data
 	game.character_draft=preload("res://scripts/character_draft.gd").new(game)
 	var address:String=data.housing.siteId if data.get("housing") else ""
+	if is_instance_valid(game.get("city")):
+		game.city.refresh_homes()
+		resume_market(true)
+		return
 	if address!=address_before:
 		if game.current_home_id==data.character.id:
 			# Moving cancels the old home visit on the server, including
@@ -380,6 +558,7 @@ func resume_market(changed:bool) -> void:
 		if channel=="sign" and is_instance_valid(game.travel):
 			var trip=game.travel
 			if changed and game.bootstrap.get("housing") and game.bootstrap.housing.siteId!=address_before:
+				trip.street.realty.selected={}
 				trip.street.hud.tell("Moved to "+str(game.bootstrap.housing.address))
 			elif trip.street.shopping_homes:
 				trip.stream(trip.street.position_2d.x,trip.street.position_2d.y)

@@ -7,40 +7,13 @@ const Profile=preload("res://scripts/street_profile.gd")
 const Arbor=preload("res://scripts/street_arbor.gd")
 const Parking=preload("res://scripts/public_parking.gd")
 static var timber:Mesh
-static var folded:Mesh
-static var fluted:Mesh
+static func prepare() -> void:
+	if not leaf:leaf=Arbor.new().crown()
+	if not timber:timber=Arbor.new().bark()
 
-static func prepare_relay() -> void:
-	if not folded:folded=Arbor.new().crown()
-	if not fluted:fluted=Arbor.new().bark()
-
-static func bake(root:Node3D,paint:ShaderMaterial,rows:Array,near_relay:=false) -> void:
-	if near_relay:
-		prepare_relay()
-		Profile.draw(root,paint,"Branches",fluted,rows)
-		return
-	if not timber:timber=limb()
+static func bake(root:Node3D,paint:ShaderMaterial,rows:Array) -> void:
+	prepare()
 	Profile.draw(root,paint,"Branches",timber,rows)
-
-static func limb() -> ArrayMesh:
-	# Shared bark profile. Broader where it joins a parent, narrowing
-	# towards the young wood. The upper two rings share a true tangent.
-	var p:=Profile.new()
-	for i in 8:
-		var a:=TAU*i/8.
-		var r:=Vector3(cos(a),0.,sin(a))
-		var n:=(r+.09*Vector3.UP).normalized()
-		p.point(r*.64+Vector3.DOWN*.5,n,Color(.53,.49,.49))
-		p.point(r*.51+Vector3.DOWN*.31,n,Color(.83,.8,.81))
-		p.point(r*.32+Vector3.UP*.5,n,Color.WHITE)
-	for i in 8:
-		var j:=i*3
-		var k:=(j+3)%24
-		for t in 2:
-			p.triangle(j+t,k+t,k+t+1,true)
-			p.triangle(j+t,k+t+1,j+t+1,true)
-		p.distant.append_array([j,k,k+2,j,k+2,j+2])
-	return p.finish(.024)
 
 const PALETTES:=[
 	["345845","437451","578b56","7ca550","a0bb5c"],
@@ -49,65 +22,51 @@ const PALETTES:=[
 	["643e4f","a85b78","d87e8d","e698a2","ffc4b8"],
 	["773e31","a45128","c9612f","df8839","ffb650"],
 ]
+# Shared spring, evergreen, and golden pigments. Bloom and autumn use
+# their regional colors in both the skyline and detailed canopy.
 const STREET:=[
-	["284731","437027","6e9935","92b135","c1ce4c"],
-	["204235","2d6938","538644","75a643","acc64a"],
-	["344d2c","5b8024","809b29","aabb39","d6d451"],
+	["32503b","4d7848","799e42","a3b541","cdcd48"],
+	["23413a","3b7050","679544","89a837","bdc349"],
+	["354d2c","678036","86a036","aab447","d0c745"],
 ]
+# Survey workers may traverse the same grove simultaneously. Use only
+# value types for the sampled crown and bark. Sharing individual strings
+# from a nested GDScript palette across the workers can empty the tint.
+const CROWN:=[0x799e42ff,0x679544ff,0x86a036ff,0xd87e8dff,0xc9612fff]
+const BARK:=[0x67422eff,0x806044ff,0x795138ff,0x574034ff]
 
-static func canopy(near_relay:=false) -> Mesh:
-	if near_relay:
-		prepare_relay()
-		return folded
-	if leaf:return leaf
-	var p:=Profile.new()
-	var rng:=RandomNumberGenerator.new()
-	rng.seed=3372
-	# Three staggered rings give every crown an opaque heart. Smooth
-	# normals bend skyward at the tips and cool underneath the branches.
-	for level in 3:
-		for i in 8:
-			var a:=i*TAU/8.+.27*level
-			var radius:float=[.275,.396,.298][level]*rng.randf_range(.83,1.08)
-			var at:=Vector3(cos(a)*radius,(level-1)*.236+rng.randf_range(-.069,.069),sin(a)*radius)
-			var v:=clampf(.46+at.y*.96+rng.randf_range(-.087,.067),.21,.86)
-			p.point(at,(at+Vector3.UP*.125).normalized(),Color(v*.9,v,.14+.72*v))
-	var base:=p.point(Vector3(-.018,-.371,.016),Vector3.DOWN,Color(.17,.18,.29))
-	var tip:=p.point(Vector3(.023,.407,.052),Vector3.UP,Color(.96,.94,.74))
-	for i in 8:
-		var k:=(i+1)%8
-		p.triangle(base,k,i)
-		p.triangle(tip,i+16,k+16)
-		for offset:int in [0,8]:
-			p.triangle(offset+i,offset+k,offset+k+8)
-			p.triangle(offset+i,offset+k+8,offset+i+8)
-	# Three leaves grow from each knot. The centre leaf carries the outer
-	# contour at distance. Smaller side leaves overlap in the close mesh.
-	for j in 16:
-		var a:=TAU*j/8.+(.47 if j>=8 else .0)
-		var radial:=Vector3(cos(a),0.,sin(a))
-		var lateral:=radial.cross(Vector3.UP)
-		var high:=j>=8
-		var knot:Vector3=p.vertices[8+j]*.91
-		for s:float in [-1.,0.,1.]:
-			var direction:Vector3=(radial*.79+lateral*s*.559+Vector3.UP*(.45 if high else -.32)).normalized()
-			var length:=rng.randf_range(.15,.206)
-			var across:Vector3=(lateral+Vector3.UP*rng.randf_range(-.82,.82)).normalized()*length*.318
-			var normal:Vector3=(radial*.638+Vector3.UP*(.91 if high else .29)+lateral*s*.53).normalized()
-			var end:=knot+direction*length
-			var center:=knot.lerp(end,.47)+Vector3.UP*.018
-			var v:=rng.randf_range(.82,1.) if high else rng.randf_range(.56,.78)
-			var hue:=Color(v,.94*v,.72*v)
-			var first:=p.point(knot,normal,Color(hue*.53,1.))
-			p.point(center-across,(normal-lateral*.41).normalized(),Color(hue*.85,1.))
-			p.point(end,normal,hue)
-			p.point(center+across,(normal+lateral*.41).normalized(),hue)
-			# Thin leaves transmit light through both sides. Reuse the same
-			# normals from underneath, with no blended quads or alpha sorting.
-			for d:int in [1,3]:
-				p.triangle(first,first+d,first+2,s!=0.)
-				p.triangle(first,first+2,first+d,s!=0.)
-	leaf=p.finish(.022)
+# The district worker runs the same planting pass as a streamed block.
+# Record just one trunk, extent and pigment per tree. No Node, material,
+# collision, leaf transforms or GPU resources are created on the worker.
+class Survey:
+	var _rng:=RandomNumberGenerator.new()
+	var plant:Callable
+
+	func _init(emit:Callable) -> void:
+		plant=emit
+
+static func green_space(b,center:Vector2,region:String) -> void:
+	for col:float in [-1.,1.]:
+		var x:float=center.x+col*b._rng.randf_range(2.15,3.75)
+		var z:float=center.y+b._rng.randf_range(-1.6,1.6)
+		var s:float=b._rng.randf_range(.85,1.48)
+		tree(b,x,z,s,region)
+		if b is Survey:
+			# Four understory tufts draw one of five pigments below.
+			for n in 4:b._rng.randi_range(0,4)
+			continue
+		# The canopy casts its own shadow. Never stamp a flattened crown
+		# onto the grass, even on presets without distant shadows.
+		b.solids.append(Rect2(x-.2,z-.2,.4,.4))
+		for n in 4:
+			var angle:=n*1.66+x*.61+z*.45
+			var distance:=.57+.14*sin(angle*2.47)
+			var height:=.36+.27*(.5+.5*cos(angle*1.37))
+			var base:=Vector3(x+distance*cos(angle),height*.39,z+distance*sin(angle))
+			spray(b,base,Vector3(.82+height*.47,height,.73),-angle+.37,b._pick(b.LEAVES))
+
+static func canopy() -> Mesh:
+	prepare()
 	return leaf
 
 static func cluster() -> Mesh:
@@ -142,10 +101,10 @@ static func cluster() -> Mesh:
 	garden_leaf=st.commit()
 	return garden_leaf
 
-static func palette(district:String,rng:RandomNumberGenerator) -> Array:
-	if district.begins_with("jp-") and rng.randf()<.45:return PALETTES[3]
-	if district.begins_with("ca-") and rng.randf()<.43:return PALETTES[4]
-	return STREET[rng.randi_range(0,2)]
+static func palette(district:String,rng:RandomNumberGenerator) -> int:
+	if district.begins_with("jp-") and rng.randf()<.45:return 3
+	if district.begins_with("ca-") and rng.randf()<.43:return 4
+	return rng.randi_range(0,2)
 
 # A lamp follows the building frontage. The trees on the cross street
 # follow its own road mask, independently of those horizontal streets.
@@ -161,6 +120,10 @@ static func avenues(b,origin:Vector2,places:Array,district:String,sides:int,wide
 			var at:=p+Vector2(side*(14.30 if widened else 14.93),offset)
 			if avenue:
 				if places.any(func(lot):return lot.kind in ["restaurant","parking"] and not Parking.nearby(lot,at).is_empty()):continue
+				# A widened street leaves only 1.3 m to some restaurant walls.
+				# Reserve a walkable path from the front door to the side bays
+				# beyond the tree grate, including in the distant tree survey.
+				if widened and places.any(func(lot):return lot.kind=="restaurant" and Parking.envelope(lot).grow(1.4).has_point(at)):continue
 			else:
 				# Where this avenue ends, the undeveloped strip between two
 				# rows of houses becomes a garden rather than an empty road.
@@ -179,10 +142,10 @@ static func avenues(b,origin:Vector2,places:Array,district:String,sides:int,wide
 static func verge(b,at:Vector2,side:float,district:String,avenue:bool) -> void:
 	var x:=at.x
 	var z:=at.y
-	if avenue:
-		b._box(x,.051,z,.918,.11,1.49,b.INK)
-		b._box(x,.113,z,.84,.025,1.39,"6a4833")
-		if b.relay_trees:
+	if not b is Survey:
+		if avenue:
+			b._box(x,.051,z,.918,.11,1.49,b.INK)
+			b._box(x,.113,z,.84,.025,1.39,"6a4833")
 			# A narrow metal collar and evergreen ground cover. Keep the
 			# sidewalk, door openings and street parking entirely clear.
 			for s:float in [-1.,1.]:
@@ -190,12 +153,12 @@ static func verge(b,at:Vector2,side:float,district:String,avenue:bool) -> void:
 				b._box(x,.122,z+.72*s,.84,.043,.046,"65635450")
 				spray(b,Vector3(x+.061*s,.241,z+.437*s),Vector3(.641,.499,.552),s*.32,"93ae3e" if s<0 else "769736")
 				spray(b,Vector3(x-.202*s,.186,z+.499*s),Vector3(.434,.319,.411),s*.426,"577b35")
-	else:
-		for s:float in [-1.,1.]:
-			b._crown(x-.434*side,.235,z+.79*s,1.36,.867,1.236,"799533" if s<0. else "57802f")
+		else:
+			for s:float in [-1.,1.]:
+				b._crown(x-.434*side,.235,z+.79*s,1.36,.867,1.236,"799533" if s<0. else "57802f")
 	var scale:float=b._rng.randf_range(1.04,1.35) if avenue else b._rng.randf_range(1.2,1.58)
 	tree(b,x,z,scale,district,.12 if avenue else 0.,Vector2(side if avenue else side*.14,0.))
-	b.solids.append(Rect2(x-.19,z-.19,.38,.38))
+	if not b is Survey:b.solids.append(Rect2(x-.19,z-.19,.38,.38))
 
 static func branch(block,a:Vector3,b:Vector3,r:float,bark:Color) -> void:
 	var arm:=b-a
@@ -208,8 +171,9 @@ static func spray(block,p:Vector3,size:Vector3,turn:float,tone:String) -> void:
 
 static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune:=Vector2.ZERO,street_side:=0.) -> void:
 	var rng:RandomNumberGenerator=block._rng
-	var colors:=palette(district,rng)
-	var rich:bool=block.relay_trees
+	var selection:=palette(district,rng)
+	var colors:Array
+	if not block is Survey:colors=STREET[selection] if selection<3 else PALETTES[selection]
 	var base:=Vector3(x,bed,z)
 	var narrow:=bed>.5 # Raised beds sit beside the showroom canopy.
 	var turn:=rng.randf()*TAU
@@ -217,32 +181,32 @@ static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune
 	var lean:=Vector3(cos(turn),0.,sin(turn))*(.044 if narrow else .117)+bias*.16
 	var fork:=base+(lean+Vector3.UP*2.11)*scale
 	var thick:=.282*scale
-	var pigment:String=block._pick(["67422e","806044","795138","574034"])
-	var bark:=Color(Color(pigment).srgb_to_linear(),120./255.)
-	branch(block,base,fork,thick,bark)
-	if street_side:
-		# Keep the canopy and sign clear on the inside. One mature bough
-		# reaches over the walkway. It shares the existing two instancers.
-		# The fixed points line up with the smaller twigs in the Relay bake.
-		var rising:=base+Vector3(street_side*.864,5.618,-.938)
-		var elbow:=base+Vector3(street_side*1.41,7.41,-1.85)
-		var tip:=base+Vector3(street_side*3.92,5.05,-3.09)
-		if rich:
+	var bark_index:=rng.randi_range(0,BARK.size()-1)
+	var bark:=Color.BLACK if block is Survey else Color(Color.hex(BARK[bark_index]).srgb_to_linear(),120./255.)
+	var columnar:=narrow or selection==1 and rng.randf()<.58
+	if not block is Survey:
+		branch(block,base,fork,thick,bark)
+		if street_side:
+			# Keep the canopy and sign clear on the inside. One mature bough
+			# reaches over the walkway. It shares the existing two instancers.
+			# The fixed points line up with the smaller twigs in the Relay bake.
+			var rising:=base+Vector3(street_side*.864,5.618,-.938)
+			var elbow:=base+Vector3(street_side*1.41,7.41,-1.85)
+			var tip:=base+Vector3(street_side*3.92,5.05,-3.09)
 			# The first baked shoot starts 36% along this arc. Bend the
 			# supporting wood directly into that fork to open up the sky.
 			rising+=Vector3(street_side*.299,-.117,-.154)
 			elbow=elbow.lerp(tip,.36)
-		branch(block,fork,rising,thick*.61,bark)
-		branch(block,rising,elbow,thick*.502,bark)
-		branch(block,elbow,tip,thick*.43,bark)
-		for j in 5:
-			var a:=j*1.47
-			var bud:=tip+Vector3(cos(a)*.86,.69+.26*sin(a*2.),sin(a))
-			if rich:bud+=Vector3(street_side*.321,.186+.103*cos(a),-.127)
-			branch(block,tip,bud,thick*.3,bark)
-			spray(block,bud,Vector3(1.614,1.658,1.472) if rich else Vector3(2.04,1.32,1.9),a,colors[1+j%3])
-			spray(block,bud+Vector3.UP*.61,Vector3(2.23,1.18,1.79),a+.46,colors[3+j%2])
-		if rich:
+			branch(block,fork,rising,thick*.61,bark)
+			branch(block,rising,elbow,thick*.502,bark)
+			branch(block,elbow,tip,thick*.43,bark)
+			for j in 5:
+				var a:=j*1.47
+				var bud:=tip+Vector3(cos(a)*.86,.69+.26*sin(a*2.),sin(a))
+				bud+=Vector3(street_side*.321,.186+.103*cos(a),-.127)
+				branch(block,tip,bud,thick*.3,bark)
+				spray(block,bud,Vector3(1.614,1.658,1.472),a,colors[1+j%3])
+				spray(block,bud+Vector3.UP*.61,Vector3(2.23,1.18,1.79),a+.46,colors[3+j%2])
 			# This outer leader curves over the small twigs at the top of
 			# the tree and casts a broken shadow around the sign, leaving
 			# the sight line to both faces clear at eye level.
@@ -271,18 +235,15 @@ static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune
 				var seedling:=base+Vector3(street_side*(.45+.536*side),.124+.054*sin(j),-3.034+j*.466)
 				spray(block,seedling,Vector3(.737,.444,.654),j*2.3,"85a52f" if j%3 else "558130")
 			spray(block,base+Vector3(street_side*.345,.169,.564),Vector3(.793,.678,.662),1.94,"87ae39")
-	for i in 3:
-		var a:=turn+TAU*i/3.
-		var root:=base+Vector3(cos(a),-.034,sin(a))*.232*scale
-		branch(block,base.lerp(fork,.123),root,thick*.59,bark)
-	var columnar:=narrow or colors==STREET[1] and rng.randf()<.58
-	if rich:
-		# Broadleaf streets lean gold on exposed tips, blue-green in
-		# the hollows. Respect the original regional bloom and fall tones.
-		if colors==STREET[0]:colors=["32503b","4d7848","799e42","a3b541","cdcd48"]
-		elif colors==STREET[1]:colors=["23413a","3b7050","679544","89a837","bdc349"]
-		elif colors==STREET[2]:colors=["354d2c","678036","86a036","aab447","d0c745"]
+		for i in 3:
+			var a:=turn+TAU*i/3.
+			var root:=base+Vector3(cos(a),-.034,sin(a))*.232*scale
+			branch(block,base.lerp(fork,.123),root,thick*.59,bark)
 	if columnar and bias==Vector3.ZERO:
+		if block is Survey:
+			var width:=(1.03 if narrow else 2.37)*scale
+			block.plant.call(Vector2(x,z),Vector3(width,bed+5.31*scale,width*(1.56 if narrow else .88)),Color.hex(CROWN[selection]),-1)
+			return
 		# A columnar evergreen with broad, tiered lower boughs.
 		branch(block,fork,fork+Vector3.UP*(2.68*scale),thick*.54,bark)
 		for i in 5:
@@ -298,47 +259,55 @@ static func tree(block,x:float,z:float,scale:float,district:String,bed:=0.,prune
 	# Vary crown height, branching angles and leading direction together.
 	# Use the tree's existing rotation so neighbouring addresses are stable.
 	var rise:=sin(3.97*turn)
-	if rich and not street_side:
+	if not street_side:
 		high+=Vector3(.231*cos(turn),.44*rise+.088,.36*sin(turn))*scale
 		spread*=1.068-.122*rise
+	if block is Survey:
+		# A spread and a leader drawn above followed by a height and
+		# a reach for each of four limbs. Keep the next trunk identical.
+		if columnar:rng.state=before
+		else:
+			for i in 8:rng.randf()
+		var width:=3.45*spread
+		var height:=high.y+.99*scale
+		if street_side:height=maxf(height,7.32)
+		# Positive / negative pruning bends avenue crowns toward the road.
+		var form:=-2 if prune.x<-.5 else -3 if prune.x>.5 else 0
+		# Reserve the low half of each signed form for its exact turn.
+		block.plant.call(Vector2(x,z),Vector3(width,height,width*.95),Color.hex(CROWN[selection]),form-turn/(TAU*2.1))
+		return
 	branch(block,fork,high,thick*.72,bark)
 	for j in 4:
 		var angle:=turn+1.66*j
-		if rich:angle+=.261*sin(turn*3.+j*1.63)
+		angle+=.261*sin(turn*3.+j*1.63)
 		var ray:=Vector3(cos(angle),0.,sin(angle))
 		var joint:=fork.lerp(high,.024+j*.078)
 		var aim:=ray+bias*maxf(0.,.37-ray.dot(bias)*.81)
 		var end:=joint+aim*spread+Vector3.UP*rng.randf_range(.76,1.17)*scale
-		if rich:
-			end+=(aim*.287*cos(4.47*angle)+Vector3.UP*(.19+.23*sin(2.98*angle)+.178*rise))*scale
+		end+=(aim*.287*cos(4.47*angle)+Vector3.UP*(.19+.23*sin(2.98*angle)+.178*rise))*scale
 		var shoulder:=joint.lerp(end,.52)+Vector3.UP*.136*scale
-		if rich:shoulder+=ray.cross(Vector3.UP)*.171*scale*sin(3.2*angle)
+		shoulder+=ray.cross(Vector3.UP)*.171*scale*sin(3.2*angle)
 		branch(block,joint,shoulder,thick*.57,bark)
 		branch(block,shoulder,end,thick*.357,bark)
 		var span:=rng.randf_range(1.55,1.969)*spread
-		if rich:
-			var sideways:=ray.cross(Vector3.UP)
-			var twig:=end.lerp(high,.364)+sideways*spread*(.796+.23*sin(4.*angle))
-			branch(block,shoulder,twig,thick*.279,bark)
-			if j%2==1:
-				# Continue both inner shoots into the adjoining crowns so
-				# the tips stay attached even in the more open silhouettes.
-				var node:=fork.lerp(twig,.372)+sideways*.103*scale
-				branch(block,base.lerp(fork,.93),node,thick*.389,bark)
-				branch(block,node,twig,thick*.167,bark)
-			spray(block,twig,Vector3(span*.668,span*.736,span*.641),angle+.69,colors[2+j%2])
-			spray(block,end,Vector3(span,span*.852,span*.859),angle,colors[1+j%2])
-			# Keep the outside of each crown a loose group of sprays and
-			# let some of the secondary branches show through from below.
-			var bud:=end+Vector3.UP*span*(.29+.087*rise)+aim*span*.113-sideways*span*.109
-			branch(block,end,bud,thick*.164,bark)
-			spray(block,bud,Vector3(span*.783,span*.748,span*.712),-angle,colors[3+j%2])
-			continue
-		spray(block,end,Vector3(span,span*.75,span*.91),angle,colors[1+j%2])
-		var bud:=end+Vector3.UP*span*.313+aim*span*.116
-		spray(block,bud,Vector3(span*.872,span*.674,span*.757),-angle,colors[2+j%2])
+		var sideways:=ray.cross(Vector3.UP)
+		var twig:=end.lerp(high,.364)+sideways*spread*(.796+.23*sin(4.*angle))
+		branch(block,shoulder,twig,thick*.279,bark)
+		if j%2==1:
+			# Continue both inner shoots into the adjoining crowns so
+			# the tips stay attached even in the more open silhouettes.
+			var node:=fork.lerp(twig,.372)+sideways*.103*scale
+			branch(block,base.lerp(fork,.93),node,thick*.389,bark)
+			branch(block,node,twig,thick*.167,bark)
+		spray(block,twig,Vector3(span*.668,span*.736,span*.641),angle+.69,colors[2+j%2])
+		spray(block,end,Vector3(span,span*.852,span*.859),angle,colors[1+j%2])
+		# Keep the outside of each crown a loose group of sprays and
+		# let some of the secondary branches show through from below.
+		var bud:=end+Vector3.UP*span*(.29+.087*rise)+aim*span*.113-sideways*span*.109
+		branch(block,end,bud,thick*.164,bark)
+		spray(block,bud,Vector3(span*.783,span*.748,span*.712),-angle,colors[3+j%2])
 	var tip:=high+Vector3(-.22*spread,.69*scale,.26*spread)
-	if rich:branch(block,high,tip,thick*.217,bark)
+	branch(block,high,tip,thick*.217,bark)
 	spray(block,high,Vector3(spread*2.27,scale*2.14,spread*2.12),turn,colors[3])
 	spray(block,tip,Vector3(spread*1.36,scale*1.04,spread*1.45),turn+.44,colors[4])
 	if columnar:rng.state=before

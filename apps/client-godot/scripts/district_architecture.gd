@@ -2,16 +2,18 @@ extends RefCounted
 ## Generated commercial buildings and unoccupied residential streets.
 ## The geometry joins the existing city
 ## batches, with one readable sign only where the player can actually enter.
+const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const Tag=Surfaces.Tag
 const Residences=preload("res://scripts/street_residences.gd")
 enum Form {ATELIER, DECO, ARCADE, WORKS, LINER, COURT}
 const MILK:="fff0d3"
-const IRON:="263c46"
-const BRASS:="e3ac5b"
+const IRON:="263c46"+Tag.METAL
+const BRASS:="e3ac5b"+Tag.METAL
 const VERMILION:="bc5240"
-const OAK:="86523e"
-const TILE:="bf6043"
-const LAMP:="ffda81"
-const SLATE:="405066"
+const OAK:="86523e"+Tag.WOOD
+const TILE:="bf6043"+Tag.TILE
+const LAMP:="ffda81"+Tag.LAMP
+const SLATE:="405066"+Tag.SLATE
 var b
 var form:int
 var side:float
@@ -23,6 +25,7 @@ var trim:String
 var glass:String
 var wall:String
 var light:String
+var lit:bool
 var business:=false
 
 static func profile(place:Dictionary,region:String) -> int:
@@ -53,7 +56,8 @@ func _init(block,place:Dictionary,region:String,p:Vector3,into:float,body:String
 	trim=accent
 	glass=pane
 	business=place.kind=="restaurant"
-	light=LAMP if place.get("lit",false) else "eac98b"
+	lit=place.get("lit",false)
+	light=LAMP if lit else "eac98b"+Tag.CLEAR
 
 # Local frontage coordinates, so shutters, canopies and trusses mirror
 # cleanly across either side of the block and both approaches.
@@ -92,28 +96,28 @@ func skyline() -> void:
 			for s in [-1.,1.]:
 				slope(0,step+.51,-3.38+s*1.86,12.82,.21,3.91,TILE,.299*s)
 				for i in 4:
-					slope(0,step+.17+i*.269,-3.38+s*(3.37-.89*i),12.88,.081,.17,"df8551",.299*s)
+					slope(0,step+.17+i*.269,-3.38+s*(3.37-.89*i),12.88,.081,.17,"df8551"+Tag.TILE,.299*s)
 				part(s*4.67,step+.76,-4.22,.66,1.66,.87,MILK)
 				part(s*4.67,step+1.66,-4.22,.86,.21,1.05,TILE)
-			part(0,step+1.106,-3.38,12.98,.143,.246,"9d4835")
+			part(0,step+1.106,-3.38,12.98,.143,.246,"9d4835"+Tag.TILE)
 		Form.WORKS:
 			# Clerestory roof with north-light sawteeth and galvanized trim.
 			for bay in range(-1,2):
 				var x:float=bay*3.89
 				part(x,step+.405,-3.38,3.86,.856,6.42,IRON)
-				part(x,step+.462,-.148,3.41,.509,.108,"67909e")
+				part(x,step+.462,-.148,3.41,.509,.108,Surfaces.swatch("67909e",Surfaces.CLEAR))
 				for k in [-1,0,1]:part(x+k*.85,step+.46,-.064,.059,.534,.08,IRON)
 				for k in 4:
-					part(x-1.458+k*.972,step+.772,-3.38,.976,.982-.264*k,6.38,"3c5360")
+					part(x-1.458+k*.972,step+.772,-3.38,.976,.982-.264*k,6.38,"3c5360"+Tag.METAL)
 				part(x,step+1.136,-3.38,3.97,.141,6.72,IRON,.153)
-			part(-5.21,step+1.43,-4.82,.73,2.87,.81,"8a463b")
+			part(-5.21,step+1.43,-4.82,.73,2.87,.81,"8a463b"+Tag.BRICK)
 			part(-5.21,step+2.92,-4.82,.87,.21,.97,"c17b5e")
 		Form.LINER:
 			# Wraparound stainless eaves and a setback rooftop lantern.
-			part(0,step+.11,-3.38,12.73,.255,7.09,"9ba6ad")
+			part(0,step+.11,-3.38,12.73,.255,7.09,Surfaces.swatch("9ba6ad",Surfaces.METAL))
 			part(0,step+.298,-3.38,12.95,.164,7.36,trim)
-			part(0,step+.452,-3.38,13.09,.146,7.44,"d4d9d2")
-			part(0,step+.85,-3.61,8.1,.722,3.72,"557987")
+			part(0,step+.452,-3.38,13.09,.146,7.44,Surfaces.swatch("d4d9d2",Surfaces.METAL))
+			part(0,step+.85,-3.61,8.1,.722,3.72,Surfaces.swatch("557987",Surfaces.LAMP if lit else Surfaces.CLEAR))
 			part(0,step+1.26,-3.61,8.48,.16,4.16,MILK)
 			for i in 9:part(-4.+i,step+.84,-1.74,.093,.74,.086,IRON)
 		Form.COURT:
@@ -180,7 +184,7 @@ func fascia(place:Dictionary) -> void:
 				var stripes:=7 if form==Form.ATELIER else 1
 				var span:=2.214/stripes
 				for j in stripes:
-					var tone:=trim if j%2==0 else MILK
+					var tone:=(trim.left(6) if j%2==0 else MILK)+Tag.FABRIC
 					var px:=x+(j+.5)*span-1.107
 					slope(px,2.496,.527,span,.106,1.086,tone,.318)
 					part(px,2.259,1.02,span,.184,.076,tone)
@@ -193,13 +197,13 @@ func fascia(place:Dictionary) -> void:
 				part(x,1.15,.19,w,.048,.054,IRON)
 				part(x+1.129,1.362,.118,.111,2.706,.285,IRON)
 			Form.LINER:
-				for j in 3:part(x,.22+j*.11,.138,2.21,.072,.167,"acb7b6")
+				for j in 3:part(x,.22+j*.11,.138,2.21,.072,.167,"acb7b6"+Tag.METAL)
 			Form.COURT:
 				for j in [-1.,1.]:part(x+j*.985,1.46,.157,.147,2.48,.195,OAK)
 				for j in 4:part(x-.65+j*.434,1.08,.2,.052,.87,.081,IRON)
 	match form:
 		Form.ATELIER,Form.ARCADE:
-			slope(-2.78,2.565,.43,1.662,.122,.821,trim,.18)
+			slope(-2.78,2.565,.43,1.662,.122,.821,trim.left(6)+Tag.FABRIC,.18)
 		Form.DECO:
 			for j in range(3):
 				part(-2.78,2.481+j*.089,.625,2.298-j*.274,.077,1.32-j*.122,BRASS if j==1 else IRON)
@@ -207,7 +211,7 @@ func fascia(place:Dictionary) -> void:
 			slope(0,2.516,.614,12.461,.125,1.354,IRON,.168)
 			for x in [-5.88,-1.785,2.894,5.86]:slope(x,2.243,.492,.094,.102,1.098,IRON,-.43)
 		Form.LINER:
-			for i in 3:part(0,2.46+i*.102,.614,12.57,.095,1.272+i*.033,light if i==1 else "b1babc")
+			for i in 3:part(0,2.46+i*.102,.614,12.57,.095,1.272+i*.033,light if i==1 else "b1babc"+Tag.METAL)
 			for i in 3:part(-5.907+i*.162,1.369,.17,.086,2.101,.204,light if i==1 else trim)
 		Form.COURT:
 			part(0,2.582,.36,12.558,.181,.864,OAK)

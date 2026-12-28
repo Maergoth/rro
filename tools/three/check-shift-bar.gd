@@ -76,11 +76,11 @@ func check_profiles() -> void:
 
 func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	var hud=game.current_floor.floor_hud
-	var open:=game.shift_bar.actions.get_node("HudLayout") as Button
+	assert(not game.shift_bar.actions.has_node("HudLayout"))
 	hud.layouts.path="user://shift-hud-drill.json"
 	hud.layouts.read()
 	hud.apply_layout()
-	open.pressed.emit()
+	hud._sheet("hud_editor")
 	await frame("hud-edit")
 	var editor:=hud.sheet as Editor
 	assert(is_instance_valid(editor) and hud.input_blocked() and editor.roles.size()==7)
@@ -134,14 +134,14 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	game.current_role_id="manager"
 	hud.refresh(game.latest_snapshot)
 	hud._input(strip)
-	open.pressed.emit()
+	hud._sheet("hud_editor")
 	editor=hud.sheet
 	editor._reset()
 	editor._input(escape)
 	await frame("hud-canceled")
 	assert(hud.profile==fresh.profiles.manager and hud.profile.physical.scale==110)
 	hud._input(strip)
-	open.pressed.emit()
+	hud._sheet("hud_editor")
 	editor=hud.sheet
 	editor._reset()
 	editor._save()
@@ -154,13 +154,15 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 func check_rush(active:Dictionary) -> void:
 	var hud=game.current_floor.floor_hud
 	var previous:=root.size
+	var canvas:=root.content_scale_size
 	var muted:=AudioServer.is_bus_mute(0)
 	AudioServer.set_bus_mute(0,true)
 	hud.layouts.read()
 	game.current_role_id="server"
 	# Replay the assigned and covered snapshots while both meters are low.
 	for width in [1280,3840]:
-		if DisplayServer.get_name()!="headless":root.size=Vector2i(width,width*9/16)
+		root.size=Vector2i(width,width*9/16)
+		if DisplayServer.get_name()=="headless":root.content_scale_size=root.size
 		var rush:Dictionary=active.duplicate(true)
 		var presence:Dictionary=rush.presences[0]
 		presence.roleId="server"
@@ -184,11 +186,60 @@ func check_rush(active:Dictionary) -> void:
 		assert(not cue.get_global_rect().intersects(hud.info.get_global_rect()))
 		assert(hud.get_global_rect().encloses(cue.get_global_rect()))
 		assert(hud.room.motion.energy==17 and hud.data.vitals.mental==22)
-	if DisplayServer.get_name()!="headless":root.size=previous
+	root.content_scale_size=canvas
+	root.size=previous
 	game.current_role_id="manager"
 	game.on_realtime_snapshot(active)
 	AudioServer.set_bus_mute(0,muted)
 	print("Verified saved server HUD with low health, silent handoff and recovery prompt.")
+
+func check_header_layouts() -> void:
+	var bar=game.shift_bar
+	var old_size:=root.content_scale_size
+	var window_size:=root.size
+	var original:Array=game.bootstrap.character.web
+	game.bootstrap.character.web=[{"role":"manager","key":"hire","rank":3,"xp":312,"points":2},
+		{"role":"host-busser","key":"host","rank":2,"xp":290,"points":0}]
+	bar.growth.second=-1
+	bar.refresh()
+	for area in [Vector2i(3840,2160),Vector2i(1280,720),Vector2i(800,450),Vector2i(1600,900)]:
+		if DisplayServer.get_name()=="headless":root.size=area
+		root.content_scale_size=area
+		for i in 4:await process_frame
+		assert(game.size.is_equal_approx(Vector2(area)))
+		assert(game.get_global_rect().grow(1.).encloses(bar.flyout.get_global_rect()))
+		for action in bar.flyout.find_children("*","Button",true,false):
+			if action.is_visible_in_tree():assert(game.get_global_rect().grow(1.).encloses(action.get_global_rect()),action.text)
+		var edge:=0.
+		for child in bar.row.get_children():
+			if not child.visible:continue
+			var rect:Rect2=child.get_global_rect()
+			assert(rect.position.x>=edge and rect.end.x<=area.x+1.,str(child.name))
+			if child is Button:assert(rect.size.y>=29.,str(child.name))
+			edge=rect.end.x
+		if bar.title.visible:
+			assert(bar.title.size.x>=89. and bar.title.tooltip_text and bar.title.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+		assert(bar.clock.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+		if area.x>=1280:
+			assert(bar.growth.visible and bar.growth.bonus.size.x>=45)
+			assert(bar.growth.bonus.tooltip_text.contains("XP") and bar.growth.bonus.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+			for track in bar.growth.tracks:
+				assert(track.visible and track.tooltip_text.contains("Rank") and track.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+		if area.x==800:assert(not bar.growth.visible and not bar.regional.visible)
+		if DisplayServer.get_name()=="headless":
+			for target in [bar.title,bar.growth.bonus,bar.inventory_button,bar.toggle]:
+				if not target.is_visible_in_tree():continue
+				var mouse:=InputEventMouseMotion.new()
+				mouse.position=target.get_global_rect().get_center()
+				mouse.global_position=mouse.position
+				root.push_input(mouse,true)
+				assert(root.gui_get_hovered_control()==target,str(target.name))
+	root.content_scale_size=old_size
+	if DisplayServer.get_name()=="headless":root.size=window_size
+	game.bootstrap.character.web=original
+	bar.growth.second=-1
+	bar.refresh()
+	print("Verified live skill readouts, hover targets and service buttons at 800, 1280, 1600 and 3840 logical widths.")
 
 func inventory_check() -> void:
 	var bar=game.shift_bar
@@ -251,6 +302,7 @@ func run() -> void:
 	strip.keycode=KEY_TAB
 	hud._input(strip)
 	await frame("tools")
+	await check_header_layouts()
 	assert(bar.actions.is_visible_in_tree() and not hud.looking)
 	assert(not game.training_button.is_visible_in_tree() and game.prep_strip.is_visible_in_tree())
 	assert(hud._orb_hovered(hud.get_local_mouse_position()))

@@ -841,7 +841,7 @@ func _bar_stock(row:Control,item:Dictionary,edit:bool) -> void:
 	var demand:Dictionary=item.get("demand",{})
 	var affected:=not demand.is_empty()
 	var shortfall:=int(demand.get("shortMl",0))
-	var info:="%d ml open   ·   %d in reserve"%[item.available,int(item.reserve/item.unitMl)]
+	var info:="%d / %d ml   ·   %d spare packs"%[item.available,item.unitMl,int(item.reserve/item.unitMl)]
 	var units:=int(demand.get("units",0))
 	if affected:
 		var action:="Load at well" if not shortfall else "%d ml short"%shortfall
@@ -858,19 +858,20 @@ func _bar_stock(row:Control,item:Dictionary,edit:bool) -> void:
 		_label(row,Rect2(16,2,270,60),item.label,19,INK,780)
 		_label(row,Rect2(288,2,357,60),info,17,MID)
 	if item.incoming:
-		var shipment:="%d on the way"%int(item.incoming/item.unitMl)
+		var shipment:="%d ml on the way"%int(item.incoming)
 		if units:shipment+="   ·   Need %d more"%units
 		_label(row,Rect2(649,2,352,60),shipment,17,RED if units else SEA,720,RIGHT)
 		return
 	var fill:=mini(units,12-int(item.reserve/item.unitMl))
 	for n in [1,fill if fill>1 else 3]:
-		var cost:int=int(item.cents)*n
+		var cost:int=int(item.cents)*n-int(item.get("creditCents",0))
 		var suggested:bool=units>0 and n==fill
 		var b:=_button(row,Rect2(657 if n==1 else 836,9,171,47),"+%d   ·   %s"%[n,_money(cost)],
 			_request.bind("barStock",{"item":item.id,"count":n},"Ordered   ·   Arrives in one minute"),
 			HONEY if suggested else SEA,INK if suggested else WHITE,17)
 		b.disabled=not edit or state.summary.treasuryCents<cost or item.reserve+n*item.unitMl>12*item.unitMl
 		b.tooltip_text="%d ml each"%item.unitMl
+		if item.get("creditMl"):b.tooltip_text+="\nIncludes credit for %d ml already paid for."%item.creditMl
 		if suggested:b.tooltip_text+="   ·   Covers waiting drinks" if n==units else "   ·   Fills reserve rack"
 
 func _bar() -> void:

@@ -35,6 +35,14 @@ In GitHub Actions select **Publish Windows playtest → Run workflow** and expli
 4. Confirm publication of the unique prerelease `playtest-<run ID>-<attempt>`. Match the tag and target commit against the validated revision. Check that both EXEs, the CMD counterparts, `RRO-Launcher.ps1`, both Windows ZIPs and their two `.index.gz` files are uploaded with SHA-256 digests. Use tag-specific download links. The GitHub latest stable release can point to a different distribution.
 5. Report the client changes and server changes separately. Coordinate updates to both ends before testing shared features. Reopening the game alone leaves the host running its previous build.
 
+### Checking restaurant gameplay in a Windows client ZIP
+
+On Windows, run `python tools/three/check-packaged-client.py --archive release/share-windows/RRO-Client-Windows.zip` against a trusted build. The check runs the engines from the ZIP. Use a matching checkout with the server compiled so the offline fixture can produce prep and service snapshots.
+
+To test local changes before packaging a release, omit `--archive`. With both engines available in the [Windows build locations](../.github/actions/build-windows/action.yml), the command stages the models, imports both projects and creates a temporary client ZIP under `run/`. It skips the launchers, server package and publication.
+
+Both modes test the extracted games headlessly with temporary profiles. They replay the shift HUD through clock-out and exercise bar tools, tickets, guest service, seats, material maps, lights, shadows and sound events. Check rendered appearance, audible mixing and multiplayer behavior separately.
+
 ### How GitHub selects checks
 
 The [planner](../.github/ci/prior-verification.mjs) compares the pushed commit with the previous branch tip, or the pull request's merge result with its base. It narrows checks only when that base passed CI on a long-lived branch and GitHub returns a complete comparison. A promotion can reuse a full pass on the exact commit. Reusing a smaller run also requires the same base and a passing result for every selected job.

@@ -23,6 +23,97 @@ func capture(at:Vector3,target:Vector3,span:float,file:String) -> void:
 		image.resize(544,408,Image.INTERPOLATE_BILINEAR)
 	assert(image.save_png(path)==OK)
 
+func check_optics(model:Node3D) -> void:
+	var optics=preload("res://scripts/bar_optics.gd")
+	var profiles_of_glass=preload("res://scripts/bar_glass.gd")
+	for shape in profiles_of_glass.SHAPES:
+		var shell:ArrayMesh=profiles_of_glass.shell(shape)
+		assert(shell==profiles_of_glass.shell(shape) and shell.surface_get_material(0)==optics.glass())
+		assert(absf(shell.get_aabb().end.y-profiles_of_glass.SHAPES[shape].back().x)<.001)
+	assert(not profiles_of_glass.shell("mug"))
+	var paint:ShaderMaterial=optics.coat()
+	for level in [0,1,2,3,0,2]:
+		optics.refresh(level)
+		assert(paint.get_shader_parameter("detail")==level)
+		assert((paint.get_shader_parameter("steel_page")!=null)==(level>0))
+		assert((paint.get_shader_parameter("oak_page")!=null)==(level>0))
+		assert((paint.get_shader_parameter("chilled_page")!=null)==(level>=2))
+	optics.refresh(int(Engine.get_meta("rro_video",{}).get("surfaces",2)))
+	var glass:MeshInstance3D=model.get_node("WellGlass")
+	var ice:MeshInstance3D=model.get_node("IceCubes")
+	for mesh in [glass.mesh,ice.mesh,optics.ice_chip()]:
+		assert(mesh.get_surface_count()==1 and mesh.surface_get_material(0)==optics.glass())
+		assert(optics.glass().transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
+		var arrays:Array=mesh.surface_get_arrays(0)
+		var low:=1.
+		var high:=0.
+		for c:Color in arrays[Mesh.ARRAY_COLOR]:
+			low=minf(low,c.a)
+			high=maxf(high,c.a)
+		assert(low<.5 and high<1. and high-low>.2)
+		var p:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+		var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+		for i in range(0,indices.size(),3):
+			var a:=indices[i]
+			var b:=indices[i+1]
+			var d:=indices[i+2]
+			assert((p[d]-p[a]).cross(p[b]-p[a]).dot(normals[a]+normals[b]+normals[d])>0.)
+	assert(ice.mesh==art._cubes(36))
+	var bounds:=ice.mesh.get_aabb()
+	assert(is_equal_approx(bounds.position.y,.024) and bounds.end.y<.11)
+	var profiles:={}
+	for i in 7:
+		var bottle:MeshInstance3D=model.get_node("Bottle%d"%i)
+		assert(bottle.mesh==art._bottle(i) and bottle.mesh.get_surface_count()==1)
+		assert(bottle.mesh.surface_get_material(0)==optics.coat())
+		assert(is_equal_approx(bottle.mesh.get_aabb().end.y,.31))
+		var data:Array=bottle.mesh.surface_get_arrays(0)
+		var uv:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+		assert(uv.has(optics.GLASS) and uv.has(optics.METAL) and uv.has(optics.PAPER))
+		var body:=0.
+		for pt:Vector3 in data[Mesh.ARRAY_VERTEX]:
+			if pt.y>.16 and pt.y<.2:body=maxf(body,Vector2(pt.x,pt.z).length())
+		profiles[roundi(body*10000)]=true
+	assert(profiles.size()>=4)
+	# The mesh cache must retain the actual ice election on rail, tray
+	# and table. Ice follows the liquid as a guest takes a sip.
+	var beverage:={"id":"pop","glass":"tall","color":"9a4530","garnish":""}
+	var vessel:=Glass.new()
+	model.add_child(vessel)
+	vessel.fill_bar(beverage,6,serving_trays)
+	var plain:=vessel.mesh
+	beverage.iceScoops=1
+	vessel.fill_bar(beverage,6,serving_trays)
+	var iced:=vessel.mesh
+	assert(iced!=plain and iced.get_surface_count()==1 and iced.surface_get_array_len(0)>plain.surface_get_array_len(0))
+	assert(preload("res://scripts/bar_glass.gd").make(serving_trays,beverage,6)==iced)
+	beverage.merge({"servedAt":1000,"emptyAt":61000})
+	vessel.fill_with("pop",beverage,31000,serving_trays)
+	assert(vessel.level==3 and vessel.mesh!=iced)
+	beverage.iceScoops=2
+	vessel.fill_bar(beverage,6,serving_trays)
+	assert(vessel.mesh.surface_get_array_len(0)>iced.surface_get_array_len(0))
+	beverage.modifiers=["no ice"]
+	vessel.fill_bar(beverage,6,serving_trays)
+	assert(vessel.mesh.surface_get_array_len(0)==plain.surface_get_array_len(0))
+	vessel.free()
+	var camera:=preload("res://scripts/bar_camera.gd").new()
+	camera._install(model)
+	camera.set_ice(2)
+	var jar:MeshInstance3D=model.get_node("BlenderJar")
+	var closed:=jar.mesh
+	var recipe:={"blendMs":1000,"color":"ffad35"}
+	camera.paint(recipe,.7,-1,Color.WHITE,0.,false,false)
+	assert(jar.mesh==art._jar(false) and glass.visible and camera._mix.visible)
+	for chip in camera._ice:assert(chip.visible and chip.mesh==optics.ice_chip())
+	camera.paint(recipe,.7,-1,Color.WHITE,.5,true,false)
+	assert(jar.mesh==closed and glass.visible)
+	camera.paint(recipe,.7,-1,Color.WHITE,0.,false,false)
+	camera.clear()
+	assert(jar.mesh==closed and not camera._mix.visible)
+	camera._rig.free()
+
 func run() -> void:
 	var stage:=Node3D.new()
 	root.add_child(stage)
@@ -33,6 +124,7 @@ func run() -> void:
 	art.stations["west"]=model.get_meta("rail")
 	assert(model.has_node("BlenderJar") and model.has_node("MixGlass"))
 	for i in 7:assert(model.has_node("Bottle%d"%i))
+	check_optics(model)
 	var shots:=DisplayServer.get_name()!="headless"
 	if shots:
 		var target:=SubViewport.new()

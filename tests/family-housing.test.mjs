@@ -11,7 +11,8 @@ import {createDatabase} from "../dist/server/database.js";
 import {exterior} from "../dist/server/exterior.js";
 import {prepareHome} from "../dist/server/home-layout.js";
 import {accessibleHomes,homeVisit,visitDirectory} from "../dist/server/home-visits.js";
-import {changeHousing,creditShiftIncome,housing,housingOptions,housingSummary,settleHousing} from "../dist/server/housing.js";
+import {cityPresence} from "../dist/server/city-presence.js";
+import {changeHousing,creditShiftIncome,housing,housingCheckout,ensureResidence,housingSummary,settleHousing} from "../dist/server/housing.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {wallet} from "../dist/server/wallet.js";
@@ -28,7 +29,13 @@ function player(db,name){
   const draft={training,creator,car:{bike:true},finishSetup:true,revision:draftRevision(db,id),changes:[]};
   const save=(choices={})=>checkout(db,reg,account,sessionToken,{...draft,...choices},()=>{});
   const visit=(action,extra={})=>homeVisit(db,id,sessionId,{action,ownerId:id,...extra});
-  return {id,sessionToken,save,visit,draft};
+  const approach=(home)=>{
+    const {spawn}=cityPresence(db,id,sessionId,{action:"start",regionId:home.regionId,home:true});
+    const [x,z]=home.parcel.sign;
+    return cityPresence(db,id,sessionId,{action:"presence",regionId:home.regionId,revision:home.parcel.revision,
+      mode:"foot",x,z,y:spawn.y,yaw:spawn.yaw});
+  };
+  return {id,sessionToken,sessionId,save,visit,draft,approach};
 }
 
 test("a new account can choose a family home, with no fee or automatic furniture bonuses",async t=>{
@@ -37,7 +44,7 @@ test("a new account can choose a family home, with no fee or automatic furniture
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   t.after(()=>{server.close();live.stop();db.close()});
-  const {id,sessionToken,draft}=player(db,"Morgan");
+  const {id,sessionToken,draft,approach}=player(db,"Morgan");
   const request=async(path,body)=>{
     const response=await fetch("http://127.0.0.1:"+server.address().port+"/v1/"+path,{
       headers:{"content-type":"application/json",authorization:"Bearer "+sessionToken},
@@ -52,13 +59,15 @@ test("a new account can choose a family home, with no fee or automatic furniture
   const options=listings.filter(row=>row.regionId===regionId&&row.id==="studio");
   assert.equal(options.length,3);
   assert.ok(options.find(o=>o.area==="city").monthlyCents>options.find(o=>o.area===area).monthlyCents);
-  await request("character/checkout",{...draft,housing:{action:"family",regionId,area}});
+  await request("character/checkout",{...draft,housing:{action:"family",regionId,area:"suburb"}});
   const after=await request("bootstrap");
   assert.equal(after.character.homeRegionId,regionId);
   assert.equal(after.character.homeCountryId,"ca");
   assert.equal(after.character.cashCents,before.character.cashCents);
   assert.equal(after.housing.tenure,"family");
-  assert.equal(after.housing.area,area);
+  assert.equal(after.housing.area,"suburb");
+  assert.ok(after.housing.cityLot);
+  approach(after.housing);
   const room=await request("housing/visits",{action:"enter",ownerId:id});
   assert.equal(room.canMove,false);
   assert.equal(room.data.home.siteId,after.housing.siteId);
@@ -80,6 +89,9 @@ test("legacy characters enter a furnished read-only family home and can move wit
   guest.save();
   const ownerId=host.id;
   db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(regionId,ownerId);
+  ensureResidence(db,ownerId,Date.now());
+  assert.throws(()=>host.visit("enter"),/Walk onto this property/);
+  host.approach(housingSummary(db,ownerId));
   const first=host.visit("enter");
   const {home,version}=first.data;
   assert.equal(home.regionId,regionId);
@@ -87,12 +99,11 @@ test("legacy characters enter a furnished read-only family home and can move wit
   const code=visitDirectory(db,guest.id).code;
   assert.throws(()=>host.visit("grant",{code,access:"key",canMove:true}),{status:403});
   host.visit("grant",{code,access:"key"});
-  const friend=guest.visit("enter",{ownerId});
-  assert.equal(friend.canMove,false);
-  assert.deepEqual(friend.data.home.parents,home.parents);
-  assert.ok(friend.people.every(p=>!p.canMove));
-  assert.throws(()=>guest.visit("save",{ownerId,visitId:friend.visitId,layout:home.layout,version}),{status:403});
-  assert.throws(()=>exterior(db,ownerId,"home",home.siteId,{}),{status:403});
+  assert.throws(()=>guest.visit("enter",{ownerId}),/Walk through the door/);
+  assert.equal(first.canMove,false);
+  assert.equal(first.data.home.parents.length,2);
+  assert.throws(()=>guest.visit("save",{ownerId,visitId:first.visitId,layout:home.layout,version}),/Walk onto this property/);
+  assert.throws(()=>exterior(db,ownerId,"home",home.siteId,{},undefined,host.sessionId),{status:403});
   const act=(action,values={})=>changeHousing(db,ownerId,{action,version,regionId,...values});
   assert.throws(()=>act("sell"),{status:409});
   assert.throws(()=>act("save",{layout:home.layout}),{status:403});
@@ -104,54 +115,49 @@ test("legacy characters enter a furnished read-only family home and can move wit
   assert.deepEqual(own.inventory,[]);
   assert.deepEqual(own.home.layout.objects,[]);
   assert.equal(accessibleHomes(db,guest.id).length,0);
-  assert.throws(()=>guest.visit("sync",{ownerId,visitId:friend.visitId}),{status:403});
+  assert.throws(()=>guest.visit("sync",{ownerId,visitId:first.visitId}),{status:403});
   assert.equal(creditShiftIncome(db,ownerId,10000),0);
   assert.equal(host.visit("enter").data.home.siteId,own.home.siteId);
 });
 
-for(const action of ["rent","buy","build"])test("checkout prices and validates "+action+" in the character transaction",t=>{
+for(const action of ["rent","buy","build","finance"])test("first "+action+" requires a viewing and a fresh, on-site quote",t=>{
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
-  const {id,save}=player(db,"Robin");
-  const listingId=action==="build"?"plot":"studio";
-  const offer=housingOptions(db).listings.find(o=>o.regionId===regionId&&o.area===area&&o.id===listingId);
-  const price=action==="rent"?offer.rentCents:offer.priceCents;
-  const choice={action,listingId,regionId,area,expectedCents:price};
+  const {id,save,approach,sessionId}=player(db,"Robin");
+  const area=action==="build"?"suburb":"city",listingId=action==="build"?"plot":"studio";
+  const offer=housing(db,id,regionId,undefined,area,undefined,undefined,undefined,true).cityListings.find(o=>o.id===listingId);
+  const {parcel,terms}=offer;
+  const price=action==="rent"?offer.rentCents:action==="finance"?terms.downCents:offer.priceCents;
+  const initial={regionId,area,parcel};
   const cash=()=>wallet(db,id).cashCents;
   const funds=value=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(value,id);
   funds(price-1);
-  assert.throws(()=>save({housing:choice}),{status:409});
+  assert.throws(()=>save({housing:{...initial,action,listingId,expectedCents:price}}),{status:409});
   assert.equal(cash(),price-1);
-  funds(price+1100);
-  assert.throws(()=>save({housing:{...choice,expectedCents:price-1}}),{status:409});
-  assert.throws(()=>save({housing:choice,changes:[{kind:"invalid"}]}),{status:400});
+  const viewing={...initial,action:"visit"};
+  assert.throws(()=>save({housing:viewing,changes:[{kind:"invalid"}]}),{status:400});
   assert.equal(housingSummary(db,id),null);
+  save({housing:viewing});
+  const order={...initial,action:action==="rent"?"rent":"buy",listingId,version:0,
+    expectedCents:-price,apartmentFloor:parcel.availableUnits?.[0],
+    ...(action==="finance"?{payment:"loan",loanTotalCents:terms.totalCents}:{})};
+  const confirm=(extra={})=>housingCheckout(db,id,sessionId,{...order,...extra});
+  assert.throws(()=>confirm(),{status:409});
+  approach(initial);
+  assert.throws(()=>confirm(),{status:409});
+  funds(price+1100);
+  assert.throws(()=>confirm({expectedCents:-1}),{status:409});
+  if(action==="finance")assert.throws(()=>confirm({loanTotalCents:1}),{status:409});
+  assert.equal(db.prepare("SELECT count(*) AS n FROM home_loans").get().n,0);
   assert.equal(db.prepare("SELECT count(*) AS n FROM residential_sites").get().n,0);
   assert.equal(cash(),price+1100);
-  save({housing:choice});
-  const home=housing(db,id).home;
+  const home=confirm().home;
   assert.equal(cash(),1100);
   assert.equal(home.tenure,action==="rent"?"rent":"own");
   assert.equal(home.listingId,listingId);
   assert.equal(home.area,area);
   assert.equal(home.regionId,regionId);
-});
-
-test("financed first home is atomic with the rest of checkout and rejects stale quotes",t=>{
-  const db=createDatabase(":memory:",reg);
-  t.after(()=>db.close());
-  const {id,save}=player(db,"Jesse");
-  const offer=housingOptions(db).listings.find(o=>o.regionId===regionId&&o.area===area&&o.id==="studio");
-  const {downCents,totalCents}=offer.terms;
-  const choice={action:"buy",listingId:"studio",regionId,area,expectedCents:downCents,payment:"loan",loanTotalCents:totalCents};
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(downCents+7,id);
-  assert.throws(()=>save({housing:{...choice,loanTotalCents:1}}),{status:409});
-  assert.throws(()=>save({housing:choice,changes:[{kind:"invalid"}]}),{status:400});
-  assert.equal(db.prepare("SELECT count(*) AS n FROM home_loans").get().n,0);
-  assert.equal(wallet(db,id).cashCents,downCents+7);
-  save({housing:choice});
-  assert.equal(housing(db,id).home.loan.balanceCents,totalCents-downCents);
-  assert.equal(wallet(db,id).cashCents,7);
+  if(action==="finance")assert.equal(home.loan.balanceCents,terms.totalCents-terms.downCents);
 });
 
 test("stairs connect two protected floors sharing one inventory, bill and furniture bonus cap",t=>{
@@ -209,6 +215,8 @@ test("stairs connect two protected floors sharing one inventory, bill and furnit
   const emptied=act("move-out");
   assert.equal(emptied.inventory.length,4);
   assert.deepEqual(emptied.bonuses,{});
+  ensureResidence(db,id,Date.now());
+  host.approach(housingSummary(db,id));
   const back=host.visit("enter").data;
   assert.equal(back.home.tenure,"family");
   assert.deepEqual(back.inventory,emptied.inventory);

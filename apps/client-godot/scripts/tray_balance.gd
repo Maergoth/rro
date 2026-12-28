@@ -222,6 +222,7 @@ func _clear_view() -> void:
 	_hide(worker.get("serving"))
 	_hide(worker.get("actor"))
 	_hide(view.interiors.high)
+	_hide(view.get("street_canopy"))
 
 func _process(delta:float) -> void:
 	if not home:return

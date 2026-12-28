@@ -40,6 +40,8 @@ const RT_HINTS := {
 	"reflections":"Hardware RT traces reflections of objects outside your view during shifts and in first-person homes.",
 }
 var layout := Control.new()
+var dock := ScrollContainer.new()
+var content := Control.new()
 var card := Panel.new()
 var done: Button
 var back: Button
@@ -74,15 +76,18 @@ func _ready() -> void:
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	UI.place(self,layout,Rect2(0,0,1600,900))
+	add_child(dock)
+	dock.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dock.follow_focus = true
+	dock.add_child(content)
+	UI.place(content,card,Rect2(0,0,730,816))
 	resized.connect(fit)
 	fit()
-	UI.place(layout,card,Rect2(807,42,730,816))
-	back=UI.back_button(layout,Rect2(84,70,120,52),close)
+	back=UI.back_button(card,Rect2(43,34,130,52),close)
 	var border := UI.box(Color("0b3038"),Color("407176"),39,2)
 	border.shadow_size = 22
 	border.shadow_color = Color("04191e72")
 	card.add_theme_stylebox_override("panel",border)
-	UI.text(card,Rect2(43,21,169,76),"Options",37,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
 	audio_button=UI.button(card,Rect2(210,36,95,48),"Sound",open_mixer,17)
 	UI.skin(audio_button,Color("214a50"),Color("548185"),Color("38656c"),24)
 	audio_button.visible=get_tree().has_group("rro_audio")
@@ -157,6 +162,17 @@ func style_row(key: String,index: int) -> void:
 func fit() -> void:
 	layout.scale = Vector2.ONE * minf(size.x/1600.0,size.y/900.0)
 	layout.position = (size - layout.size*layout.scale)*.5
+	# Keep the entire left half clear, including the drop shadow. On short
+	# windows, scroll vertically instead of shrinking the text to fit.
+	if size.x <= 0 or size.y <= 0:return
+	var bar := dock.get_v_scroll_bar().get_combined_minimum_size().x
+	var factor := minf(maxf(1.,size.y/900.) * Video.ui_scale(), maxf(1.,size.x*.5-bar) / 778.)
+	card.scale = Vector2.ONE * factor
+	card.position = Vector2.ONE * (24. * factor)
+	content.custom_minimum_size.y = ceilf((card.size.y+48.) * factor)
+	var width := minf(floorf(size.x*.5),ceilf(778. * factor) + bar)
+	dock.size = Vector2(width,minf(content.custom_minimum_size.y,size.y))
+	dock.position = Vector2(size.x-width,floorf((size.y-dock.size.y)*.5))
 
 func arrow(row: Control,key: String,signum: int,x: int,h: int) -> Button:
 	var b := UI.button(row,Rect2(x,(h-48)*.5,48,48),"",change.bind(key,signum))
@@ -167,13 +183,13 @@ func arrow(row: Control,key: String,signum: int,x: int,h: int) -> Button:
 func open(preview := true) -> void:
 	pending_renderer = Video.values.renderer
 	show()
-	shade.color = Color("04191eef") if preview else Color("06203436")
-	back.position = Vector2(84,70) if preview else Vector2(51,43)
+	shade.visible = preview
+	shade.color = Color("04191eef")
+	dock.scroll_vertical = 0
 	if preview:
 		scene = preload("res://scripts/graphics_preview.gd").new()
 		UI.place(layout,scene,Rect2(62,42,710,816))
 		samples = scene.samples
-	layout.move_child(back,-1)
 	monitor_time = 0.0
 	switch("Display")
 	tabs[section].grab_focus()
@@ -183,18 +199,20 @@ func open_ui() -> void:
 	ui_editor=preload("res://scripts/hud_editor.gd").new()
 	add_child(ui_editor)
 	layout.hide()
+	dock.hide()
 	shade.hide()
 	ui_editor.setup(get_parent())
 	ui_editor.tree_exiting.connect(func():
 		layout.show()
-		shade.show()
+		dock.show()
+		shade.visible = is_instance_valid(scene)
+		fit()
 		edit_ui.grab_focus())
 
 func open_controls() -> void:
 	if is_instance_valid(controls):return
 	controls=preload("res://scripts/controls_panel.gd").new()
-	card.hide()
-	back.hide()
+	dock.hide()
 	if is_instance_valid(scene):scene.hide()
 	UI.place(layout,controls,Rect2(0,0,1600,900))
 	controls.dismissed.connect(close_controls)
@@ -203,16 +221,15 @@ func close_controls() -> void:
 	controls.hide()
 	controls.queue_free()
 	controls=null
-	card.show()
-	back.show()
+	dock.show()
 	if is_instance_valid(scene):scene.show()
 	controls_button.grab_focus()
 
 func open_mixer() -> void:
 	if is_instance_valid(mixer):return
 	mixer=preload("res://scripts/sound_panel.gd").new()
-	UI.place(layout,mixer,Rect2(0,0,1600,900))
-	layout.move_child(back,-1)
+	UI.place(card,mixer,Rect2(Vector2.ZERO,card.size))
+	card.move_child(back,-1)
 	mixer.dismissed.connect(close_mixer)
 
 func close_mixer() -> void:
@@ -229,10 +246,10 @@ func apply_and_close() -> void:
 		if save_renderer():close()
 		return
 	restart_prompt = Control.new()
-	UI.place(layout,restart_prompt,Rect2(0,0,1600,900))
-	UI.block(restart_prompt,Rect2(0,0,1600,900),Color("03141ccd"))
+	UI.place(card,restart_prompt,Rect2(Vector2.ZERO,card.size))
+	UI.block(restart_prompt,Rect2(Vector2.ZERO,card.size),Color("03141ccd"))
 	var dialog := Panel.new()
-	UI.place(restart_prompt,dialog,Rect2(465,286,670,328))
+	UI.place(restart_prompt,dialog,Rect2(30,244,670,328))
 	dialog.add_theme_stylebox_override("panel",UI.box(Color("0b3038"),Color("508782"),32,2))
 	UI.text(dialog,Rect2(40,23,590,64),"Restart to use %s?"%renderer_label(pending_renderer),32,CREAM,750,CENTER,true)
 	var details := "You’re using %s. Choose Later to switch the next time you launch the game."%renderer_label(Video.current_renderer)
@@ -353,11 +370,11 @@ func switch(tab: String) -> void:
 	reset.text = "Reset " + section.to_lower()
 	refresh()
 	match section:
-		"Quality":hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings."
+		"Quality":hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings. Changes appear immediately."
 		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
 		_:
 			if rows.has("renderer") and (not Video.fsr_available or pending_renderer!=Video.current_renderer):explain("renderer")
-			elif Video.fsr_available:hint.text="Choose an upscaler for the restaurant. Menus stay at display resolution."
+			elif Video.fsr_available:hint.text="Choose an upscaler for the 3D view. Menus stay at display resolution."
 			else:explain("mode")
 
 func refresh() -> void:
@@ -460,7 +477,7 @@ func restore() -> void:
 		"Quality":set_preset("High")
 		"Appearance":
 			Video.reset_appearance()
-			hint.text = "Restored fine outlines, classic cel shading and soft rim light."
+			hint.text = "Restored fine outlines, classic cel shading and no rim light."
 			apply(false)
 		"Display":
 			Video.reset_upscaling()

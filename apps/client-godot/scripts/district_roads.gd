@@ -22,10 +22,6 @@ var cells:=Vector2i.ZERO
 var rows:Array=[]
 var labels:Array=[]
 var protected:={}
-var relay_blocks:={}
-var relay_canopies:={}
-const RELAY_FRONTAGE:=64
-const RELAY_SURFACE:=128
 var access:={}
 var mask:ImageTexture
 var terrain:ImageTexture
@@ -141,7 +137,6 @@ func resolve_cells(places:Array) -> bool:
 		if place.get("kind")=="fishing":front|=4
 		if place.get("kind")=="restaurant":front|=32
 		if place.get("kind") in ["fuel","clinic"]:front|=8|16
-		if place.get("kind")=="fuel":front|=RELAY_FRONTAGE
 		# The lot behind each restaurant and the east quay require the
 		# same connected approach on a legacy street and a surveyed one.
 		if place.get("kind") in ["restaurant","fishing","parking"]:
@@ -238,22 +233,6 @@ func resolve_cells(places:Array) -> bool:
 			zones[4*j+1]=sides
 			zones[4*j+2]=major
 			zones[4*j+3]=corners
-	# Red packs terrain in bits 0–2, junction arms in 3–6 and the
-	# neighborhood finish in bit 7. Navigation still uses the full arms.
-	relay_blocks={}
-	relay_canopies={}
-	for station:Vector2i in protected:
-		if not (int(protected[station])&RELAY_FRONTAGE):continue
-		for x in range(-2,3):
-			for z in range(-2,3):
-				var neighbor:=station+Vector2i(x,z)
-				if neighbor.x<0 or neighbor.y<0 or neighbor.x>=cells.x or neighbor.y>=cells.y:continue
-				var distance_sq:int=x*x+z*z
-				if distance_sq<=2:
-					relay_blocks[neighbor]=true
-					zones[(neighbor.x+neighbor.y*cells.x)*4]|=RELAY_SURFACE
-				# Keep the crowns recognizable through the next intersection.
-				if distance_sq<=5:relay_canopies[neighbor]=true
 	captions.clear()
 	for label:Array in labels:
 		for id in label[7]:
@@ -378,7 +357,11 @@ func water(p:Vector2) -> bool:
 	if not banks:return false
 	var k:=Vector2i((p/BLOCK).floor())
 	if protected.has(k):return false
-	var n:=Vector2i((p*(SAMPLES/BLOCK)).floor()).clamp(Vector2i.ZERO,cells*SAMPLES-Vector2i.ONE)
+	# Use scalar precision for the survey lookup, matching district-lots.ts.
+	# A float32 Vector2 product can round a dry sample into the next wet
+	# column at the exact point found by a vehicle's shoreline search.
+	var scale:=SAMPLES/BLOCK
+	var n:=Vector2i(floori(p.x*scale),floori(p.y*scale)).clamp(Vector2i.ZERO,cells*SAMPLES-Vector2i.ONE)
 	return banks[n.x+n.y*cells.x*SAMPLES]==255 and not contains(p,6.36)
 
 # The atlas also contains water hidden beneath bridges and buildings.
@@ -501,11 +484,12 @@ func _insert_stop(id:int,stop:Array) -> void:
 	navigation.add_point(id,Vector3(p.x,p.y,cost))
 	for i in pair:navigation.connect_points(id,layer+i)
 
-func path(start:Vector2,end:Vector2) -> PackedVector2Array:
+func path(start:Vector2,end:Vector2,connected_only:=false) -> PackedVector2Array:
 	if cells.x<=0 or cells.y<=0:return PackedVector2Array([start,end])
 	if not graph:_build()
 	var a:=_project(start)
 	var b:=_project(end)
+	if connected_only and (not a or not b):return PackedVector2Array()
 	if a[1]==b[1]:return PackedVector2Array([a[0],b[0]])
 	# On a moving radar the start changes every frame. A driver still on
 	# the first leg of this route only needs an updated start point.
@@ -527,6 +511,7 @@ func path(start:Vector2,end:Vector2) -> PackedVector2Array:
 		else:result.append(p)
 	navigation.remove_point(n)
 	navigation.remove_point(n+1)
+	if connected_only and result.is_empty():return result
 	if result.size()<2:return PackedVector2Array([a[0],b[0]])
 	last_path=result
 	return result

@@ -12,6 +12,7 @@ const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
 const Art=preload("res://scripts/vehicle_art.gd")
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 const Bicycle=preload("res://scripts/commute_bicycle.gd")
+const Refueling=preload("res://scripts/refueling.gd")
 const PATH:="/v1/commute"
 const INTERVAL:=1.
 const QUIET_AFTER:=6.
@@ -29,6 +30,7 @@ var waiting:=false
 var departed:=false
 var observing:=false
 var last_point:=Vector2.INF
+var last_height:=0.
 var last_report:=0.
 var next_parking:=0.
 var last_on_foot:=false
@@ -75,17 +77,21 @@ func animate(dt:float) -> void:
 	if departed or not is_instance_valid(street):return
 	build_step()
 	var now:=Time.get_ticks_msec()*.001
+	var expired:=false
 	for id:String in others.keys():
 		var g:Dictionary=others[id]
-		if now-float(g.heard)>QUIET_AFTER:remove(id)
+		if now-float(g.heard)>QUIET_AFTER:
+			remove(id)
+			expired=true
 		else:advance(g,dt,now)
+	if expired:update_occupancy()
 
 ## A player can reach a counter or bank in less than a presence interval.
 ## Finish an in-flight report before moving the next one forward.
 func confirm_walk() -> void:
 	if waiting:await position_reported
 	if departed or not is_instance_valid(street) or street.driving:return
-	if last_on_foot and last_point.is_equal_approx(street.position_2d) and Time.get_ticks_msec()*.001-last_report<INTERVAL:return
+	if last_on_foot and last_point.is_equal_approx(street.position_2d) and is_equal_approx(last_height,street.ground_height()) and Time.get_ticks_msec()*.001-last_report<INTERVAL:return
 	clock=INTERVAL
 	report()
 	if waiting:await position_reported
@@ -124,18 +130,24 @@ func report() -> void:
 	# A passenger sits in the driver's car, so they watch without appearing.
 	var passenger:bool=street.ride!=null and street.ride.rider
 	last_on_foot=mode=="foot" and not passenger
+	last_height=street.ground_height() if last_on_foot else 0.
 	last_vehicle=street.vehicle_sku if mode=="car" and not passenger and not (street.dealer and street.dealer.seated) else ""
 	last_stopped=not last_vehicle.is_empty() and not street.recovering and not street.automatic and not street.arrival and absf(street.speed)<=.05
 	waiting=true
 	var payload:={"action":"presence","regionId":trip.region,
 		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
-		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
+		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys().filter(func(id):return not id.ends_with("/park")),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
 		"stopped":last_stopped}
+	if last_height>0.:payload.y=last_height
+	if last_on_foot and street.get("refuel") and street.refuel.site and street.parking.get("kind")=="street":
+		payload.forecourt=street.refuel.site.id
+		payload.connected=street.refuel.connected
+		payload.trigger=street.refuel.trigger
 	if now>=next_parking:
 		payload.parkingCheck=true
 		next_parking=now+3.
-	if last_on_foot and is_instance_valid(street.get("dining")) and street.dining.near_room():
+	if is_instance_valid(street.get("dining")) and street.dining.near_room():
 		payload.frontRoom=street.dining.place.id
 	if mode=="car" and street.dealer and street.dealer.seated:
 		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
@@ -201,12 +213,37 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	var list:Variant=data.get("players",[])
 	if list is Array:sync(list)
 
+# Leave the existing car in place, including any in-flight model import.
+# The owner's pedestrian still has their normal player id and nameplate.
+func rekey_car(from:String,to:String) -> void:
+	var car:Dictionary=others[from]
+	others.erase(from)
+	others[to]=car
+	car.id=to
+	var index:=queue.find(from)
+	if index>=0:queue[index]=to
+	if job.get("id")==from:job.id=to
+
+func with_parked_cars(list:Array) -> Array:
+	var entries:=list.duplicate()
+	for entry:Variant in list:
+		if not entry is Dictionary or not entry.get("id") is String:continue
+		var id:String=entry.id
+		var parked:=id+"/park"
+		var car:Dictionary=entry.get("forecourt",{})
+		if car and entry.get("mode")=="foot":
+			if not others.has(parked) and others.get(id,{}).get("mode")=="car":rekey_car(id,parked)
+			entries.append(car.merged({"id":parked,"mode":"car","ageMs":entry.get("ageMs",0.)}))
+		elif others.has(parked) and entry.get("mode")=="car":
+			remove(id)
+			rekey_car(parked,id)
+	return entries
+
 func sync(list:Array) -> void:
 	if departed:return
 	var now:=Time.get_ticks_msec()*.001
 	var seen:={}
-	var stopped:Array[Vector2]=[]
-	for entry:Variant in list:
+	for entry:Variant in with_parked_cars(list):
 		if not entry is Dictionary or not entry.get("id") is String:continue
 		var id:String=entry.id
 		if not observing and street.ride and street.ride.rider and street.ride.get("driver_id")==id:
@@ -215,26 +252,42 @@ func sync(list:Array) -> void:
 			Art.damage(street.exterior_model,int(entry.get("damage",0)))
 			continue
 		var g:Dictionary=others.get(id,{})
+		var parked:=id.ends_with("/park")
 		if g.is_empty():
 			# The server sends an outfit the first time a viewer meets someone.
-			if not entry.get("look") is Dictionary:continue
-			g={"id":id,"point":Vector2(float(entry.x),float(entry.z)),"heading":float(entry.yaw),"mode":"","vehicle":"",
+			var style:Dictionary=others.get(id+"/park",{}).get("style",{})
+			if not parked and not style and not entry.get("look") is Dictionary:continue
+			g={"id":id,"style":style,"point":Vector2(float(entry.x),float(entry.z)),"heading":float(entry.yaw),"mode":"","vehicle":"",
 				"generation":0,"stride":0.,"spin":0.,"crank":0.,"tick":0.,"pace":0.}
 			others[id]=g
 		seen[id]=true
-		if entry.get("look") is Dictionary:g.style=Appearance.account(entry.look)
+		# A wardrobe can change a walker in place, with no mode transition.
+		var changed_outfit:=false
+		if entry.get("look") is Dictionary:
+			var next_style:=Appearance.account(entry.look)
+			changed_outfit=g.mode=="foot" and g.style!=next_style
+			g.style=next_style
 		g.target=Vector2(float(entry.x),float(entry.z))
 		g.velocity=Vector2(float(entry.get("vx",0.)),float(entry.get("vz",0.)))
 		g.yaw=float(entry.yaw)
 		g.stopped=entry.get("stopped",false)
+		g.halted=g.stopped or entry.get("occupied",false)
 		g.heard=now-float(entry.get("ageMs",0.))*.001
 		var shown:Vector2=g.point
-		if shown.distance_to(g.target)>SNAP:g.point=g.target
 		var mode:String=str(entry.get("mode","foot"))
-		if mode=="car" and (g.stopped or g.velocity.length_squared()<.25):stopped.append(g.target)
+		if mode=="foot" and entry.get("homePose") is Dictionary and street.get("furniture"):
+			g.home_pose=entry.homePose
+		else:
+			g.erase("home_pose")
+			g.erase("fitting_time")
+		g.target_height=float(entry.get("y",0.)) if mode=="foot" else 0.
+		if parked or shown.distance_to(g.target)>SNAP or g.mode!=mode:
+			g.point=g.target
+			g.height=g.target_height
+		if parked:g.heading=g.yaw
 		var vehicle:String=str(entry.get("vehicle",""))
 		var paint_seed:=int(entry.get("paintSeed",0))
-		if mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
+		if changed_outfit or mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
 			g.paint_seed=paint_seed
 			rebuild(g,mode,vehicle)
 		var damage:=int(entry.get("damage",0))
@@ -242,10 +295,68 @@ func sync(list:Array) -> void:
 			g.damage=damage
 			if mode=="car" and g.has("model"):Art.damage(g.model,damage)
 		var tag:Label3D=g.tag
+		tag.visible=not parked and not observing
 		tag.text=str(entry.get("name","Player"))
+		if parked:
+			g.style=others.get(id.trim_suffix("/park"),{}).get("style",g.style)
+			place(g)
+		elif entry.has("forecourt") or g.has("handle"):sync_handle(g,entry.get("forecourt",{}))
 	for id:String in others.keys():
 		if not seen.has(id):remove(id)
-	if not observing and street.has_method("update_pumps"):street.update_pumps(stopped)
+	update_occupancy()
+
+func update_occupancy() -> void:
+	if observing or not street.has_method("update_pumps"):return
+	var stopped:Array[Vector2]=[]
+	for g:Dictionary in others.values():
+		if g.mode=="car" and (g.stopped or g.velocity.length_squared()<.25):stopped.append(g.target)
+	street.update_pumps(stopped)
+
+func release_handle(g:Dictionary) -> void:
+	var h=g.get("handle")
+	if is_instance_valid(h) and h.held_by==g.id:
+		h.held_by=""
+		h.port(false)
+		h.return_to_hook()
+	g.erase("handle")
+
+func sync_handle(g:Dictionary,car:Dictionary) -> void:
+	var state:Dictionary=car.get("handle",{})
+	var held=null
+	if state:
+		var stops=street.get("stops") if observing else null
+		var district=stops if stops else street
+		for site:Dictionary in district.places:
+			if site.id!=state.station:continue
+			var block=district.batches.get(district.Preparation.cell(site))
+			if not block or not block.station:break
+			for h in block.station.handles:
+				if h.lane==state.lane and h.electric==state.electric and district.refuel.active!=h:
+					held=h
+					break
+			break
+	if g.get("handle")!=held:release_handle(g)
+	if not held:return
+	if held.returning:
+		held.returning.kill()
+		held.returning=null
+	g.handle=held
+	held.held_by=g.id
+	var size:=find_vehicle(car.vehicle,false)
+	if size.is_empty():return
+	var parked:=Transform3D(Basis(Vector3.UP,car.yaw),Vector3(car.x,0.,car.z))
+	var port:=Refueling.port_transform(parked,size.width,size.length,held)
+	held.port(true,port,state.connected)
+	if state.connected:
+		held.move(port,state.pumping)
+		g.velocity=Vector2.ZERO
+	else:carry_handle(g)
+
+func carry_handle(g:Dictionary) -> void:
+	var h=g.handle
+	if not is_instance_valid(h) or h.held_by!=g.id or h.socket_open:return
+	var walker:=Transform3D(Basis(Vector3.UP,g.heading),Vector3(g.point.x,1.27,g.point.y))
+	h.move(walker*Transform3D(Basis(Vector3.UP,.22),Vector3(.24,0.,-.53)))
 
 func driver_at_reticle() -> String:
 	var selected:=""
@@ -265,6 +376,8 @@ func driver_at_reticle() -> String:
 
 func remove(id:String) -> void:
 	var g:Dictionary=others.get(id,{})
+	if g.has("handle"):release_handle(g)
+	if job.get("id")==id:job.generation=-1
 	others.erase(id)
 	queue.erase(id)
 	if g.has("node") and is_instance_valid(g.node):
@@ -302,7 +415,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	g.vehicle=vehicle
 	g.generation=int(g.generation)+1
 	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
-	for key:String in ["body","model","wheels"]:g.erase(key)
+	for key:String in ["body","model","wheels","washing"]:g.erase(key)
 	var root:=Node3D.new()
 	street.district.add_child(root)
 	var tag:=Label3D.new()
@@ -335,10 +448,16 @@ func place(g:Dictionary) -> void:
 	var root:Node3D=g.node
 	if observing:root.scale=street.activity.window_scale
 	var point:Vector2=g.point
-	var lift:=.008 if g.mode=="foot" else .027 if g.mode=="car" else 0.
+	if g.mode=="car" and g.has("size") and street.has_method("align_vehicle"):
+		street.align_vehicle(root,point,float(g.heading),Vector2(g.size.z,g.size.x))
+		return
+	var lift:=float(g.height)+.008 if g.mode=="foot" else .027 if g.mode=="car" else 0.
+	if g.mode!="foot" and street.has_method("vehicle_elevation"):
+		lift+=street.vehicle_elevation(point)
 	root.position=Vector3(point.x,lift,point.y)
 	# Vehicles face -Z in their root; a standing body faces +Z.
-	root.rotation.y=float(g.heading)+(PI if g.mode=="foot" else 0.)
+	if g.mode=="foot":root.rotation=Vector3(0.,float(g.heading)+PI,0.)
+	else:root.rotation.y=float(g.heading)
 
 # One body or vehicle loads at a time. All file I/O and decoding happen off
 # the main thread; attaching the pieces is split into small batches.
@@ -382,7 +501,7 @@ func car_step(g:Dictionary) -> void:
 	var model:=Art.instance(renderer(),str(found.code),int(found.index),job.pending,int(g.get("paint_seed",0)))
 	model.rotation.y=PI*.5 # Supply models face local +X.
 	Art.damage(model,int(g.get("damage",0)))
-	Art.identify(model,g.id)
+	Art.identify(model,g.id.trim_suffix("/park"))
 	Art.contact(model,Vector2(float(found.length),float(found.width)),-.011)
 	var root:Node3D=g.node
 	root.add_child(model)
@@ -392,6 +511,7 @@ func car_step(g:Dictionary) -> void:
 	g.wheels=wheels
 	g.size=Vector3(float(found.width),float(found.get("height",1.45)),float(found.length))
 	g.radius=(wheels[0] as Node3D).position.y if wheels else .33
+	place(g)
 	job={}
 
 func body_step(g:Dictionary) -> void:
@@ -418,7 +538,7 @@ func body_step(g:Dictionary) -> void:
 	actor.style(g.style)
 	actor.scale=Vector3.ONE*ACTOR_SCALE
 	tint()
-	RelayPedestrian.dress(actor,g.style,street.near_relay(g.point),street.sunlight)
+	RelayPedestrian.dress(actor,g.style,true,street.sunlight)
 	if g.mode=="bike":
 		# Sit on the saddle, facing the handlebars.
 		actor.position=Vector3(0.,0.,Bicycle.SEAT.z)
@@ -452,15 +572,23 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 	var target:Vector2=g.target
 	var velocity:Vector2=g.velocity
 	var before:Vector2=g.point
-	var point:=before.lerp(target+velocity*lead,1.-exp(-6.*dt))
+	var blend:=1.-exp(-6.*dt)
+	# On switchbacks a second of prediction would send the walker straight
+	# through a rail. Follow the same surface as local feet where it is loaded.
+	var stairs:bool=absf(g.height)>.001 or not is_zero_approx(g.target_height)
+	var point:=before.lerp(target if stairs else target+velocity*lead,blend)
+	if stairs:
+		var height:=lerpf(g.height,g.target_height,blend)
+		if street.has_method("surface_at"):
+			var tread:float=street.surface_at(point,height)
+			if is_finite(tread) and absf(tread-height)<.24:height=tread
+		g.height=height
 	g.point=point
 	g.heading=lerp_angle(float(g.heading),float(g.yaw),1.-exp(-8.*dt))
 	if not g.has("node") or not is_instance_valid(g.node):return
 	place(g)
 	var moved:=point.distance_to(before)
 	g.pace=lerpf(float(g.pace),moved/maxf(dt,.001),1.-exp(-6.*dt))
-	if g.has("body") and point.distance_squared_to(street.position_2d)>24.*24.:
-		RelayPedestrian.dress(g.body,g.style,street.near_relay(point),street.sunlight)
 	match str(g.mode):
 		"car":
 			if g.has("wheels"):
@@ -470,7 +598,10 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 			g.crank=fposmod(float(g.crank)+moved/.35,TAU)
 			g.model.move(moved,float(g.crank),0.,0.)
 		_:
+			if g.has("handle"):carry_handle(g)
 			if not g.has("body"):return
+			if g.has("home_pose") and street.furniture.show_peer(g,dt):return
+			if g.has("washing"):street.furniture.end_wash(g)
 			g.stride=fposmod(float(g.stride)+moved/(Actor.STRIDE*ACTOR_SCALE),1.)
 			g.tick=float(g.tick)+dt
 			var gap:=point.distance_to(street.position_2d)

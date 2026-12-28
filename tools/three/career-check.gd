@@ -834,24 +834,35 @@ func run() -> void:
 	if game.career_view!=screen or is_instance_valid(screen.sheet):quit(1);return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("owner"),"back"):return
 	game.career_view.controls.owner.pressed.emit()
-	await process_frame
+	world=game.career_view
+	world.pick.pressed.emit()
+	if not await check(func():return world.board.ready_for_input,"commercial district map"):return
+	district=world.board
+	var target_site:=preload("res://scripts/district.gd").first_free(district.region)
+	assert(target_site>=0)
+	district.town.tiles[target_site].pressed.emit()
+	assert(district.controls.has("property") and not is_instance_valid(game.property_market))
+	district.controls.property.pressed.emit()
+	if not await check(func():return game.travel and game.travel.street,"commercial site route"):return
+	var street=game.travel.street
+	var sign:Dictionary=street.realty.selected
+	assert(sign.cell==target_site and not street.driving and not is_instance_valid(game.property_market))
+	var side:=-1. if fposmod(sign.point.y,40.)<20. else 1.
+	street.position_2d=sign.point+Vector2(0,side*1.6)
+	street.yaw=0. if side>0 else PI
+	street.pitch=-.21
+	street.stream()
+	if not await check(func():
+		street.nearest()
+		return street.realty.target==sign,"commercial For Sale sign"):return
+	street.interact()
+	if not await check(func():return is_instance_valid(game.property_market),"on-site offer"):return
 	var ui=game.property_market
+	assert(ui.site_index==target_site and ui.site_region.id==region and ui.buy.disabled)
 	ui.area("Rural")
 	ui.cards.get_child(2).pressed.emit()
 	ui.finance.button_pressed=true
-	ui.consent.button_pressed=true
-	ui.site_button.pressed.emit()
-	await process_frame
-	var picker=ui.picker.get_child(0)
-	for point in picker.town.cells.values():
-		if point.forSale and int(point.cell)!=ui.site_index:
-			picker.tiles[int(point.cell)].pressed.emit()
-			break
-	var target_site:=int(picker.chosen)
-	if target_site==ui.site_index or picker.owner_choice.disabled:push_error("Site picker failed");quit(1);return
-	picker.owner_choice.pressed.emit()
-	await process_frame
-	if ui.site_index!=target_site or not ui.buy.disabled:push_error("Address must reset consent");quit(1);return
+	assert(ui.site_index==target_site and ui.buy.disabled)
 	ui.consent.button_pressed=true
 	await shot("career-market")
 	ui.buy.pressed.emit()

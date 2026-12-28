@@ -1,6 +1,6 @@
 extends RefCounted
-## Detail pass for the pedestrians around Relay. Preserve the original
-## skeleton, foot IK, identity and apparel as walkers cross the boundary.
+## Shared street finish for civilian walkers, clerks and other players.
+## Retain the skeleton, foot IK and identity across streamed districts.
 const Actor=preload("res://runtime3d/wardrobe.gd")
 const Kit=preload("res://scripts/relay_fittings.gd")
 const PATH:="res://runtime3d/data/relay-tailoring.bin"

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
-from restore_rtx import ENGINE as RTX_ENGINE, FILES as RTX_FILES, present as rtx_verified
+from windows_client import add_tree, write_client
 from windows_notices import add_notices
 from windows_patch import index_bytes
 
@@ -35,15 +35,6 @@ VERSION = f'{BASE}+build.{BUILD}'
 FILE_VERSION = '.'.join(BASE.split('.')[:2]) + '.' + BUILD
 RELEASE = {'tag': TAG, 'version': VERSION}
 OUT.mkdir(parents=True, exist_ok=True)
-
-
-def add_tree(z, source, target, predicate=lambda p: True):
-    # Keep volatile sidecars together so one HTTP range can update hundreds
-    # of them without transferring the large textures and audio between them.
-    sidecars = {'.uid', '.import', '.md5'}
-    for p in sorted(source.rglob('*'), key=lambda p: (p.suffix not in sidecars, p)):
-        if p.is_file() and p.suffix != '.tmp' and predicate(p):
-            z.write(p, target + '/' + p.relative_to(source).as_posix())
 
 
 def launcher(kind, archive):
@@ -110,27 +101,7 @@ if args.launchers_only:
     raise SystemExit(0)
 
 
-with zipfile.ZipFile(OUT / 'RRO-Client-Windows.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=2) as z:
-    z.write(ROOT / 'run/godot/Godot_v4.4.1-stable_win64.exe', 'godot.exe')
-    for folder in ('assets', 'scripts', 'runtime3d'):
-        add_tree(z, PROJECT / folder, 'game/' + folder)
-    add_tree(z, PROJECT / '.godot/imported', 'game/.godot/imported')
-    z.write(PROJECT / '.godot/global_script_class_cache.cfg', 'game/.godot/global_script_class_cache.cfg')
-    for name in ('main.tscn', 'project.godot'):
-        z.write(PROJECT / name, 'game/' + name)
-    if not rtx_verified():
-        raise RuntimeError('The verified NVIDIA runtime is required for Windows client releases.')
-    for name in RTX_FILES:
-        z.write(RTX_ENGINE / name, 'rtx-engine/' + name)
-    # The two Godot versions have separate import caches and sidecars, while
-    # the common unimported sources are shipped once. The launcher populates
-    # the second project with the missing local files after extraction.
-    add_tree(z, RTX_PROJECT / '.godot/imported', 'rtx-game/.godot/imported')
-    for folder in ('assets', 'scripts', 'runtime3d'):
-        add_tree(z, RTX_PROJECT / folder, 'rtx-game/' + folder,
-                 lambda p: p.suffix in ('.import', '.uid') or not (PROJECT / p.relative_to(RTX_PROJECT)).is_file())
-    for name in ('.godot/global_script_class_cache.cfg', '.godot/uid_cache.bin', 'main.tscn', 'project.godot'):
-        z.write(RTX_PROJECT / name, 'rtx-game/' + name)
+write_client(OUT / 'RRO-Client-Windows.zip', PROJECT, RTX_PROJECT)
 
 with zipfile.ZipFile(OUT / 'RRO-Server-Windows.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=3) as z:
     z.write(shutil.which('node.exe'), 'node.exe')

@@ -15,8 +15,37 @@ const SEGMENTS:=16
 const MenuGlass=preload("res://scripts/menu_glass.gd")
 const Meal=preload("res://scripts/meal_finish.gd")
 
+const Optics=preload("res://scripts/bar_optics.gd")
+static var _shells:Dictionary={}
+
+# Only the glass directly under the player's hand needs a separate clear
+# wall. The same shape stays on the mat through all six liquid levels.
+static func shell(shape:String) -> ArrayMesh:
+	if shape=="mug":return null
+	if not SHAPES.has(shape):shape="tall"
+	if _shells.has(shape):return _shells[shape]
+	var curve:Array=[]
+	for ring:Vector2 in SHAPES[shape]:
+		curve.append(Vector3(ring.x*1000.,ring.y*1000.+.38,.14))
+	var top:Vector3=curve.back()
+	curve.append(top+Vector3(.6,-.6,.15))
+	curve.append(top+Vector3(0,-1.4,.04))
+	var tool:=SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Optics.turn(tool,Vector3.ZERO,curve,Color("a6e1fb33"),Optics.GLASS,SEGMENTS)
+	tool.set_material(Optics.glass())
+	tool.index()
+	_shells[shape]=tool.commit()
+	return _shells[shape]
+
+static func _ice(info:Dictionary) -> int:
+	if info.get("temperature")=="hot" or info.get("glass") in ["mug","pint","wine"]:return 0
+	for extra in info.get("modifiers",[]):
+		if str(extra).to_lower() in ["no-ice","no ice","noice"]:return 0
+	return clampi(int(info.get("iceScoops",1 if info.get("glass")=="rocks" else 0)),0,2)
+
 static func style_key(info:Dictionary) -> int:
-	return hash([info.get("drinkId",info.get("id")),info.get("glass"),info.get("color"),info.get("garnish"),info.get("modifiers",[])])
+	return hash([info.get("drinkId",info.get("id")),info.get("glass"),info.get("color"),info.get("garnish"),info.get("modifiers",[]),_ice(info)])
 
 static func vessel(info:Dictionary) -> Dictionary:
 	var shape:String=info.get("glass","tall")
@@ -37,18 +66,22 @@ static func _band(tool:SurfaceTool,a:Vector2,b:Vector2,paint:Color) -> void:
 	for j in SEGMENTS:
 		var t:=TAU*j/SEGMENTS
 		var end:=TAU*(j+1)/SEGMENTS
-		var mid:=(t+end)*.5
-		tool.set_normal(Vector3(sin(mid),slope,cos(mid)).normalized())
+		var n:=Vector3(sin(t),slope,cos(t)).normalized()
+		var m:=Vector3(sin(end),slope,cos(end)).normalized()
 		var p:=_point(a,t)
 		var q:=_point(b,end)
+		tool.set_normal(n)
 		tool.add_vertex(p)
 		tool.add_vertex(_point(b,t))
+		tool.set_normal(m)
 		tool.add_vertex(q)
+		tool.set_normal(n)
 		tool.add_vertex(p)
+		tool.set_normal(m)
 		tool.add_vertex(q)
 		tool.add_vertex(_point(a,end))
 
-static func _accent(art,shape:String,drink:String,r:float,h:float,top:float,name:String) -> void:
+static func _accent(art,drink:String,r:float,h:float,top:float,name:String) -> void:
 	var garnish:=name.to_lower()
 	if garnish in ["lime","orange","lemon"]:
 		var p:=Vector3(-r,h+.004,0)
@@ -63,10 +96,23 @@ static func _accent(art,shape:String,drink:String,r:float,h:float,top:float,name
 	elif garnish=="mint":
 		for i in [-1,0,1]:
 			art._part("pearl",Vector3(i*.013,top+.007,.016),Vector3(.011,.005,.02),"5d9a42",Vector3(.25,.56*i,0))
-	if shape=="rocks":
-		art.meal_coat=Meal.CHILLED
-		for i in 3:
-			art._part("box",Vector3(.022*cos(i*2.),top+.002,.022*sin(i*2.)),Vector3.ONE*.01,"d8edf3",Vector3(.17,i,.24))
+
+static func _chilled(art,scoops:int,radius:float,top:float,bottom:float,tint:Color) -> void:
+	if not scoops:return
+	# Preserve one draw per served glass from the pickup rail through the
+	# tray to the last sip. Blended drinks have a fine ice crown instead.
+	if not art.parts.has("bar_chip"):
+		art.parts.bar_chip=Optics.ice_chip().surface_get_arrays(0)
+	art.meal_coat=Meal.CHILLED
+	var crushed:=scoops>1
+	var half:=minf(.0105,radius*.25)*(.53 if crushed else 1.)
+	var tone:=tint.lightened(.84).to_html(false)
+	var count:=8 if crushed else 4
+	for i in count:
+		var angle:=TAU*(i+.5)/count
+		var p:=Vector3(cos(angle),0.,sin(angle))*radius*(.67 if crushed else .48)
+		p.y=maxf(bottom+half,top+half*(.17 if i%2 else -.14))
+		art._part("bar_chip",p,Vector3.ONE*half,tone,Vector3(.12+i*.44,angle,.19*i))
 
 static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 	var key:="bar/%s/%d"%[style_key(info),level]
@@ -106,7 +152,7 @@ static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 		var tilt:=atan2(b.y-a.y,b.x-a.x)
 		for j in 4:
 			var t:=TAU*j/4.+.49
-			art._part("box",_point(mid,t),Vector3(.0017,length,.0012),EDGE if j%2 else FOOT,Vector3(tilt,t,0))
+			art._part("box",_point(mid,t),Vector3(.00065,length,.00055),EDGE if j%2 else FOOT,Vector3(tilt,t,0))
 	if v.straw:
 		art.meal_coat=Meal.BASE
 		var half:=(h*1.3-bottom)*.5
@@ -123,7 +169,9 @@ static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 		var garnish:String=info.get("garnish","")
 		if garnish.to_lower() in extras or garnish.to_lower()+"-wedge" in extras:garnish=""
 		art.meal_coat=Meal.GARNISH
-		_accent(art,shape,drink,r,h,top,garnish)
+		_accent(art,drink,r,h,top,garnish)
 		art.meal_coat=Meal.GARNISH
 		if extras:MenuGlass.toppings(art,extras,h,top+(.014 if drink.ends_with("-shake") else .004))
+	var crown:=.011 if level and (drink.ends_with("-shake") or drink=="island") else 0.
+	_chilled(art,_ice(info),radius,top+crown,bottom,color)
 	return art._finish(key)

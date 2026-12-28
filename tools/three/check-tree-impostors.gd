@@ -1,8 +1,8 @@
 extends SceneTree
 ## Headless A/B for projected far trees. Simulate a two-triangle, view-facing
 ## card with an ideal continuous atlas. Reproject its source triangles at the
-## nearest azimuth. Give it full-float depth, smooth normals, the exact wind
-## phase and perfect sample placement, with no atlas size or filtering error.
+## nearest azimuth. Give it full-float depth, smooth normals, the exact
+## silhouette and perfect sample placement, with no atlas size or filtering error.
 ## This isolates only the cost in image quality of selecting discrete views.
 const Horizon=preload("res://scripts/district_horizon.gd")
 const SCALE:=Vector3(.9,1.,.84)
@@ -15,10 +15,11 @@ var indices:PackedInt32Array
 var sun:=Vector3(.5,.7,.4).normalized()
 
 func _initialize() -> void:
-	var arrays:=Horizon.tree_mesh().surface_get_arrays(0)
+	var profile:=Horizon.Trees.Arbor.new()
+	var arrays:=profile.silhouette().surface_get_arrays(0)
 	vertices=arrays[Mesh.ARRAY_VERTEX]
 	normals=arrays[Mesh.ARRAY_NORMAL]
-	indices=arrays[Mesh.ARRAY_INDEX]
+	indices=profile.distant
 	for i in normals.size():normals[i]*=SCALE
 	for height in [1080,2160]:
 		for distance in [600.,900.]:
@@ -39,16 +40,16 @@ func compare(height:int,distance:float) -> void:
 	var depth_error:=[0.,0.,0.]
 	for sample in SAMPLES:
 		var yaw:=rng.randf_range(0.,TAU)
-		var phase:=rng.randf_range(0.,TAU)
+		var form:=-sample%4
 		var offset:=Vector2(rng.randf(),rng.randf())
-		var exact:=project(yaw,phase,distance,pixels,offset)
+		var exact:=project(yaw,form,distance,pixels,offset)
 		if exact.is_empty():
 			printerr("Empty source silhouette")
 			quit(1)
 			return
 		for i in classes.size():
 			var step:float=TAU/classes[i]
-			var card:=project(roundf(yaw/step)*step,phase,distance,pixels,offset)
+			var card:=project(roundf(yaw/step)*step,form,distance,pixels,offset)
 			var common:=0
 			for p in exact:
 				if not card.has(p):continue
@@ -66,17 +67,19 @@ func compare(height:int,distance:float) -> void:
 
 # Project the exact street shader's deformation and smooth normals. The
 # raster keeps the frontmost triangle per pixel using perspective correction.
-func project(yaw:float,phase:float,distance:float,pixels:float,offset:Vector2) -> Dictionary:
+func project(yaw:float,form:int,distance:float,pixels:float,offset:Vector2) -> Dictionary:
 	var front:=Vector3(sin(yaw),0.,cos(yaw))
 	var right:=Vector3(front.z,0.,-front.x)
 	var points:=PackedVector2Array()
 	var reciprocal:=PackedFloat64Array()
 	for vertex in vertices:
 		var v:=vertex
-		if v.y<-.2:
-			v.x*=.12
-			v.z*=.12
-		v.y+=.04*sin(phase+v.z*12.)
+		if form==-1:
+			var taper:=1.-.67*smoothstep(.0,.5,v.y)
+			v.x*=taper
+			v.z*=taper
+		elif form<=-2:
+			v.x+=(-1. if form==-2 else 1.)*.167*smoothstep(-.27,.15,v.y)
 		v*=SCALE
 		var inv:=1./(distance-SIZE*v.dot(front))
 		points.append(Vector2(v.dot(right),v.y)*pixels*distance*inv+offset)

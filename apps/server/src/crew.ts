@@ -2,13 +2,12 @@ import {newId,transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 import {training} from "./training.js";
 import {npcStaffSettings} from "./npc-staff.js";
-import {requireLocalJob} from "./npc-jobs.js";
+import {requireLocalJob,ROLE_SLOT_COUNTS} from "./npc-jobs.js";
+import {fillVacancy,withdrawApplications} from "./job-market.js";
 import {houseBarWells} from "./bar-access.js";
 import type {ContentRegistry} from "./content.js";
 
-export const ROLE_SLOT_COUNTS:Record<string,number>={
-  manager:1, server:2, dishwasher:1, chef:1, cook:2, "host-busser":2
-};
+export {ROLE_SLOT_COUNTS};
 const TTL=10*60*1000;
 // Until Ready, an automatic choice is a suggestion, never a reservation.
 const AUTO="auto";
@@ -162,12 +161,14 @@ export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record
         const taken=Number(db.prepare("SELECT COUNT(*) n FROM duty_slots WHERE service_shift_id=? AND role_id=? AND occupant_character_id<>?").get(active,role,id)!.n);
         if(taken+reserved(db,leader,id,role,active)>=capacity)throw new ApiError(409,"That seat is taken. Pick a different duty.");
         if(id!==leader){
-          const job=db.prepare("SELECT restaurant_id FROM employments WHERE character_id=? AND status='active'").get(id);
+          const job=db.prepare("SELECT restaurant_id,role_id FROM employments WHERE character_id=? AND status='active'").get(id);
           if(job && job.restaurant_id!==house.id)throw new ApiError(409,"Quit your current job before joining this restaurant.");
           if(!job)requireLocalJob(db,id,String(house.regionId));
           db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)
             ON CONFLICT(character_id,restaurant_id) DO UPDATE SET role_id=excluded.role_id,status='active',quit_at=NULL`)
             .run(newId("employment"),id,house.id!,house.regionId!,role,Date.now());
+          withdrawApplications(db,id,Date.now());
+          if(job && job.role_id!==role)fillVacancy(db,reg,String(house.id),String(job.role_id),Date.now());
         }
         db.prepare("UPDATE crew_members SET duty=?,ready_until=? WHERE character_id=?").run(role,Date.now()+TTL,id);
       }else throw new ApiError(400,"Unknown crew action.");

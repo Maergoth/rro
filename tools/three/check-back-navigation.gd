@@ -97,6 +97,8 @@ func run() -> void:
 	assert(game.title_screen and game.title_screen.menu.visible)
 	game.title_screen.settings.open(false)
 	game.title_screen.settings.open_mixer()
+	assert(game.title_screen.settings.back.get_global_rect().position.x>=800)
+	assert(game.title_screen.settings.mixer.get_global_rect().position.x>=800)
 	await press_back(game)
 	assert(game.title_screen.settings.visible and not game.title_screen.settings.mixer)
 	await press_back(game)
@@ -108,6 +110,10 @@ func run() -> void:
 	game.show_home()
 	var home=game.career_view
 	home.controls.Settings.pressed.emit()
+	home.controls.graphics.pressed.emit()
+	assert(game.video_panel.visible and not home.sheet.visible and not game.video_panel.shade.visible)
+	await escape()
+	assert(not game.video_panel and home.sheet.visible and home.controls.graphics.has_focus())
 	home.controls.reset.pressed.emit()
 	await press_back(home)
 	assert(home.controls.reset.is_visible_in_tree())
@@ -159,7 +165,7 @@ func run() -> void:
 	home=game.career_view
 	assert(home.management.visible and game.nav_stack.size()==1)
 	await escape()
-	assert(not home.management.visible and home.controls.drive.is_visible_in_tree())
+	assert(not home.management.visible and home.controls.go_work.is_visible_in_tree())
 	game.api.reads.clear()
 	game.bootstrap.character.training.roles=[{"id":"server","label":"Server","branch":""}]
 	game.bootstrap.employment={"restaurantId":"row","restaurantName":"The Row","regionId":region.id,"roleId":"server","rating":3.5}

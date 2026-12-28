@@ -39,11 +39,17 @@ func allowed(v,h:Handle) -> bool:
 	return inlet(v,h).origin.distance_to(h.outlet)<=5.45
 
 func inlet(v,h:Handle) -> Transform3D:
+	# The hose, holster and receipt are children of the raised forecourt.
+	var parked:Transform3D=v.car.transform
+	parked.origin.y-=site.get("level",0.)
+	return port_transform(parked,v.car_width,v.car_length,h)
+
+static func port_transform(car:Transform3D,width:float,length:float,h:Handle) -> Transform3D:
 	# Place the rear quarter service port on the lane side facing the
 	# dispenser, including a vehicle reversed into the same lane.
-	var side:=1. if (h.holster.origin-v.car.position).dot(v.car.basis.x)>=0. else -1.
-	var p:=Vector3(side*(v.car_width*.5+.012),clampf(v.car_length*.208,.78,1.01),v.car_length*.235)
-	return v.car.transform*Transform3D(Basis(Vector3.UP,side*PI*.5),p)
+	var side:=1. if (h.holster.origin-car.origin).dot(car.basis.x)>=0. else -1.
+	var p:=Vector3(side*(width*.5+.012),clampf(length*.208,.78,1.01),length*.235)
+	return car*Transform3D(Basis(Vector3.UP,side*PI*.5),p)
 
 func refresh(v,place:Dictionary) -> void:
 	hint=""
@@ -51,6 +57,7 @@ func refresh(v,place:Dictionary) -> void:
 	hook_hit=false
 	port_hit=false
 	target=null
+	if is_instance_valid(available) and available.held_by:available=null
 	if is_instance_valid(available) and (place!=site or v.driving or not allowed(v,available)):
 		available.port(false)
 		available=null
@@ -61,7 +68,7 @@ func refresh(v,place:Dictionary) -> void:
 	if not block or not block.station:return
 	var eye:=Transform3D(Basis.from_euler(Vector3(v.pitch,v.yaw,0.)),Vector3(v.position_2d.x,Walking.EYE,v.position_2d.y))
 	for handle:Handle in block.station.handles:
-		if allowed(v,handle):
+		if not handle.held_by and allowed(v,handle):
 			available=handle
 			handle.port(true,inlet(v,handle),handle==active)
 		var grip:=handle.holster*Vector3(0,-.09,.224)
@@ -71,7 +78,8 @@ func refresh(v,place:Dictionary) -> void:
 		if target:
 			aiming=true
 			hint="Pick up charger" if target.electric else "Pick up nozzle"
-			if target!=available:
+			if target.held_by:hint="Another driver is using this handle"
+			elif target!=available:
 				hint="Hose out of reach   ·   Park alongside this dispenser"
 				if v.energy.owned and target.electric!=v.energy.electric:hint="Use the green charger" if v.energy.electric else "Use the red gas pump"
 			elif v.energy.meters<1.:hint="Battery full" if target.electric else "Tank full"
@@ -106,7 +114,7 @@ func interact(v,pointer:bool) -> bool:
 	if busy:return true
 	if not is_instance_valid(active):
 		if not target:return false
-		if target!=available or v.energy.meters<1.:
+		if target.held_by or target!=available or v.energy.meters<1.:
 			v.hud.tell(hint)
 			return true
 		if not is_instance_valid(trip) or trip.waiting or trip.leaving:

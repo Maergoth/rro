@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {once} from "node:events";
+import {createHash} from "node:crypto";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {loadContent} from "../dist/server/content.js";
@@ -9,7 +10,8 @@ import {signup} from "../dist/server/auth.js";
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {commute} from "../dist/server/commute.js";
-import {streetPresence} from "../dist/server/street-presence.js";
+import {streetPlayer,streetPresence} from "../dist/server/street-presence.js";
+import {sharedRide} from "../dist/server/shared-ride.js";
 import {collisionMap} from "../dist/server/movement.js";
 import {markWorkPoints} from "../dist/server/floor-work.js";
 import {foundRestaurant,getLayout,streetDiningRoom,streetEntrance,upsertWall} from "../dist/server/layout-service.js";
@@ -82,7 +84,57 @@ test("all official restaurants expose an exterior window, their real street entr
   assert.deepEqual(seen,new Set(official.map(p=>p.id)));
 });
 
-test("only nearby walkers see the bounded public floor without ticking or joining service",t=>{
+test("a passenger sees the live dining room only from the current driver's ride position",async t=>{
+  const {db,live,player,visitor,places}=setup(t);
+  const driver=player("Taylor"),diner=player("Lee"),[front,other]=places(regionId);
+  const vehicle="boardwalk-surf-wagon-00";
+  db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(driver.id,vehicle);
+  const session=who=>db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who.id).id;
+  const now=Date.now();
+  const pose={x:front.x,z:front.z,yaw:0,speed:0,steer:0};
+  const far={...pose,x:pose.x+(pose.x>200?-180:180)};
+  const watch={action:"presence",mode:"car",watch:true,passenger:true,regionId,frontRoom:front.id};
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+    .run("diner-job",diner.id,other.id,regionId,now);
+  const shift=live.visitNpc(front.id,diner.account).id;
+  if(!db.prepare("SELECT 1 FROM parties WHERE service_shift_id=?").get(shift))live.createParty(shift,"npc",null,2);
+  live.snapshot(shift);
+  const server=createHttpServer(db,reg,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const report=async(patch={})=>{
+    const res=await fetch("http://127.0.0.1:"+server.address().port+"/v1/commute",{
+      method:"POST",headers:{authorization:"Bearer "+visitor.sessionToken,"content-type":"application/json"},
+      body:JSON.stringify({...watch,...pose,...patch})});
+    assert.equal(res.status,200);
+    return (await res.json()).frontRoom;
+  };
+  assert.equal(await report(),undefined,"claiming a passenger seat is insufficient");
+  streetPresence(db,visitor.id,{...pose,regionId,mode:"foot"},now,session(visitor));
+  streetPresence(db,driver.id,{...pose,regionId,mode:"car",stopped:true,vehicle},now,session(driver));
+  const ride=(who,operation,data,at=now)=>sharedRide(db,who.id,session(who),{regionId,operation,...data},at);
+  const {request}=ride(visitor,"request",{driverId:driver.id});
+  const {token}=ride(driver,"accept",{request,pose});
+  const visible=await report(far);
+  assert.ok(visible.crew.length&&visible.parties.length);
+  assert.deepEqual(visible,wire(live.streetDining(driver.id,front.id,now,session(driver))));
+  assert.equal(streetPlayer(db,visitor.id,Date.now()),undefined,"the passenger remains invisible");
+  assert.equal(live.streetDining(visitor.id,front.id,Date.now(),"unrelated"),undefined);
+  ride(driver,"sync",{token,pose:far});
+  assert.equal(await report(),undefined,"an old view of the curb must follow the car");
+  assert.equal(await report({watch:false,passenger:false}),undefined,"a rider cannot override the car with a walking report");
+  ride(driver,"sync",{token,pose});
+  assert.deepEqual(await report(),visible);
+  const parked=now+12000;
+  for(const at of [now+6000,parked])for(const who of [driver,visitor])ride(who,"sync",{token},at);
+  streetPresence(db,visitor.id,{...watch,...pose},parked,session(visitor));
+  assert.deepEqual(wire(live.streetDining(visitor.id,front.id,parked,session(visitor))),visible,"a stopped car need not repeat its pose");
+  streetPresence(db,visitor.id,{...watch,...pose},parked+11000,session(visitor));
+  assert.equal(live.streetDining(visitor.id,front.id,parked+11000,session(visitor)),undefined,"a fresh report cannot extend an expired ride");
+});
+
+test("nearby street travelers see the bounded public floor without ticking or joining service",t=>{
   const {db,live,player,visitor,places,activity}=setup(t);
   const diner=player("Dani"),venues=places(regionId);
   const [front,other]=venues;
@@ -101,10 +153,11 @@ test("only nearby walkers see the bounded public floor without ticking or joinin
   live.join(diner.account,shift,{kind:"guest",partySize:1});
   const frame=live.snapshot(shift),before=activity();
   live.snapshot=()=>assert.fail("Walking past a window must never simulate a shift");
-  assert.equal(look({x:front.x+(front.x>40?-33:33)}),undefined);
+  const step=front.x>130?-1:1;
+  assert.equal(look({x:front.x+129*step}),undefined);
   assert.equal(look({watch:true}),undefined);
-  assert.equal(look({mode:"bike"}),undefined);
   const visible=look();
+  for(const mode of ["foot","bike","car"])assert.deepEqual(look({mode,x:front.x+96*step}),visible);
   assert.ok(visible.serving&&!visible.canDine);
   assert.equal(visible.crew.length,frame.layout.crewPositions.length);
   assert.ok(visible.crew.some(worker=>worker.npc?.name));
@@ -115,14 +168,65 @@ test("only nearby walkers see the bounded public floor without ticking or joinin
     assert.deepEqual(Object.keys(worker).filter(key=>key!=="npc").sort(),["id","roleId","slotIndex","x","y"]);
     if(worker.npc)assert.ok(Object.keys(worker.npc).every(key=>["name","level","roleId","activityId","tableObjectId"].includes(key)));
   }
-  for(const party of visible.parties)assert.ok(Object.keys(party).every(key=>["id","size","state","tableObjectId","servicePhase","platesOnTable","servedMeals","servedDrinks"].includes(key)));
-  for(const key of [diner.id,...frame.parties.map(p=>p.id),...frame.dutySlots.map(s=>s.id)])
+  for(const party of visible.parties){
+    assert.ok(Object.keys(party).every(key=>["id","size","state","tableObjectId","tables","servicePhase","platesOnTable","servedMeals","servedDrinks","guestSeats","kind"].includes(key)));
+    const liveParty=frame.parties.find(p=>"front-"+createHash("sha256").update(p.id).digest("hex").slice(0,14)===party.id);
+    assert.equal(liveParty.size,party.size);
+    assert.deepEqual(party.tables,liveParty.tables?.map(({tableObjectId,seats})=>({tableObjectId,seats})));
+  }
+  const patron=visible.parties.find(p=>p.kind==="player");
+  assert.equal(patron.guestSeats.length,1);
+  const seat=visible.presences.find(p=>p.characterId===patron.guestSeats[0].characterId);
+  assert.equal(seat.name,"");
+  assert.equal(seat.kind,"guest");
+  const real=frame.presences.find(p=>p.characterId===diner.id);
+  for(const key of ["creator","accessories","outfit","hairStyle","skinTone","primaryColor","secondaryColor","x","y"])assert.deepEqual(seat[key],real[key]);
+  for(const key of [diner.id,diner.account.accountId,"Dani",...frame.parties.map(p=>p.id),...frame.dutySlots.map(s=>s.id)])
     assert.ok(!JSON.stringify(visible).includes(key));
   assert.deepEqual(look(),visible);
   assert.equal(live.streetDining(visitor.id,front.id,now+6000),undefined);
   assert.deepEqual(activity(),before);
   db.prepare("UPDATE service_shifts SET manual_close=1,door_locked=1 WHERE id=?").run(shift);
   assert.equal(look().accepting,false);
+});
+
+test("a street observer and a seated player see the same joined tables, settings and customer cars",t=>{
+  const {db,live,player,visitor,places,activity}=setup(t);
+  const diner=player("Leslie"),[front,other]=places(regionId);
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+    .run("diner-job",diner.id,other.id,regionId,Date.now());
+  const shift=live.visitNpc(front.id,diner.account).id;
+  live.join(diner.account,shift,{kind:"guest",partySize:1});
+  const id=live.createParty(shift,"npc",null,4,0,"party_window-test");
+  const tables=getLayout(db,reg,front.id,false).objects.filter(p=>p.definitionId==="table-two").slice(0,2);
+  assert.equal(tables.length,2);
+  db.prepare("UPDATE parties SET unbussed_covers=4,table_label='A+B',state='dining' WHERE id=?").run(id);
+  db.prepare("DELETE FROM party_group_tables WHERE party_id=?").run(id);
+  db.prepare("UPDATE party_tables SET object_id=? WHERE party_id=?").run(tables[0].id,id);
+  for(const [index,table] of tables.entries())
+    db.prepare("INSERT INTO party_group_tables(party_id,ordinal,object_id,table_label,seats) VALUES(?,?,?,?,2)")
+      .run(id,index,table.id,index?"B":"A");
+  const finish=context=>{
+    const task=live.createTask(shift,"server-delivery-seat-match",id,null,context,50);
+    db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),task);
+  };
+  const {guest_voice}=db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(id);
+  for(const [index] of JSON.parse(guest_voice).trays.entries())finish({part:"main",course:1,tomato:false,dinnerTray:index+1});
+  finish({drinkOnly:true,drinkId:"soda",drinkSeats:[1,3]});
+  for(let i=0;i<12;i++)live.createParty(shift,"npc",null,2,0,"party_window-"+i);
+  const frame=live.snapshot(shift),inside=frame.parties.find(p=>p.id===id),now=frame.serverTime;
+  const before=activity();
+  const outside=streetPresence(db,visitor.id,{regionId,x:front.x,z:front.z,mode:"foot",parkingCheck:true},now);
+  const street=live.streetDining(visitor.id,front.id,now);
+  const view=street.parties.find(p=>p.id==="front-"+createHash("sha256").update(id).digest("hex").slice(0,14));
+  assert.deepEqual(view.tables,inside.tables.map(({tableObjectId,seats})=>({tableObjectId,seats})));
+  assert.equal(view.platesOnTable,4);
+  assert.deepEqual(view.servedMeals,inside.servedMeals);
+  assert.deepEqual(view.servedDrinks.map(Boolean),[true,false,true,false]);
+  assert.deepEqual(view.servedDrinks,inside.servedDrinks);
+  assert.ok(outside.guestParking.length);
+  assert.deepEqual(outside.guestParking,frame.restaurant.guestParking);
+  assert.deepEqual(activity(),before);
 });
 
 test("a public preview tracks a custom entrance, light level and live furnishings without joining a session",async t=>{

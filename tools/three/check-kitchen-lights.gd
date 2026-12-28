@@ -25,18 +25,26 @@ func check_fixture(fixture:Node3D,kitchen:bool) -> void:
 			else:check(not part.get_surface_override_material(i),"Translucent fixture hardware on "+fixture.name)
 	check(glass>0,"No diffuser on "+fixture.name)
 
-func walk_pass() -> void:
-	room.preview_dimmer(0.)
-	room.lens.position=Vector3(7.,1.65,3.)
-	room.work_light(room.lens.position)
+func walk_pass(level:int,local_time:String) -> void:
+	room.light_level=level
+	room.preview_dimmer(level)
+	room.weather.update(room,{"localTime":local_time})
+	room.lens.projection=Camera3D.PROJECTION_PERSPECTIVE
+	var target:Vector3=room.placed.desk.position+Vector3.UP*.85
+	room.lens.look_at_from_position(Vector3(7.,1.65,3.),target)
 	room._check_frontage()
 	room.hardware.collect_lights(room)
 	var selected:=0
 	var packed:=0
 	var peak:=0.
-	var sway:=0.
+	var color_changed:=false
 	var elapsed:=0
 	var anchor:float=room.lens.environment.ambient_light_energy
+	var tint:Color=room.lens.environment.ambient_light_color
+	var low:bool=Video.values.lighting==0
+	check(anchor>=(.47 if low else .24) and tint.r>.87,"Insufficient indoor light at "+local_time)
+	if level==2:check(anchor>=(.57 if low else .30),"Missing kitchen working fill")
+	var host_energy:float=room.house_lights[0].light_energy
 	for i in 720:
 		# Four seconds shifting weight on the pass, then two full trips
 		# into the kitchen and back. Walk at 4 m/s and pause at each end.
@@ -46,8 +54,7 @@ func walk_pass() -> void:
 			if phase<1.5:x=7.+2.*clampf(phase*2.,0.,1.)
 			elif phase<3.5:x=9.-4.*clampf(phase-1.5,0.,1.)
 			else:x=5.+4.*(phase-3.5)
-		room.lens.position.x=x
-		var before:float=room.lens.environment.ambient_light_energy
+		room.lens.look_at_from_position(Vector3(x,1.65,3.),target)
 		var eye:Vector3=room.fixture_shadows.last_eye
 		var start:=Time.get_ticks_usec()
 		room._check_frontage(1./60.)
@@ -55,16 +62,13 @@ func walk_pass() -> void:
 		elapsed+=Time.get_ticks_usec()-start
 		if room.fixture_shadows.last_eye!=eye:selected+=1
 		var fill:float=room.lens.environment.ambient_light_energy
-		peak=maxf(peak,absf(fill-before))
-		if i<240:sway=maxf(sway,absf(fill-anchor))
-		if i in [329,569]:check(fill>=.29,"Kitchen never reached working brightness")
-		if i in [449,689]:check(absf(fill-room.dining_fill)<.001,"Dining room did not return to the dimmer setting")
-	print("Kitchen pass 720 frames, exposure step ",peak,", sway ",sway,", fixture selections ",selected,", lamp packs ",packed,", sampling us ",elapsed)
-	check(peak<.005 and sway<.001,"Moving across the pass changed exposure abruptly")
+		peak=maxf(peak,absf(fill-anchor))
+		color_changed=color_changed or room.lens.environment.ambient_light_color!=tint
+	print("Kitchen pass 720 frames, lighting ",Video.values.lighting,", ",local_time,", dimmer ",level,", max exposure change ",peak,", fixture selections ",selected,", lamp packs ",packed,", sampling us ",elapsed)
+	check(peak==0. and not color_changed and room.house_lights[0].light_energy==host_energy,"Crossing the pass relit the host stand")
 	check(selected<=32 and packed==0,"Crossing the pass kept reselecting or repacking fixed lamps")
-	room.work_light(Vector3(10.,1.65,3.))
 	room.refresh_lighting()
-	check(room.lens.environment.ambient_light_energy>=.29,"Reconfiguring the dimmer flashed the kitchen")
+	check(room.lens.environment.ambient_light_energy==anchor and room.lens.environment.ambient_light_color==tint,"Refreshing the same settings changed the light")
 
 func ray_parameters() -> void:
 	# Exercise the actual buffer layout without a GPU or an RT driver.
@@ -82,7 +86,7 @@ func ray_parameters() -> void:
 	check(not sampler.collect_lights(room),"Crossing an integer coordinate reshuffled the closest lamps")
 	effect.update_fill(.29)
 	var camera:=effect.view_parameters()
-	check(camera.size()==header and is_equal_approx(camera.decode_float(34*4),.29) and camera.decode_float(33*4)==RayPass.MAX_LIGHTS,"Eye adaptation retransmitted fixed lamps or lost ambient")
+	check(camera.size()==header and is_equal_approx(camera.decode_float(34*4),.29) and camera.decode_float(33*4)==RayPass.MAX_LIGHTS,"Fill update retransmitted fixed lamps or lost ambient")
 	room.lens.position.x+=1.5
 	check(sampler.collect_lights(room),"Walking past the capped set kept distant fixtures")
 	effect.update_lights(5,.29,sampler.lamps,true,Vector3.UP,Color.WHITE,Vector3.ONE)
@@ -123,16 +127,8 @@ func run() -> void:
 	var shadow:=room.shadow_owner
 	check(shadow!=null and lights.size()>8,"Missing fixtures or local shadow")
 	check(lights[0].position.x>7. and lights[1].position.x<7.,"Missing purchased pendants")
-	walk_pass()
-	room.work_light(Vector3(3.,1.65,3.))
 	for level in [0.,.4,1.,1.5,2.,0.]:
 		room.preview_dimmer(level)
-		var dining:float=room.lens.environment.ambient_light_energy
-		room.work_light(Vector3(7.,1.65,3.))
-		var threshold:float=room.lens.environment.ambient_light_energy
-		room.work_light(Vector3(10.,1.65,3.))
-		var work:float=room.lens.environment.ambient_light_energy
-		check(work>=.29 and dining<threshold and threshold<work,"Dimmer or abrupt exposure at pass")
 		room.hardware.collect_lights(room)
 		var feed:PackedFloat32Array=room.hardware.lamps
 		var traced:=0
@@ -142,8 +138,6 @@ func run() -> void:
 			traced+=1
 		check(traced>=4,"Ray tracing missed the overhead work lights")
 		check(not room.hardware.collect_lights(room),"Identical ray lighting rebuilt")
-		room.work_light(Vector3(3.,1.65,3.))
-		check(is_equal_approx(room.lens.environment.ambient_light_energy,dining),"Kitchen fill leaked into dining")
 		check(is_equal_approx(room.interiors.dining_lens.get_shader_parameter("power"),room.house_gain),"Dining glass missed dimmer")
 		check(room.interiors.kitchen_lens.get_shader_parameter("power")==1.,"Kitchen glass dimmed")
 		check(is_equal_approx(room.interiors.dimmer.position.y,-.073+.053*level),"Switch stopped tracking")
@@ -190,8 +184,7 @@ func run() -> void:
 	Video.values.lighting=0
 	room.refresh_lighting()
 	check(not room.shadow_owner and room.overhead.all(func(l):return not l.visible),"Lowest quality enabled local lighting")
-	room.work_light(Vector3(10.,1.65,3.))
-	check(room.lens.environment.ambient_light_energy>.55,"Kitchen missing low quality fill")
+	check(room.lens.environment.ambient_light_energy>.47,"Kitchen missing low quality fill")
 	Video.values.lighting=2
 	room.refresh_lighting()
 	check(is_equal_approx(lights[0].light_energy,2.15) and lights[1].light_energy<2.15,"Quality change reset the dimmer")
@@ -199,9 +192,25 @@ func run() -> void:
 	room.stage(layout)
 	check_fixture(room.placed["pendant-light14"],false)
 	check(room.overhead[0].light_energy<2.15,"Floor finish change did not reassign the lamp")
-	# The host light follows the desk in X/Z but stays on the ceiling.
+	# Look at one physical host stand from both sides of the pass.
+	layout.floorTypes["quarry-tile"]="kitchen"
 	layout.objects=[{"id":"desk","definitionId":"host-stand","x":4,"y":1,"rotation":90}]
 	room.stage(layout)
+	for mode in [3,2,1,0]:
+		Video.values.lighting=mode
+		Video.values.shadows=mode
+		room.refresh_lighting()
+		walk_pass(0,"00:30")
+		var dim:=room.lens.environment.ambient_light_energy
+		room.preview_dimmer(1.)
+		var soft:=room.lens.environment.ambient_light_energy
+		walk_pass(2,"12:30")
+		var bright:=room.lens.environment.ambient_light_energy
+		check(dim<soft and soft<bright and dim<bright*.85,"Weak dining dimmer on lighting tier "+str(mode))
+	Video.values.lighting=2
+	Video.values.shadows=3
+	room.refresh_lighting()
+	# The host light follows the desk in X/Z but stays on the ceiling.
 	check(room.interiors.pendants.size()==1 and is_equal_approx(room.interiors.pendants[0].y,2.165),"Host pendant moved with the worktop")
 	layout.objects.append({"id":"owned","definitionId":"essential-acoustic-light","x":4,"y":1,"rotation":0})
 	room.stage(layout)

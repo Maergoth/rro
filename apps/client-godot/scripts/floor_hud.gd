@@ -1,4 +1,5 @@
 extends Control
+const Clearance=preload("res://scripts/shift_clearance.gd")
 const Bindings=preload("res://scripts/control_bindings.gd")
 ## The room is the work surface. Only a selected place shows its own orders.
 const Walking=preload("res://scripts/local_walk.gd")
@@ -9,6 +10,7 @@ const StaffMenu=preload("res://scripts/staff_menu.gd")
 const SectionColors=preload("res://scripts/section_colors.gd")
 const ShiftLayout=preload("res://scripts/shift_layout.gd")
 const PosOrders=preload("res://scripts/pos_orders.gd")
+const GuestId=preload("res://scripts/guest_id.gd")
 const HeldDevice=preload("res://scripts/held_order_device.gd")
 const FaceHint=preload("res://scripts/face_hint.gd")
 const GrillQueue=preload("res://scripts/grill_queue.gd")
@@ -266,7 +268,7 @@ func refresh(s:Dictionary) -> void:
 			if station=="dish-machine":continue
 		if job.context.get("cleanup")=="spills" or station in ["restroom","table-cleaning"]:continue
 		if station=="table":
-			var loose:bool=job.context.get("freePour",false) and job.context.get("drinkCarried",false) and not job.get("partyId")
+			var loose:=_loose_drink(job)
 			var targets:Array=tables.keys() if loose else seats.get(job.get("partyId"),[])
 			var prebus=job.context.get("prebus",{}).get("party")
 			if not loose and prebus and prebus!=job.get("partyId"):targets=targets+seats.get(prebus,[])
@@ -407,8 +409,10 @@ func refresh(s:Dictionary) -> void:
 			"point":base+Vector3.UP*.39,"reach":2.35,"bounds":AABB(base-Vector3(.22,0,.22),Vector3(.44,.61,.44)),
 			"jobs":[sorting] if sorting else []})
 	if s.layout.get("restroom"):
-		for point in s.layout.restroom.get("sinks",[s.layout.restroom.sink]):
-			events.append({"key":"restroom","title":"Restroom","point":Vector3(point.x,1.4,point.y)*.5,"jobs":restroom_jobs,"party":""})
+		var sinks:Array=s.layout.restroom.get("sinks",[s.layout.restroom.sink])
+		for index in sinks.size():
+			var point:Dictionary=sinks[index]
+			events.append({"key":"restroom","title":"Restroom","basin":index,"point":Vector3(point.x,1.4,point.y)*.5,"jobs":restroom_jobs,"party":""})
 	var available_at_dock:=false
 	for tool in equipment.bays:
 		var bay:Dictionary=equipment.bays[tool]
@@ -435,6 +439,10 @@ func refresh(s:Dictionary) -> void:
 		# Keep their page through ordinary arrivals and floor plan changes.
 		# The stand itself is refreshed from current events on return.
 		if not _menu_stand():_close_picker()
+	elif picker is GuestId:
+		var guest_party:String=picker.party
+		if not events.any(func(o):return o.get("party")==guest_party and _in_reach(o)):_close_picker()
+		elif not picker.pending:picker.refresh_seats(_unchecked(guest_party))
 	elif picker is TapService:
 		if not events.any(func(o):return o.get("objectId")==picker.unit and _in_reach(o)):_close_picker()
 		else:picker.sync()
@@ -518,7 +526,8 @@ func _guest_requests() -> bool:
 	return data.get("parties",[]).any(func(p):return p.get("checkInRequest"))
 
 func _pos_state(place:Dictionary) -> Array:
-	return [place.get("terminal"),place.get("tablet"),place.get("requests"),place.get("pos_job")]
+	var can_card:bool=place.get("key")=="table" and place.get("party") and not _unchecked(place.party).is_empty()
+	return [place.get("terminal"),place.get("tablet"),place.get("requests"),place.get("pos_job"),can_card]
 
 func _plan_changed(snapshot:Dictionary) -> bool:
 	if picker.has_meta("checks") and picker.get_meta("checks")!=[snapshot.has("posChecks"),snapshot.get("posChecks",[])]:return true
@@ -581,6 +590,25 @@ func _drink_pickup(t:Dictionary) -> bool:
 
 func _food_drop(t:Dictionary) -> bool:
 	return t.get("challengeKind")=="tray" and t.phaseIndex>0 and not t.context.get("drinkOnly")
+
+func _loose_drink(job:Dictionary) -> bool:
+	var c:Dictionary=job.context
+	if not c.get("freePour") or not c.get("drinkCarried"):return false
+	if job.get("partyId") and not c.get("looseBar"):return false
+	return not c.get("partialDelivery") and not c.get("firstHandoffAt") and not c.get("handedOut",[]).any(func(seat):return bool(seat))
+
+# Let the server compare the actual recipes and ready orders for this table.
+# Never offer a partially served tray, mixed course or another worker's food.
+func _meal_offer(party:String) -> String:
+	if not party or not data.layout.get("walkToWork"):return ""
+	for t in data.get("tasks",[]):
+		if t.get("claimedByCharacterId")!=room.local_id or not t.get("partyId") or t.partyId==party:continue
+		if t.get("activityId")!="server-delivery-seat-match" or not _food_drop(t) or t.phaseIndex!=1:continue
+		var c:Dictionary=t.context
+		if c.get("includeDrink") or c.get("practice") or c.get("guestChallenge") or c.get("rivalry") or t.get("rivalry"):continue
+		if c.get("partialDelivery") or c.get("firstHandoffAt") or c.get("handedOut"):continue
+		return t.id
+	return ""
 
 func _can_discard(t:Dictionary) -> bool:
 	if t.get("activityId")!="server-delivery-seat-match" or t.get("claimedByCharacterId")!=room.local_id:return false
@@ -662,9 +690,42 @@ func _fixture_status(place:Dictionary) -> String:
 	return ""
 
 const ParlorArt=preload("res://scripts/parlor_art.gd")
+func _unchecked(party:String) -> Array:
+	var available:=[]
+	if not data.get("posChecks",[]).any(func(b):return b.partyId==party and b.get("canOrderBar",false)):return []
+	var round_data:=PosOrders.round_data(data,party)
+	if not round_data or not round_data[0].any(func(item):return item.alcoholic and item.get("available",true)):return []
+	for p in data.parties:
+		if p.id!=party:continue
+		for n in range(1,int(p.size)+1):
+			if not round_data[1].any(func(row):return int(row.seat)==n):available.append(n)
+	return available
+
+func _ask_id(place:Dictionary) -> void:
+	if not _in_reach(place):return
+	var seats:=_unchecked(place.party)
+	if not seats:return
+	_close_picker()
+	picker=GuestId.new()
+	add_child(picker)
+	picker.returned.connect(_close_picker)
+	picker.seats(game,place.party,seats)
+
 func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.get("preview"):return
 	if place.has("point") and not _in_reach(place):return
+	if place.get("upkeep"):
+		if refreshing:return
+		_close_picker()
+		if place.get("complete"):
+			game.show_status(place.title)
+			return
+		game.send_movement(Vector2.ZERO)
+		game.realtime.send_command("floor.restroom",game.current_shift_id,{"surface":place.upkeep})
+		return
+	if place.key=="restroom" and not place.jobs and not refreshing:
+		_wash_hands()
+		return
 	if place.key=="tray-stack":
 		if refreshing:return
 		_close_picker()
@@ -745,9 +806,10 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 			if job.get("partyId") and job.partyId==place.party and (job.phaseIndex>0 or job.context.get("drinkCarried")):
 				_start(job.id,place.objectId)
 				return
-			if not loose and job.context.get("drinkCarried") and job.context.get("freePour") and not job.get("partyId"):loose=job.id
-		if loose:
-			game.realtime.send_command("table.serve",game.current_shift_id,{"taskId":loose,"objectId":place.objectId})
+			if not loose and _loose_drink(job):loose=job.id
+		var offer:=loose if loose else _meal_offer(place.party)
+		if offer:
+			game.realtime.send_command("table.serve",game.current_shift_id,{"taskId":offer,"objectId":place.objectId})
 			return
 	for job in jobs:
 		if job.context.get("escort"):
@@ -765,6 +827,8 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	var cold:bool=place.key=="prep" and data.get("kitchen",{}).get("sideOrders",[]).any(func(s):return not s.hot)
 	if cold:extras+=1
 	if place.get("canCheckIn"):extras+=1
+	var can_card:bool=place.key=="table" and not spot.is_empty() and not _unchecked(spot).is_empty()
+	if can_card:extras+=1
 	extras+=place.get("shortages",[]).size()
 	extras+=int(place.get("requests",false))+int(place.has("pos_job"))
 	extras+=int(pit)+int(clog)+int(can_read)
@@ -820,7 +884,9 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		add_child(handheld)
 		picker.size=Vector2(panel_width,height)
 		handheld.mount(room,picker,false)
-	else:UI.place(self,picker,Rect2(where,Vector2(panel_width,height)))
+	else:
+		UI.place(self,picker,Rect2(where,Vector2(panel_width,height)))
+		picker.set_meta("natural_y",where.y)
 	picker.set_meta("ids",jobs.map(func(t):return t.id))
 	if place.get("canId"):
 		picker.set_meta("can_id",place.canId)
@@ -939,6 +1005,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 			check="Check on guests & refills"
 		_choice(rows,check,_check.bind(spot),false)
 	if place.get("canCheckIn"):_choice(rows,"Manager check-in",_check_in.bind(place),false)
+	if can_card:_choice(rows,"Ask for ID",_ask_id.bind(place),false)
 	if place.get("requests"):_choice(rows,"Guest requests",open_requests.bind(place),true)
 	if place.has("pos_job"):
 		var action:="Enter the order" if place.pos_job=="order" else "Print the check"
@@ -1749,6 +1816,26 @@ func _picker_back() -> void:
 	if picker.has_meta("orders") and picker.get_meta("orders").step_back():return
 	_close_picker()
 
+func _restroom_aim(place:Dictionary,lens:Camera3D) -> Dictionary:
+	var state:Dictionary=data.get("sanitation",{}).get("restroom",{})
+	if not state:return place
+	var center:Vector3=place.point
+	var ray:Vector3=-lens.basis.z
+	# Pump and cabinet stay distinct from the tap, including empty dispensers.
+	var pumps:Array=room.iso.washroom.pumps
+	if pumps.size()>place.basin and is_instance_valid(pumps[place.basin]):
+		var pump:Vector3=pumps[place.basin].global_position
+		if AABB(pump-Vector3(.103,.02,.103),Vector3(.206,.26,.206)).intersects_ray(lens.position,ray)!=null:
+			var full:bool=mini(state.paper,mini(state.towels,state.soap))>=state.capacity
+			var title:="Supplies full" if full else "Restock"
+			title+="   ·   Soap %d   Towels %d   Paper %d   / %d"%[state.soap,state.towels,state.paper,state.capacity]
+			return place.merged({"title":title,"upkeep":"restroom-supplies","complete":full},true)
+	var span:=Vector3(.89,.64,.52) if data.layout.restroom.get("stalls") else Vector3(.52,.64,.89)
+	var base:=Vector3(center.x,.33,center.z)
+	if ray.y<-.01 and (lens.position+ray*((.82-lens.position.y)/ray.y)-center).length()>.32 and AABB(base-span*.5,span).intersects_ray(lens.position,ray)!=null:
+		return place.merged({"title":"Clean restroom   ·   %d%% clean"%state.cleanliness,"upkeep":"restroom","complete":state.cleanliness>=100},true)
+	return place.merged({"title":"Wash hands   ·   Aim at the pump to restock or below the sink to clean" if not place.jobs else "Restroom"},true)
+
 func _hover() -> Dictionary:
 	if _inside_cooler():
 		var carry=data.get("stockCarry")
@@ -1797,9 +1884,9 @@ func _hover() -> Dictionary:
 		var depth:float=ray.dot(-lens.basis.z)
 		if depth<0 or depth>2.25 or depth>=closest:continue
 		var d:=ray.cross(lens.basis.z).length()+depth*.035
-		if d<.58 and _in_reach(place):
+		if d<(.76 if place.key=="restroom" else .58) and _in_reach(place):
 			closest=depth
-			selected=place
+			selected=_restroom_aim(place,lens) if place.key=="restroom" else place
 	# The dial projects a few centimetres out from the worktop. Never target
 	# it through another object or through the appliance's back.
 	for id in timers.dials:
@@ -1843,7 +1930,7 @@ func _clear_hint() -> void:
 func _update_hint(delta:float) -> void:
 	if not hint_object:return
 	hint_left-=delta
-	if hint_left<=0. or focus or not looking or data.get("vitals",{}).get("exhausted") or room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
+	if hint_left<=0. or room.motion.elevation>0. or focus or not looking or data.get("vitals",{}).get("exhausted") or room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
 		_clear_hint()
 		return
 	var place:Dictionary={}
@@ -1913,7 +2000,7 @@ func _eye(delta:=0.) -> void:
 	Walking.standing_lens(lens)
 	var recovery:=clampf((room.down_until-Time.get_ticks_msec())/650.,0.,1.)
 	var point:Vector2=room.motion.eye_point(room.step_time,delta)
-	lens.position=Vector3(point.x*.5,lerpf(Walking.EYE,.85,recovery),point.y*.5)
+	lens.position=Vector3(point.x*.5,room.motion.elevation+lerpf(Walking.EYE,.85,recovery),point.y*.5)
 	if staff_table and view.actors.get(room.local_id,{}).has("seat"):
 		var aim:Transform3D=view.actors[room.local_id].seat.aim
 		lens.position=aim*Vector3(0,Walking.DINING_EYE,-.045)
@@ -1983,19 +2070,8 @@ func _timer_input(event:InputEvent) -> bool:
 	timers.press(id)
 	return true
 
-# The public threshold ends the playable restaurant map. The service
-# door and its dumpster pad are still part of the shift.
-func _facing_street() -> bool:
-	if not room.first_person or absf(room.look_pitch)>.83 or not game.has_method("exit_restaurant_to_street"):return false
-	var door:Dictionary=data.get("layout",{}).get("entrance",{})
-	if not door.has("edge"):return false
-	var pos:Vector2=room.motion.position
-	var at:=Vector2(door.x,door.y)
-	if pos.distance_squared_to(at)>4.:return false
-	var normal:Vector2={"north":Vector2.UP,"south":Vector2.DOWN,"east":Vector2.RIGHT,"west":Vector2.LEFT}.get(door.edge,Vector2.ZERO)
-	var aim:=Vector2.UP.rotated(-room.look_yaw)
-	var gap:=at+normal*.5-pos
-	return aim.dot(normal)>.56 and gap.dot(aim)>0. and absf(aim.cross(gap))<.66 and _reachable(at,2.)
+func _at_clock() -> bool:
+	return room.first_person and focus.get("key")=="host-stand" and _in_reach(focus) and game.has_method("exit_restaurant_to_street")
 
 func _input(event:InputEvent) -> void:
 	if is_instance_valid(menu_copy):
@@ -2049,6 +2125,7 @@ func _input(event:InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(picker):
+		if picker is GuestId:return
 		if is_instance_valid(handheld):
 			if event is InputEventMouse:
 				var handled:=handheld.device_input(handheld.make_input_local(event))
@@ -2101,7 +2178,7 @@ func _input(event:InputEvent) -> void:
 			KEY_Z:
 				if not greetings or not greetings.act(self):return
 			KEY_E,KEY_F:
-				if Bindings.code(event)==KEY_F and not focus and _facing_street():
+				if Bindings.code(event)==KEY_F and _at_clock():
 					exit_progress=0.
 				else:_interact(Bindings.code(event)==KEY_E,Bindings.code(event))
 			_:return
@@ -2207,7 +2284,19 @@ func _interact(show_hint:=true,key:=0) -> void:
 		hint_left=.95
 		_update_hint(0.)
 
+func _fit_picker() -> void:
+	if not is_instance_valid(picker) or picker is TapService or picker is GuestId or picker.get_parent()!=self:return
+	var limits:=Clearance.band(self,game)
+	var y:float=picker.get_meta("natural_y",(size.y-picker.size.y)*.5)
+	Clearance.fit(picker,limits,y)
+	if is_instance_valid(line_tickets):
+		# The ticket rail is a sibling in screen space but parented to the
+		# picker for dismissal. Its top and bottom may extend beyond it.
+		var rail_limits:Vector2=(limits-Vector2.ONE*picker.position.y)/picker.scale.y
+		Clearance.fit(line_tickets,rail_limits,((size.y-line_tickets.size.y)*.5+18.-picker.position.y)/picker.scale.y)
+
 func _process(delta:float) -> void:
+	_fit_picker()
 	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
 	var stamp:=Time.get_ticks_usec()
 	# Reconcile from the visible UI every frame. Rejection, timeout, dismissal
@@ -2251,7 +2340,7 @@ func _process(delta:float) -> void:
 			info.show()
 		var lens:Camera3D=room.iso.lens
 		for key in room.iso.events.targets:
-			if focus.has("pickup") or focus.get("key") in ["walk-in","egg-timer"] or focus.get("canId") or _drawer_target(focus):break
+			if focus.has("pickup") or focus.get("upkeep") or focus.get("key") in ["walk-in","egg-timer"] or focus.get("canId") or _drawer_target(focus):break
 			var obj:Node3D=room.iso.events.props.get(key)
 			if not is_instance_valid(obj):continue
 			var ray:=obj.position-lens.position
@@ -2288,9 +2377,9 @@ func _process(delta:float) -> void:
 			if aimed and not care_pending:hint=hint.replace(Bindings.hint("H  "),Bindings.hint("E  "))
 			info.text=hint if aimed or not info.visible or vitals.exhausted else info.text+"   ·   "+hint
 			info.show()
-	var at_exit:bool=not blocked and not staff_table and not focus and _facing_street()
+	var at_exit:bool=not blocked and not staff_table and _at_clock()
 	if at_exit:
-		info.text=Bindings.hint("Hold F   ·   Clock out and step outside")
+		info.text=Bindings.hint("E   Host stand     ·     Hold F   Clock out")
 		info.show()
 	if exit_progress>=0.:
 		queue_redraw()
@@ -2310,7 +2399,7 @@ func _process(delta:float) -> void:
 		if now_ms>0 and left>0:
 			info.text=hand_wash.stage(left)+"   ·   %ds   ·   Stay at the sink"%ceili(left*.001)
 			info.show()
-		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
+		elif hygiene.dirty and not focus.get("upkeep") and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
 			info.text=Bindings.hint("E   ")+str(focus.title)+"   ·   Wash hands"
 			info.show()
 	var bucket_hint:=buckets.update(self,data.get("bar",{}),not blocked and looking and not staff_table and not vitals.get("exhausted"))

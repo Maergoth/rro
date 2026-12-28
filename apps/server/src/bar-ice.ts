@@ -2,7 +2,7 @@ import {ApiError,type Database} from "./types.js";
 import {prepareOnce} from "./statements.js";
 import {newId} from "./database.js";
 import {handsBusy,near,workStop,markWorkPoints} from "./floor-work.js";
-import {inventory,type Recipe} from "./bar-stock.js";
+import {inventory,prepSteps,type Recipe} from "./bar-stock.js";
 import type {BottleLoad} from "./bar-service.js";
 import type {ContentRegistry} from "./content.js";
 
@@ -23,9 +23,7 @@ function describe(row?:Row){
 }
 type Fill=ReturnType<typeof describe>;
 export function iceNeeded(recipe:Recipe){
-  if(["mug","wine","pint"].includes(recipe.glass)||recipe.temperature==="hot"||
-    recipe.modifiers?.some(m=>/^no[ -]?ice$/i.test(m)))return 0;
-  return recipe.blendMs?2:1;
+  return prepSteps(recipe).iceScoops;
 }
 export function iceMachine(layout:Row):string{
   const id=layout.iceMachine?.id;
@@ -45,9 +43,13 @@ export function barIce(db:Database,shift:string,layout:Row){
 }
 
 export function checkIce(db:Database,shift:string,well:string,recipe:Recipe,now?:number){
+  takeIce(db,shift,well,iceNeeded(recipe),now);
+}
+
+export function takeIce(db:Database,shift:string,well:string,amount:number,now?:number){
   const current=describe(read(db).get(shift,well));
   if(current.crackedAt)throw new ApiError(409,"Glass in Ice. Clear the well and refill it first.");
-  const amount=iceNeeded(recipe);
+  if(!Number.isInteger(amount) || amount<0 || amount>2)throw new ApiError(400,"Invalid ice amount.");
   if(amount>current.remaining)throw new ApiError(409,"Fill an ice bucket at the kitchen machine.");
   if(amount && now!==undefined)save(db).run(shift,well,current.remaining-amount,0,0,now,null);
 }

@@ -1,5 +1,6 @@
 import type { Database, FurnitureDefinition, Snapshot } from "./types.js";
 import {passCounters,prepCounters,ranked} from "./equipment-ranks.js";
+import {avoidGroundFixtures,type CommercialGround} from "./commercial-walk.js";
 import {servicePositions} from "./movement.js";
 import { canHeat } from "./burners.js";
 import {readFileSync} from "node:fs";
@@ -128,7 +129,7 @@ const routes=new WeakMap<Layout["walls"],{cells:Layout["cells"],furniture:Readon
 export function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
   const {width,height,cells,walls,objects,entrance}=layout as Layout;
   if(!cells || !walls || !Object.isFrozen(cells) || !Object.isFrozen(walls))return traceFloor(layout,furnitureById);
-  const key=JSON.stringify([width,height,entrance,layout.walkToWork,layout.tableSlides,layout.iceMachine,
+  const key=JSON.stringify([width,height,entrance,(layout.site as CommercialGround["site"])?.stairs,layout.site?layout.outside:undefined,layout.site?layout.parking:undefined,layout.walkToWork,layout.tableSlides,layout.iceMachine,
     objects.map(o=>[o.id,o.definitionId,o.rank,o.x,o.y,o.rotation,canHeat(o.state??"operational",o.wear??0)])]);
   const prior=routes.get(walls);
   if(prior && prior.cells===cells && prior.furniture===furnitureById && prior.key===key)return prior.access;
@@ -144,11 +145,17 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
   const free = new Uint8Array(width * height);
   const room: string[] = [];
+  if(layout.site){
+    free.fill(1);
+    room.length=free.length;
+    room.fill("outdoor");
+  }
   for (const cell of cells) {
     const n = index(cell.x, cell.y);
-    if (cell.walkable) free[n] = 1;
+    free[n]=cell.walkable?1:0;
     room[n] = cell.roomTag;
   }
+  if(layout.site)avoidGroundFixtures(free,width,layout as CommercialGround);
   const ice=layout.iceMachine as IceMachine|null;
   if(ice)for(let y=ice.y;y<ice.y+ice.height;y++)for(let x=ice.x;x<ice.x+ice.width;x++)free[index(x,y)]=0;
   const fixtures = servicePositions(objects,layout.tableSlides).flatMap(obj => {

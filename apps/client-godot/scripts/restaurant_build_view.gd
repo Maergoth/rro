@@ -8,6 +8,9 @@ const EDGES:=["north","east","south","west"]
 const NORMALS:=[Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 var iso:Room
 var motion:=Walk.new()
+var studio:WeakRef
+var level:=0
+var developed:Dictionary={}
 var walls:Array[AABB]=[]
 var targets:Array[Dictionary]=[]
 var ceiling:MeshInstance3D
@@ -52,15 +55,21 @@ func _piece(area:Rect2,height:float,entry:Dictionary,slot:String,sku:String,bott
 	targets.append({"box":box,"slot":slot,"sku":sku,"ref":entry.id,"entry":entry})
 
 func rebuild(site) -> void:
+	studio=weakref(site)
 	var plan:Dictionary=site.plan
+	level=plan.get("level",0)
+	motion.elevation=level*Walk.STOREY
+	developed.clear()
 	var extent:=Vector2i(plan.lot.width,plan.lot.height)
 	var bounds:=Rect2i(Vector2i.ZERO,extent)
 	var cells:=PackedInt32Array()
 	cells.resize(bounds.get_area())
+	if level:cells.fill(16)
 	walls.clear()
 	targets.clear()
 	for tile in plan.cells:
-		if not tile.get("walkable",true):cells[int(tile.x)+int(tile.y)*extent.x]|=16
+		cells[int(tile.x)+int(tile.y)*extent.x]=0 if tile.get("walkable",true) else 16
+		if tile.get("roomTag")!="outdoor":developed[Vector2i(tile.x,tile.y)]=true
 	for wall in plan.walls:
 		if wall.openingType in Room.OPENINGS:continue
 		var side:=EDGES.find(wall.edge)
@@ -72,6 +81,12 @@ func rebuild(site) -> void:
 		var span:=Vector3(.5,Room.WALL_HEIGHT,0) if side%2==0 else Vector3(0,Room.WALL_HEIGHT,.5)
 		walls.append(AABB(Vector3(corner.x*.5,0,corner.y*.5),span).grow(.015))
 	motion.map={"width":extent.x,"height":extent.y,"speed":4.8,"cells":cells,"boxes":[]}
+	if plan.has("site"):
+		motion.map.stairs=plan.site.stairs
+		for f in plan.site.stairs:
+			if f.level+1!=level:continue
+			for dy in range(1,7):
+				for dx in 3:cells[(int(f.y)+dy)*extent.x+int(f.x)+dx]&=15
 	if plan.get("iceMachine"):
 		var ice:Dictionary=plan.iceMachine
 		_block(Rect2(ice.x,ice.y,ice.width,ice.height))
@@ -89,14 +104,19 @@ func rebuild(site) -> void:
 	for ob in plan.lot.obstacles:
 		_block(Rect2(Vector2(ob.x,ob.z)*2.-Vector2.ONE*ob.span,Vector2.ONE*ob.span*2.))
 	for bay in plan.parking:
-		if bay.space:_block(Rect2(bay.index*8.,iso.street*2.,8.,17.2))
+		if not bay.space:continue
+		if bay.has("y"):
+			if bay.get("vehicle",""):
+				var area:=Rect2(preload("res://scripts/commercial_site_draft.gd").bay_bounds(bay))
+				_block(area.grow(-1.))
+		else:_block(Rect2(bay.index*8.,iso.street*2.,8.,17.2))
 	iso._update_eye_fixtures()
 	if not ceiling:
 		ceiling=MeshInstance3D.new()
 		ceiling.mesh=BoxMesh.new()
 		ceiling.material_override=iso.scenery.paving(Color("e3daca"))
 		iso.room.add_child(ceiling)
-	ceiling.visible=plan.width>0
+	ceiling.visible=plan.width>0 and not plan.has("site")
 	if ceiling.visible:
 		ceiling.mesh.size=Vector3(iso.map_size.x,.06,iso.map_size.y)
 		ceiling.position=Vector3(iso.map_size.x*.5,Room.WALL_HEIGHT+.03,iso.map_size.y*.5)
@@ -107,12 +127,13 @@ func rebuild(site) -> void:
 
 func open_space(point:Vector2) -> bool:
 	if point.x<.35 or point.y<.35 or point.x>motion.map.width-.35 or point.y>motion.map.height-.35:return false
-	if motion.cell(Vector2i(point.floor()))&16:return false
+	if motion.cell(Vector2i(point.floor()))&16 or not is_finite(motion.height_at(point)):return false
 	for box in motion.map.boxes:
 		if point.x>box[0] and point.y>box[1] and point.x<box[2] and point.y<box[3]:return false
 	return true
 
 func indoors() -> bool:
+	if motion.map.has("stairs"):return developed.has(Vector2i(motion.position.floor()))
 	return Rect2(Vector2.ZERO,iso.map_size*2.).has_point(motion.position)
 
 # Some restaurants open onto the north edge of the parcel. Make both
@@ -128,7 +149,9 @@ func jump(plan:Dictionary,patio:bool) -> bool:
 	var chosen:=Vector2.ZERO
 	for x in int(plan.lot.width if patio else plan.width):
 		for y in int(plan.lot.height if patio else plan.height):
-			if patio and x<plan.width and y<plan.height:continue
+			if plan.has("site"):
+				if patio==developed.has(Vector2i(x,y)):continue
+			elif patio and x<plan.width and y<plan.height:continue
 			var point:=Vector2(x+.5,y+.5)
 			var distance:=start.distance_squared_to(point)
 			if distance>=best or not open_space(point):continue
@@ -136,6 +159,7 @@ func jump(plan:Dictionary,patio:bool) -> bool:
 			chosen=point
 	if best==INF:return false
 	motion.position=chosen
+	motion.elevation=level*Walk.STOREY
 	motion.snap()
 	yaw=atan2(chosen.x-centre.x,chosen.y-centre.y)
 	pitch=-.48
@@ -144,7 +168,7 @@ func jump(plan:Dictionary,patio:bool) -> bool:
 
 func camera() -> void:
 	var point:=motion.camera_point()
-	iso.lens.position=Vector3(point.x*.5,Walk.EYE,point.y*.5)
+	iso.lens.position=Vector3(point.x*.5,Walk.EYE+motion.elevation-level*Walk.STOREY,point.y*.5)
 	iso.lens.rotation=Vector3(pitch,yaw,0)
 	iso.renderer.strokes.set_shader_parameter("key_direction",iso.lens.basis.inverse()*iso.sunlight.basis.z)
 
@@ -156,8 +180,17 @@ func look(delta:Vector2) -> void:
 func advance(dt:float) -> bool:
 	var direction:=Input.get_vector("move_left","move_right","move_up","move_down").rotated(-yaw)
 	if not motion.advance(direction,dt):return false
+	if motion.map.has("stairs"):follow_stairs()
 	camera()
 	return true
+
+func follow_stairs() -> void:
+	# Each editing projection has its own floor at y=0. Switch only on the
+	# next landing, keeping the same horizontal position and heading.
+	var reached:=roundi(motion.elevation/Walk.STOREY)
+	if reached==level or not is_equal_approx(motion.elevation,reached*Walk.STOREY):return
+	var editor=studio.get_ref()
+	if editor:editor.go_level(reached)
 
 func barrier() -> float:
 	var best:=INF

@@ -1,0 +1,5 @@
+# Offline tile conversion only. Match the original atlas build.
+mapbox-vector-tile==2.2.0
+numpy==2.5.5
+Pillow==12.2.0
+shapely==2.2.0

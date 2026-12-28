@@ -112,7 +112,7 @@ func prepare(data:Dictionary) -> void:
 	if cancelled.try_wait():return
 	roads._build()
 	if cancelled.try_wait():return
-	horizon.prepare(data.regionId,roads,data.places)
+	horizon.prepare(data.regionId,roads,data.places,data.get("chunks",[]))
 	if cancelled.try_wait():return
 	blocks=partition(data,data.places)
 	stock=catalogue()

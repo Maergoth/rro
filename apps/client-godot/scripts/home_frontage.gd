@@ -210,8 +210,9 @@ func walk_out() -> bool:
 		return true
 	opening=key==Vector2i(2,builder.draft.entry.x) and is_instance_valid(view.front_leaf)
 	view.walking_out=opening
-	exit_path.assign([Vector3(gate.origin.x,Room.Walking.EYE+Street.Block.Facade.FLOOR,gate.origin.y),
-		Vector3(landing.x,Room.Walking.EYE,landing.y)])
+	var height:=Room.Walking.EYE+street.ground_height()
+	exit_path.assign([Vector3(gate.origin.x,height+Street.Block.Facade.FLOOR,gate.origin.y),
+		Vector3(landing.x,height,landing.y)])
 	street.district.show()
 	builder.pending=true
 	set_process(true)

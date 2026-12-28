@@ -11,6 +11,7 @@ var refreshes:=0
 var visits:=0
 var joined:=""
 var unavailable:=false
+var pending:Dictionary={}
 var venue:={"id":"npc1","isNpc":true,"jobOpenings":["host-busser","dishwasher"],"cell":0,"serving":false,
 	"name":"The Row","style":"Bistro","concept":"French","rating":4.2,"sanitation":97,"liveShift":null,
 	"market":{"share":13.1,"covers":0,"estimatedCovers":7,"remaining":73,"budget":80},
@@ -197,7 +198,8 @@ func get_json(route:String,reply:Callable) -> void:
 		reply.call(true,{"countries":[]},200)
 	else:
 		assert(route=="/v1/regions/us/restaurants")
-		reply.call(true,{"restaurants":[venue.duplicate(true)]},200)
+		reply.call(true,{"restaurants":[venue.duplicate(true)],"application":pending.duplicate(),
+			"jobScores":{"dishwasher":{"average":89.2,"samples":13}}},200)
 
 func post_json(route:String,data:Dictionary,reply:Callable) -> void:
 	if route=="/v1/restaurants/npc1/visit":
@@ -208,7 +210,16 @@ func post_json(route:String,data:Dictionary,reply:Callable) -> void:
 			reply.call(false,{"error":{"message":"The crew is getting ready."}},409)
 		else:reply.call(true,{"id":"walk-in"},200)
 		return
+	if route=="/v1/character/withdraw-application":
+		assert(data.id==pending.id)
+		pending={}
+		reply.call(true,{"ok":true},200)
+		return
 	assert(route=="/v1/restaurants/npc1/apply" and data.roleId=="dishwasher")
+	if data.get("wait",false):
+		pending={"id":"ticket","restaurantId":"npc1","roleId":"dishwasher","position":2,"total":3}
+		reply.call(true,{"application":pending,"employment":null},202)
+		return
 	venue.jobOpenings=[]
 	reply.call(false,{"error":{"message":"That job isn’t open."}},409)
 
@@ -374,6 +385,20 @@ func run() -> void:
 	assert(board.report.text.contains("0 open") and not board.controls.has("visit"))
 	assert(not board.controls.has("work") and board.vacancies().is_empty())
 	bootstrap.character.homeRegionId="us"
+	venue.waitingRoles=["dishwasher"]
+	board.refresh()
+	board.controls.work.pressed.emit()
+	board.roles.dishwasher.pressed.emit()
+	assert(board.controls.rating.text.contains("89.2%") and board.controls.hire.text.contains("waitlist"))
+	board.controls.hire.pressed.emit()
+	assert(not pending.is_empty() and not bootstrap.employment)
+	board.controls.work.pressed.emit()
+	board.roles.dishwasher.pressed.emit()
+	assert(board.controls.rating.text.contains("#2 of 3") and board.controls.hire.text.contains("Withdraw"))
+	board.controls.hire.pressed.emit()
+	assert(pending.is_empty())
+	venue.erase("waitingRoles")
+	board.refresh()
 	board.select_site(0)
 	await save("player")
 	board.controls.work.pressed.emit()

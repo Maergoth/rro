@@ -16,7 +16,7 @@ import {adultSeat} from "../dist/server/bar-service.js";
 import {setMenu} from "../dist/server/menu.js";
 import {TABLET_SKU} from "../dist/server/pos.js";
 import {posHistory} from "../dist/server/pos-history.js";
-import {visualAnswer,pourTime} from "./visual-inputs.mjs";
+import {inspectCards,visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const reg=loadContent(), house="rr-harbor-light";
 const welcome="server-contextual-greeting", arrival="host-busser-arrival-dialogue";
@@ -152,7 +152,7 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
   // Fix preferences to guarantee an underage diner, a mixed request and a real
   // hot-drink recipe, independent of the NPC's random first choice.
   db.prepare(`UPDATE party_orders SET drink_id=?,offered_drinks_json=?,
-    guest_voice=json_remove(json_set(guest_voice,'$.plan.opening',json(?),'$.board',json(?)),'$.npcChoice')
+    guest_voice=json_remove(json_set(guest_voice,'$.plan.opening',json(?),'$.board',json(?)),'$.npcChoice','$.npcDrinks')
     WHERE party_id=?`).run(slots[0],JSON.stringify(menu.drinks),JSON.stringify(slots),
       JSON.stringify({variations:menu.variations,prices:menu.prices}),id);
   finish(job(id,arrival).id);
@@ -191,7 +191,11 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
   assert.equal(bill().lines.length,4);
   const refused={objectId,partyId:id,drinkId:"lager",seat:1,verified:true};
   assert.throws(()=>send(Jules,"bar.order",refused),/ID/);
-  send(Jules,"bar.id",refused);
+  assert.throws(()=>send(Jules,"bar.id",refused),/in person/);
+  go(Jules,table.tableObjectId);
+  const inspection=inspectCards(decision=>send(Jules,"bar.id",{...refused,...decision}));
+  assert.equal(inspection.idResult.allowed,false);
+  go(Jules,objectId);
   assert.throws(()=>send(Jules,"bar.order",refused),/21/);
   assert.equal(bill().lines.length,4);
   assert.deepEqual(glasses().map(r=>r.seat),[3,4]);
@@ -205,7 +209,7 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
     const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
     tick(18000);
     const slot=queued.bar.tickets.findIndex(t=>t.id===ticketId)+1;
-    send(mix,"bar.keep",{pours,garnish:recipe.garnish,blendMs:recipe.blendMs,ticketId,wellId,destination:"pass",slot,ticketSlot:slot});
+    send(mix,"bar.keep",{pours,garnish:recipe.garnish,blendMs:recipe.blendMs,iceScoops:recipe.iceScoops,shakeStrokes:recipe.shakeStrokes,ticketId,wellId,destination:"pass",slot,ticketSlot:slot});
   }
   const ready=view(mix);
   assert.equal(ready.bar.tickets.length,0);

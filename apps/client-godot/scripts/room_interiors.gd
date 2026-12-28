@@ -11,6 +11,8 @@ const STEEL:="9eacb1"
 const TABLES:=["table-two","table-four","booth","banquette","precision-dining-booth","bar-seat","bar-pair"]
 const UI=preload("res://scripts/atlas_ui.gd")
 const Shade=preload("res://scripts/lamp_shade.gd")
+const Finish=preload("res://scripts/home_finish.gd")
+var fixture_paint:ShaderMaterial
 var high:Node3D
 var pendants:Array[Vector3]=[]
 var diffusers:Array[Vector3]=[]
@@ -26,6 +28,18 @@ var minute_hands:Array[Node3D]=[]
 var hour_hands:Array[Node3D]=[]
 var clock_time:=""
 var receipts:Array[Node3D]=[]
+
+# Keep the same physical finish codes as the room furniture. UV.x is
+# constant across each part, including settings appended at turned seats.
+func refresh_surfaces(relief) -> void:
+	if fixture_paint:fixture_paint=Finish.bind_pages(fixture_paint,relief)
+
+func _coat(id:int) -> void:
+	surface.set_uv(Vector2(id,0))
+
+func _fixture(key:String) -> void:
+	if not fixture_paint:fixture_paint=Finish.bind_pages(null)
+	_finish(key).surface_set_material(0,fixture_paint)
 
 # Use the bulb's actual position in metres, including offsets on turned hoods
 # and wall lights. Kitchen fixtures keep their original, full-power material.
@@ -64,11 +78,8 @@ func _mesh(parent:Node3D,key:String,at:=Vector3.ZERO,yaw:=0.,flat:=false) -> Mes
 	if not meshes.has(key):
 		var page:=""
 		if not flat:
-			if key in ["HostSign","Shelf","WalnutFrame","HouseClock","CofferedCeiling"]:page="timber"
-			elif key.begins_with("Setting-"):page="woven"
+			if key in ["HostSign","WalnutFrame","HouseClock","CofferedCeiling"]:page="timber"
 			elif key=="OrderSlip":page="paper"
-			elif key=="Seasoning":page="glazed"
-			elif key in ["Extractor","Fountain","Fountain10","TicketRail","Sconce"] or key.begins_with("Pendant-"):page="steel"
 			elif key in ["LightSwitch","Slider"] or key.begins_with("ServicePOS"):page="resin"
 		var made:=_textured(key,page)
 		var mat:=made.surface_get_material(0) as StandardMaterial3D
@@ -86,19 +97,24 @@ func _round(at:Vector3,width:float,height:float,tint:String) -> void:
 
 # Revolve an enamel or metal section. The profile can turn back under a
 # rim so that a fixture seen from below has a real underside.
-func _profile(at:Vector3,rings:Array,tints:Array,steps:=24) -> void:
+func _profile(at:Vector3,rings:Array,tints:Array,steps:=24,coats:Array=[],stretch:=1.) -> void:
 	for i in range(1,rings.size()):
+		if coats:_coat(coats[i-1])
 		var a:Vector2=rings[i-1]
 		var b:Vector2=rings[i]
 		var slope:=Vector2(a.y-b.y,b.x-a.x).normalized()
 		var tint:=Color(tints[i-1])
+		var face:=[2,1,3] if a.x==0. else [0,1,2] if b.x==0. else [0,1,2,2,1,3]
 		for j in steps:
-			for k in [0,1,2,2,1,3]:
+			for k in face:
 				var angle:float=TAU*(j+(k&1))/steps
 				var radial:=Vector3(sin(angle),0,cos(angle))
 				var section:=a if k<2 else b
 				surface.set_color(tint)
-				surface.set_normal(radial*slope.x+Vector3.UP*slope.y)
+				var normal:=radial*slope.x+Vector3.UP*slope.y
+				normal.x/=stretch
+				radial.x*=stretch
+				surface.set_normal(normal.normalized())
 				surface.add_vertex(at+radial*section.x+Vector3.UP*section.y)
 
 func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
@@ -106,14 +122,19 @@ func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
 	var key:="Pendant-"+finish
 	if not meshes.has(key):
 		_start()
+		_coat(Finish.ALLOY)
 		_round(Vector3(0,.472,0),.148,.026,INK)
 		_round(Vector3(0,.453,0),.086,.018,GOLD)
+		_coat(Finish.PLAIN)
 		_round(Vector3(0,.337,0),.011,.235,INK)
+		_coat(Finish.ALLOY)
 		_round(Vector3(0,.215,0),.048,.075,COPPER)
 		_round(Vector3(0,.199,0),.076,.02,GOLD)
 		_profile(Vector3.ZERO,[Vector2(.037,.186),Vector2(.082,.174),Vector2(.131,.147),
 			Vector2(.178,.099),Vector2(.219,.03),Vector2(.239,.021),Vector2(.239,.003),
-			Vector2(.229,0)],[GOLD,finish,finish,finish,COPPER,GOLD,INK],32)
+			Vector2(.229,0)],[GOLD,finish,finish,finish,COPPER,GOLD,INK],32,
+			[Finish.ALLOY,Finish.ENAMEL,Finish.ENAMEL,Finish.ENAMEL,Finish.ALLOY,Finish.ALLOY,Finish.PLAIN])
+		_fixture(key)
 	_mesh(parent,key,point)
 	if not meshes.has("FrostedGlass"):
 		_start()
@@ -157,6 +178,8 @@ func _panel(p:Vector3) -> void:
 	_box(p+Vector3.DOWN*.034,Vector3(.837,.015,.27),INK)
 
 func _ceiling(view,layout:Dictionary,shades:Array[Vector3]) -> void:
+	# The freeform roof has its own lights, overhangs and staircase openings.
+	if layout.has("site"):return
 	# A single ceiling mesh replaces separate grid tiles in worker view
 	# and a second, incompatible ceiling in guest view.
 	var width:float=view.map_size.x
@@ -226,6 +249,7 @@ func _setting(p:Vector3,side:float,small:bool) -> void:
 	# remains free for the actual meal, menu and table checks.
 	var span:=.163 if small else .245
 	var cloth:=p+Vector3(0,.7505,0)
+	_coat(Finish.CLOTH)
 	_box(cloth,Vector3(span,.002,.316),"4b3025")
 	_box(cloth+Vector3.UP*.001,Vector3(span-.006,.002,.309),"b98047")
 	_box(cloth+Vector3.UP*.002,Vector3(span-.011,.002,.305),"e4ca9c")
@@ -235,6 +259,7 @@ func _setting(p:Vector3,side:float,small:bool) -> void:
 	for offset in [-.055,.055]:
 		_box(n+Vector3(offset,.0065,0),Vector3(.003,.001,.04),PORCELAIN)
 	# Fork and spoon. Keep distinct tines even at the closest guest FOV.
+	_coat(Finish.ALLOY)
 	for sw in [-1,1]:
 		var handle:=n+Vector3(-.022*side,.009,sw*.009)
 		_box(handle,Vector3(.103,.003,.006),STEEL)
@@ -243,16 +268,24 @@ func _setting(p:Vector3,side:float,small:bool) -> void:
 		if sw<0:
 			_box(head-Vector3(.017*side,0,0),Vector3(.014,.003,.014),STEEL)
 			for j in 4:_box(head+Vector3(0,0,(j-1.5)*.004),Vector3(.023,.002,.002),PORCELAIN)
-		else:_part("ball",head,Vector3(.021,.004,.009),"dae3df")
+		else:
+			# Pressed steel with a shallow bowl and a rolled outer lip.
+			_profile(head,[Vector2(0,-.002),Vector2(.005,-.0015),Vector2(.008,.001),
+				Vector2(.009,.002),Vector2(.009,.001),Vector2(.005,-.0025),Vector2(0,-.003)],
+				[STEEL,"c8d4d5","dae3df",STEEL,"82949c",STEEL],14,[],2.25)
 	_box(n-Vector3(.018*side,-.012,0),Vector3(.011,.003,.047),GOLD)
 
 func _shakers(p:Vector3) -> void:
+	_coat(Finish.WOOD)
 	_box(p+Vector3.UP*.006,Vector3(.074,.012,.139),WALNUT)
+	_coat(Finish.ALLOY)
 	_box(p+Vector3.UP*.013,Vector3(.07,.003,.134),GOLD)
 	for direction in [-1.,1.]:
 		var q:=p+Vector3(0,.015,direction*.033)
 		_round(q+Vector3.UP*.005,.051,.009,STEEL)
+		_coat(Finish.ENAMEL)
 		_round(q+Vector3.UP*.043,.047,.075,PORCELAIN if direction<0. else "473031")
+		_coat(Finish.ALLOY)
 		_round(q+Vector3.UP*.081,.047,.012,INK)
 		_round(q+Vector3.UP*.089,.043,.009,GOLD)
 		for j in 4:_round(q+Vector3(sin(j*PI*.5)*.009,.094,cos(j*PI*.5)*.009),.004,.001,INK)
@@ -270,7 +303,7 @@ func _table(model:Node3D,obj:Dictionary,library) -> void:
 		if not meshes.has("Setting-single"):
 			_start()
 			_setting(Vector3.ZERO,1.,false)
-			_textured("Setting-single","woven")
+			_fixture("Setting-single")
 		_start()
 		match id:
 			"table-two":
@@ -290,25 +323,30 @@ func _table(model:Node3D,obj:Dictionary,library) -> void:
 				if id=="banquette":
 					for side in [-1.,1.]:_shakers(Vector3(side*.41,.749,.06))
 				elif entry.seats.size()>3:_shakers(Vector3(0,.749,0))
+		_fixture(key)
 	_mesh(model,key)
 
 func _hood(point:Vector3,yaw:float) -> void:
 	hood_lights.append(point+Vector3(0,1.97,.297).rotated(Vector3.UP,yaw))
 	if not meshes.has("Extractor"):
 		_start()
+		_coat(Finish.ALLOY)
 		_box(Vector3(0,2.445,0),Vector3(.747,.412,.498),"748491")
 		for y in [2.332,2.565]:_box(Vector3(0,y,0),Vector3(.766,.034,.516),"475763")
 		_box(Vector3(0,2.229,0),Vector3(1.312,.166,.649),"78828a")
 		_box(Vector3(0,2.134,0),Vector3(1.464,.164,.794),STEEL)
 		_box(Vector3(0,2.043,0),Vector3(1.478,.061,.813),"4c5760")
 		_box(Vector3(0,2.02,0),Vector3(1.486,.027,.824),"d4dcdf")
+		_coat(Finish.PLAIN)
 		_box(Vector3(0,2.003,0),Vector3(1.38,.024,.742),INK)
 		for side in [-1.,1.]:
 			_box(Vector3(.483*side,2.112,.399),Vector3(.288,.077,.016),"425560")
 			for i in 4:
 				_box(Vector3(.483*side+(i-1.5)*.058,2.115,.409),Vector3(.039,.03,.012),"90dfb6" if i==0 else "95a4ae")
+		_coat(Finish.ALLOY)
 		for i in 26:
 			_box(Vector3((i-12.5)*.049,1.986,-.044),Vector3(.028,.034,.517),"82939b",Vector3(0,0,-.41))
+		_fixture("Extractor")
 	_mesh(high,"Extractor",point,yaw)
 	if not meshes.has("TaskLight"):
 		_start()
@@ -322,22 +360,29 @@ func _fountain(model:Node3D,count:=4) -> void:
 		_start()
 		# The front shelf is below the tap sightline. Leave headroom for
 		# a full glass and its straw, with both tray stacks over the taps.
+		_coat(Finish.ALLOY)
 		_box(Vector3(0,.902,.233),Vector3(.926,.035,.431),STEEL)
+		_coat(Finish.PLAIN)
 		_box(Vector3(0,.922,.233),Vector3(.91,.004,.414),INK)
+		_coat(Finish.ALLOY)
 		_box(Vector3(0,.903,.451),Vector3(.916,.018,.005),ENAMEL)
 		for side in [-1.,1.]:
 			_box(Vector3(side*.424,.797,.228),Vector3(.025,.178,.389),STEEL)
 			_box(Vector3(side*.445,.861,.233),Vector3(.021,.052,.42),COPPER)
+		_coat(Finish.PLAIN)
 		for slot in 8:
 			var pad:=Vector3(-.374+.217*(slot%4),.924,.34-.2*(slot>>2))
 			_round(pad,.127,.0019,"264b53")
 			_box(pad+Vector3(.103,0.,.03),Vector3(.085,.002,.004),GOLD)
 		# One stationary mesh for both the hot brewer and cold taps.
+		_coat(Finish.ENAMEL)
 		preload("res://scripts/brew_machine.gd").shell(self)
 		_box(Vector3(.191,1.057,-.232),Vector3(.354,.034,.266),INK)
+		_coat(Finish.ALLOY)
 		_box(Vector3(.191,1.075,-.224),Vector3(.341,.011,.229),STEEL)
 		for i in 14:_box(Vector3(.044+.022*i,1.082,-.188),Vector3(.01,.006,.132),INK)
 		_box(Vector3(.191,1.227,-.327),Vector3(.348,.329,.086),"576575")
+		_coat(Finish.ENAMEL)
 		_box(Vector3(.191,1.406,-.237),Vector3(.37,.101,.245),INK)
 		_box(Vector3(.191,1.457,-.237),Vector3(.349,.017,.222),COPPER)
 		_box(Vector3(.191,1.405,-.361),Vector3(.323,.073,.006),ENAMEL)
@@ -350,12 +395,15 @@ func _fountain(model:Node3D,count:=4) -> void:
 			var x:=Taps.spout_x(i,count)
 			var k:=1. if count==4 else .425
 			var color:String=Taps.HUES[i]
+			_coat(Finish.ENAMEL)
 			_box(Vector3(x,1.412,-.111),Vector3(.074*k,.069,.008),color)
 			_part("disk",Vector3(x,1.415,-.104),Vector3(.019*k,.003,.019*k),PORCELAIN,Vector3(PI*.5,0,0))
 			_box(Vector3(x,1.41,-.1),Vector3(.023*k,.006,.003),color,Vector3(0,0,.35))
+			_coat(Finish.ALLOY)
 			_round(Vector3(x,1.345,-.172),.044*sqrt(k),.036,STEEL)
 			_round(Vector3(x,1.327,-.172),.024*sqrt(k),.024,INK)
 			_box(Vector3(x,1.237,-.253),Vector3(.029*sqrt(k),.145,.012),"c5d1cd",Vector3(.2,0,0))
+		_fixture(key)
 	_mesh(model,key)
 	model.set_meta("tap_count",count)
 
@@ -510,11 +558,15 @@ func _host(model:Node3D) -> void:
 		_letter(signboard,Vector3(0,.9,.018*side),"Please wait\nto be seated",.043,side<0.)
 
 func _bottle(p:Vector3,tint:String) -> void:
+	_coat(Finish.ENAMEL)
 	_round(p+Vector3.UP*.066,.067,.132,tint)
+	_coat(Finish.PLAIN)
 	_round(p+Vector3.UP*.075,.068,.06,PORCELAIN)
 	_round(p+Vector3.UP*.066,.069,.012,tint)
 	_round(p+Vector3.UP*.137,.071,.015,INK)
+	_coat(Finish.ALLOY)
 	_round(p+Vector3.UP*.154,.021,.023,STEEL)
+	_coat(Finish.PLAIN)
 	_box(p+Vector3(.016,.168,0),Vector3(.052,.01,.016),INK)
 
 func _prep(model:Node3D) -> void:
@@ -522,13 +574,16 @@ func _prep(model:Node3D) -> void:
 		_start()
 		for i in 2:_bottle(Vector3(.555+i*.092,.718,.098),"b6432a" if i==0 else "d79826")
 		# A folded striped towel, beside the board and clear of the food.
+		_coat(Finish.CLOTH)
 		_box(Vector3(-.591,.728,.092),Vector3(.162,.027,.183),PORCELAIN)
 		for i in 3:_box(Vector3(-.634+i*.012,.742,.092),Vector3(.006,.002,.183),ENAMEL)
+		_fixture("Seasoning")
 	_mesh(model,"Seasoning")
 
 func _shelf(p:Vector3,yaw:float) -> void:
 	if not meshes.has("Shelf"):
 		_start()
+		_coat(Finish.ALLOY)
 		for side in [-1.,1.]:
 			_box(Vector3(side*.471,-.061,.018),Vector3(.041,.197,.031),INK)
 			_box(Vector3(side*.471,-.09,.081),Vector3(.027,.184,.027),STEEL,Vector3(.927,0,0))
@@ -537,12 +592,16 @@ func _shelf(p:Vector3,yaw:float) -> void:
 		for i in 3:
 			var at:=Vector3(-.474+.154*i,.017,.132)
 			var hue:String=["aa4933","dca148","487764"][i]
+			_coat(Finish.ENAMEL)
 			_round(at+Vector3.UP*.122,.128,.244,hue)
+			_coat(Finish.PLAIN)
 			_round(at+Vector3.UP*.111,.13,.083,PORCELAIN)
 			_round(at+Vector3.UP*.138,.131,.008,hue)
 			_round(at+Vector3.UP*.086,.131,.004,hue)
+			_coat(Finish.ALLOY)
 			_round(at+Vector3.UP*.249,.138,.023,INK)
 			_round(at+Vector3.UP*.264,.121,.009,GOLD)
+		_coat(Finish.ENAMEL)
 		for i in 7:
 			var y:=.029+.019*i
 			_round(Vector3(.086,y,.133),.206,.018,PORCELAIN)
@@ -551,18 +610,23 @@ func _shelf(p:Vector3,yaw:float) -> void:
 			var pos:=Vector3(.382,.073+.051*i,.131)
 			_part("bowl",pos,Vector3(.113,.056,.113),PORCELAIN)
 			_round(pos+Vector3.UP*.05,.224,.011,"238682")
+		_fixture("Shelf")
 	_mesh(high,"Shelf",p,yaw)
 
 func _pass(model:Node3D) -> void:
 	if not meshes.has("TicketRail"):
 		_start()
+		_coat(Finish.ALLOY)
 		_box(Vector3(0,1.111,.037),Vector3(1.243,.04,.025),INK)
 		_box(Vector3(0,1.115,.052),Vector3(1.234,.016,.008),STEEL)
+		_coat(Finish.ENAMEL)
 		_box(Vector3(.618,.771,.132),Vector3(.135,.136,.134),INK)
 		_box(Vector3(.618,.847,.132),Vector3(.133,.016,.131),"606f74")
 		_box(Vector3(.618,.856,.12),Vector3(.108,.006,.017),INK)
+		_coat(Finish.PLAIN)
 		_box(Vector3(.618,.873,.121),Vector3(.093,.03,.003),PORCELAIN,Vector3(-.08,0,0))
 		_box(Vector3(.66,.815,.2),Vector3(.011,.007,.003),"60e6a7")
+		_fixture("TicketRail")
 	_mesh(model,"TicketRail")
 	if receipts:return
 	if not meshes.has("OrderSlip"):
@@ -680,20 +744,24 @@ func _sconce(p:Vector3,yaw:float) -> void:
 	sconces.append(p+Vector3(0,.076,.155).rotated(Vector3.UP,yaw))
 	if not meshes.has("Sconce"):
 		_start()
+		_coat(Finish.ENAMEL)
 		_part("disk",Vector3.ZERO,Vector3(.081,.021,.081),INK,Vector3(PI*.5,0,0))
+		_coat(Finish.ALLOY)
 		_part("disk",Vector3(0,0,.026),Vector3(.063,.014,.063),GOLD,Vector3(PI*.5,0,0))
 		_box(Vector3(0,0,.096),Vector3(.023,.026,.139),COPPER)
 		_round(Vector3(0,.031,.155),.063,.082,COPPER)
 		_round(Vector3(0,.062,.155),.108,.022,GOLD)
 		_round(Vector3(0,.25,.155),.12,.018,COPPER)
+		_coat(Finish.ENAMEL)
 		_round(Vector3(0,.264,.155),.087,.012,INK)
+		_fixture("Sconce")
 	var obj:=_mesh(high,"Sconce",p,yaw)
 	if not meshes.has("MilkGlass"):
 		_start()
 		_round(Vector3(0,.157,.155),.108,.174,"ffedc1")
 	_lens(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
 
-func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={}) -> void:
+func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={},cover:Dictionary={}) -> void:
 	# Only full exterior stretches, leaving doors, windows and their jambs
 	# clear. Kitchen zones take open shelving instead of framed prints.
 	var edges:={}
@@ -718,10 +786,10 @@ func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={}) -> void:
 		var axis:Vector2i
 		var face:Vector3
 		match wall.edge:
-			"north" when z==0:axis=Vector2i.RIGHT;face=Vector3.BACK
-			"south" when z==layout.height-1:axis=Vector2i.RIGHT;face=Vector3.FORWARD
-			"west" when x==0:axis=Vector2i.DOWN;face=Vector3.RIGHT
-			"east" when x==layout.width-1:axis=Vector2i.DOWN;face=Vector3.LEFT
+			"north" when z==0 or (cover.has(cell) and not cover.has(cell+Vector2i.UP)):axis=Vector2i.RIGHT;face=Vector3.BACK
+			"south" when z==layout.height-1 or (cover.has(cell) and not cover.has(cell+Vector2i.DOWN)):axis=Vector2i.RIGHT;face=Vector3.FORWARD
+			"west" when x==0 or (cover.has(cell) and not cover.has(cell+Vector2i.LEFT)):axis=Vector2i.DOWN;face=Vector3.RIGHT
+			"east" when x==layout.width-1 or (cover.has(cell) and not cover.has(cell+Vector2i.RIGHT)):axis=Vector2i.DOWN;face=Vector3.LEFT
 			_:continue
 		if switch and switch.x==x+.5-face.x*.5 and switch.y==z+.5-face.z*.5:continue
 		if layout.get("restroom"):
@@ -836,7 +904,7 @@ func _prepare(view,layout:Dictionary) -> Array[Vector3]:
 		if int(obj.rotation)%180:span=Vector2i(span.y,span.x)
 		for z in span.y:
 			for x in span.x:blocked[Vector2i(obj.x+x,obj.y+z)]=true
-	_walls(layout,cells,blocked)
+	_walls(layout,cells,blocked,view.commercial.roof if layout.has("site") else {})
 	_light_switch(layout.get("lightSwitch",{}))
 	_medical_kit(layout.get("firstAid",layout.get("lightSwitch")))
 	return lights

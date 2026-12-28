@@ -93,6 +93,46 @@ func reach(b:Street,site:Dictionary,point:Vector2) -> void:
 	b.update_camera()
 	b.nearest()
 
+# A second real account approaches the other lane. Use a separate street
+# and stream the same station, so no local car or handle can pass this check.
+func observer(electric:bool,site:Dictionary) -> TestGame:
+	var game:=TestGame.new()
+	root.add_child(game)
+	game.add_child(game.api)
+	game.api.server_url="http://127.0.0.1:"+OS.get_environment("RIDE_PORT")
+	game.api.session_token=OS.get_environment("RIDE_A" if electric else "RIDE_B")
+	var trip:=game.trip
+	game.add_child(trip)
+	trip.game=game
+	trip.region="us-mid-atlantic"
+	trip.size=Vector2(1600,900)
+	downloaded={}
+	game.api.post_json("/v1/commute",{"action":"start","regionId":trip.region},func(ok,data,_status):
+		if ok:downloaded=data)
+	if not await until(func():return not downloaded.is_empty(),"Observer street start"):return null
+	var b:=Offline.new()
+	trip.add_child(b)
+	trip.street=b
+	b.moved.connect(trip.stream)
+	b.setup(downloaded)
+	b.set_process(false)
+	b.activity.set_process(false)
+	b.board()
+	await reach(b,site,Street.point(site)+Vector2(-3.7,0.))
+	trip.players=StreetPlayers.new()
+	trip.players.setup(trip)
+	trip.players.set_process(false)
+	return game
+
+func share(driver:Trip,viewer:Trip) -> void:
+	for peers in [driver.players,viewer.players]:
+		if peers.waiting:await peers.position_reported
+		peers.report()
+		if peers.waiting:await peers.position_reported
+	# position_reported unblocks the sender before applying its incoming roster.
+	await process_frame
+	viewer.players.animate(.016)
+
 func visit(electric:bool) -> void:
 	var game:=TestGame.new()
 	root.add_child(game)
@@ -126,6 +166,15 @@ func visit(electric:bool) -> void:
 	var fill:=1050 if electric else 1140
 	check(b.energy.electric==electric and b.energy.percent==(50 if electric else 75),"Initial server gauge")
 	await reach(b,site,Street.point(site)+Vector2(3.7,0.))
+	var peer:=await observer(electric,site)
+	if not peer:return
+	var viewer:=peer.trip
+	var roster:Dictionary=viewer.players.others
+	var driver_id:=str(game.bootstrap.character.id)
+	await share(trip,viewer)
+	check(roster.has(driver_id),"Second driver sees approaching car "+str([driver_id,roster.keys(),viewer.street.position_2d,b.position_2d]))
+	if not roster.has(driver_id):return
+	var original:Node3D=roster[driver_id].node
 	exit_driver_door(b)
 	if b.exit_motion:b.arrival.custom_step(2.)
 	await until(func():return not trip.waiting,"Pump parking saved")
@@ -135,6 +184,11 @@ func visit(electric:bool) -> void:
 	var handle=refuel.available
 	check(is_instance_valid(handle) and handle.electric==electric,"Matching dispenser alongside parked car")
 	if not is_instance_valid(handle):return
+	await share(trip,viewer)
+	var parked:=driver_id+"/park"
+	check(roster.has(parked) and roster[parked].node==original and not roster[parked].tag.visible and roster[driver_id].mode=="foot","Driver exits without losing their car or duplicating nameplates")
+	check(viewer.street.occupied_pumps.has(Street.point(b.parking)),"Maps still sees the occupied pump")
+	check(Parking.destination(site,false,viewer.street.occupied_pumps).x<site.x,"Maps routes the second driver to the opposite lane")
 	var grip:Vector3=handle.holster*Vector3(0,-.09,.224)
 	aim_handle(b,grip)
 	primary(b)
@@ -142,6 +196,10 @@ func visit(electric:bool) -> void:
 	await until(func():return not refuel.busy,"Handle quote")
 	check(refuel.active==handle and refuel.info.get("fillCents")==fill and not b.can_board(),"Picked up physical handle at quoted price "+b.hud.toast)
 	if not refuel.active:return
+	await share(trip,viewer)
+	var remote=roster[driver_id].get("handle")
+	check(is_instance_valid(remote) and remote.held_by==driver_id and not remote.socket_open and remote.electric==electric and remote.lane==handle.lane,"Second driver sees correct handle lifted")
+	if not is_instance_valid(remote):return
 	aim_handle(b,handle.socket.origin)
 	primary(b)
 	primary(b,false)
@@ -151,9 +209,13 @@ func visit(electric:bool) -> void:
 	primary(b,false)
 	await until(func():return not refuel.busy,"Short tap")
 	check(not refuel.trigger and refuel.started<0 and game.bootstrap.character.cashCents==funds,"Tap released before response cannot start flow")
+	await share(trip,viewer)
+	check(remote.socket_open and not remote.squeezing and remote.pose.is_equal_approx(handle.socket),"Observers see the disconnected trigger and the same inlet position")
 	primary(b)
 	await until(func():return refuel.started>=0,"Trigger engaged")
 	if refuel.started<0:return
+	await share(trip,viewer)
+	check(remote.squeezing,"Trigger motion follows held pump")
 	var stop:=Time.get_ticks_msec()+14000
 	while refuel.trigger and Time.get_ticks_msec()<stop:
 		b.nearest()
@@ -168,7 +230,13 @@ func visit(electric:bool) -> void:
 	primary(b)
 	primary(b,false)
 	check(not refuel.busy_hands() and b.can_board(),"Put the handle back before driving")
+	await share(trip,viewer)
+	check(not remote.held_by and not remote.has_port and not roster[driver_id].has("handle"),"Returned handle released for the second driver")
 	b.board()
+	await share(trip,viewer)
+	check(not roster.has(parked) and roster[driver_id].node==original and roster[driver_id].tag.visible,"Boarding keeps the same car for observers")
+	viewer.players.depart()
+	peer.queue_free()
 	var bay:=Parking.slot(site,11 if electric else 6)
 	b.build_more(8)
 	stop_in_space(b,bay,Vector2(.12,.15),PI+.056)

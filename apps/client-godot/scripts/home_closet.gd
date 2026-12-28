@@ -6,6 +6,8 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const Rail=preload("res://scripts/home_rail.gd")
 const Privacy=preload("res://scripts/home_privacy.gd")
 var builder
+var street
+var start_fov:=73.
 var room
 var active:=false
 var pending:=false
@@ -32,7 +34,23 @@ func setup(screen) -> void:
 	room=screen.view
 	set_process(false)
 
+func lens() -> Camera3D:
+	return street.city.camera if street else room.lens
+
+func sound(key:String) -> void:
+	if street:street.sound(key)
+	else:builder.interactions.sound(key)
+
+func say(message:String) -> void:
+	if street:street.city.tell(message)
+	else:builder.say(message)
+
+func sync_pose() -> void:
+	if street:street.city.elapsed=street.city.REPORT
+	elif builder and builder.session:builder.session.until_sync=0.
+
 func can_use() -> bool:
+	if street:return street.valid()
 	if not builder.session:return not builder.guest
 	return builder.session.is_resident and builder.admission in ["owner","key"]
 
@@ -41,7 +59,7 @@ func toggle(model:Node3D) -> void:
 		if active:close()
 		else:doors(model,false)
 		return
-	if not builder.session:
+	if not street and not builder.session:
 		# Detached builder/test rooms have no inventory or persistent occupant.
 		doors(model,true)
 		Rail.new().build(room,model.get_node("InUse"))
@@ -51,21 +69,26 @@ func toggle(model:Node3D) -> void:
 	rail=Rail.new()
 	rail.build(room,model.get_node("InUse"))
 	catalog.clear()
-	for item in builder.game.bootstrap.character.styleShop.catalog:
+	var state:Dictionary=street.city.game.bootstrap if street else builder.game.bootstrap
+	for item in state.character.styleShop.catalog:
 		if item.kind=="clothes":catalog[item.id]=item
 	aim_at(.987)
 	submit("open")
 
 func doors(model:Node3D,open:bool) -> void:
 	if model.has_meta("motion"):(model.get_meta("motion") as Tween).kill()
-	if open:builder.interactions.new_effect(model)
+	if open:
+		var effect:=Node3D.new()
+		effect.name="InUse"
+		model.add_child(effect)
+		effect.scale=Vector3.ONE/model.scale
 	elif model.has_node("InUse"):
 		# A wardrobe reply and Escape can land in the same frame. Detach the
 		# rail immediately, then release its materials after pending updates.
 		var old:=model.get_node("InUse")
 		model.remove_child(old)
 		old.queue_free()
-	var slide:=model.create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var slide:=model.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	model.set_meta("motion",slide)
 	# The centre pulls pivot, then retract into side pockets. Both leaves
 	# stay within the original footprint even beside a chair or partition.
@@ -73,7 +96,7 @@ func doors(model:Node3D,open:bool) -> void:
 		var door:=model.get_node("Hinge"+str(side)) as Node3D
 		slide.tween_property(door,"rotation:y",side*PI*.5 if open else 0.,.44)
 		slide.tween_property(door,"position",Vector3(side*.386,0,-.189) if open else Vector3(side*.438,0,.211),.44)
-	builder.interactions.sound("rack_slide")
+	sound("rack_slide")
 
 func begin(model:Node3D) -> bool:
 	cabinet=model
@@ -86,13 +109,15 @@ func begin(model:Node3D) -> bool:
 		var hit:Variant=bounds.grow(.05).intersects_ray(origin,direction)
 		if hit!=null:distance=minf(distance,origin.distance_to(hit)-.04)
 	if distance<.88:
-		builder.say("Leave a little space in front to stand here.")
+		say("Leave a little space in front to stand here.")
 		return false
-	lens_start=room.lens.global_transform
+	lens_start=lens().global_transform
+	start_fov=lens().fov
 	active=true
 	set_process(true)
-	builder.timeout=0
-	builder.stage.queue_redraw()
+	if builder:
+		builder.timeout=0
+		builder.stage.queue_redraw()
 	return true
 
 func aim_at(y:float) -> void:
@@ -102,13 +127,14 @@ func aim_at(y:float) -> void:
 	var eye:=cabinet.to_global(Vector3(0,y+.04,distance))
 	var shot:=Transform3D(Basis.IDENTITY,eye).looking_at(target)
 	focus=create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
-	focus.tween_property(room.lens,"global_transform",shot,.28)
+	focus.tween_property(lens(),"global_transform",shot,.28)
 	var half_height:=.91 if activity=="change" else 1.11
-	focus.tween_property(room.lens,"fov",clampf(rad_to_deg(2.*atan(half_height/(distance-offset))),58.,114.),.28)
+	focus.tween_property(lens(),"fov",clampf(rad_to_deg(2.*atan(half_height/(distance-offset))),58.,114.),.28)
 
 func shower(model:Node3D) -> bool:
 	if not begin(model):return false
-	private_pose("shower",builder.game.bootstrap.character.appearance)
+	var game=street.city.game if street else builder.game
+	private_pose("shower",game.bootstrap.character.appearance)
 	prompt="Click to finish showering"
 	return true
 
@@ -118,9 +144,9 @@ func private_pose(kind:String,profile:Dictionary) -> void:
 	subject=person(profile)
 	cover=Privacy.new()
 	cover.begin(room,subject,profile,kind=="shower")
-	cover.animate(room.lens,0.)
+	cover.animate(lens(),0.)
 	aim_at(1.018 if kind=="shower" else .746)
-	builder.session.until_sync=0.
+	sync_pose()
 
 func person(profile:Dictionary) -> Node3D:
 	var actor:Node3D=room.staff(profile.merged({"x":0,"y":0,"name":""}),[])
@@ -138,7 +164,7 @@ func share_pose(pose:Dictionary) -> void:
 
 func _process(dt:float) -> void:
 	if not active:return
-	if not is_instance_valid(cabinet) or not cabinet.has_node("InUse") or not builder.looking or builder.building:
+	if not is_instance_valid(cabinet) or not cabinet.has_node("InUse") or (street and not street.valid()) or (builder and (not builder.looking or builder.building)):
 		close()
 		return
 	if not activity:
@@ -146,12 +172,12 @@ func _process(dt:float) -> void:
 		return
 	duration+=dt
 	if cover:
-		cover.animate(room.lens,dt)
+		cover.animate(lens(),dt)
 		if activity=="change" and duration>=1.26:
 			subject.free()
 			subject=person(wardrobe.appearance)
 			cover=null
-			builder.session.until_sync=0.
+			sync_pose()
 	else:
 		subject.pose(0,0.,1.,sin(duration*3.))
 		subject.react("proud",duration-1.26)
@@ -161,23 +187,24 @@ func _process(dt:float) -> void:
 			rail.row.show()
 			aim_at(.987)
 			refresh(wardrobe,items[at])
-			builder.session.until_sync=0.
+			sync_pose()
 
 func close() -> void:
 	if not active:return
 	active=false
 	set_process(false)
 	if focus:focus.kill()
-	if is_instance_valid(room) and is_instance_valid(room.lens):
-		room.lens.global_transform=lens_start
-		room.lens.fov=73.
+	if (street or is_instance_valid(room)) and is_instance_valid(lens()):
+		var camera:=lens()
+		camera.global_transform=lens_start
+		camera.fov=start_fov
 	if is_instance_valid(subject):subject.free()
 	cover=null
 	if is_instance_valid(cabinet):
 		if activity=="shower":
 			if cabinet.has_node("InUse"):cabinet.get_node("InUse").free()
 		else:doors(cabinet,false)
-	if builder.session:builder.session.until_sync=0.
+	sync_pose()
 	index+=1
 	rail=null
 	activity=""
@@ -185,55 +212,61 @@ func close() -> void:
 	packed=false
 	sale_key=""
 	prompt=""
-	if builder.looking and builder.is_inside_tree():builder.aim()
+	if builder and builder.looking and builder.is_inside_tree():builder.aim()
 
 func submit(operation:String) -> void:
 	if pending or not can_use():return
-	var session=builder.session
-	var pos:Vector2=room.motion.position
-	var request:={"action":"wardrobe","operation":operation,"ownerId":session.owner_id,"visitId":session.visit_id,
-		"wardrobeId":str(cabinet.name),"version":builder.draft.state.version,"floor":builder.draft.level,
-		"x":pos.x,"y":pos.y,"yaw":room.yaw}
+	var request:={"action":"wardrobe","operation":operation,"wardrobeId":str(cabinet.name)}
+	if street:request.merge(street.visit)
+	else:
+		var session=builder.session
+		var pos:Vector2=room.motion.position
+		request.merge({"ownerId":session.owner_id,"visitId":session.visit_id,
+			"version":builder.draft.state.version,"floor":builder.draft.level,
+			"x":pos.x,"y":pos.y,"yaw":room.yaw})
 	if operation!="open":
 		request.itemId=items[at]
 		request.revision=wardrobe.draftRevision
 	pending=true
 	sale_key=""
 	prompt="Opening…" if operation=="open" else "One moment…"
-	session.api.post_json(session.PATH,request,reply.bind(operation,index,request.get("itemId","")))
+	var callback:=reply.bind(operation,index,request.get("itemId",""))
+	if street:street.send(request,callback)
+	else:builder.session.api.post_json(builder.session.PATH,request,callback)
 
 func reply(ok:bool,result:Dictionary,_status:int,operation:String,serial:int,key:String) -> void:
 	pending=false
-	if not is_inside_tree() or not builder.session or not builder.session.visit_id:return
+	if not is_inside_tree() or (builder and (not builder.session or not builder.session.visit_id)):return
+	if active and street and not street.valid():close()
 	var open:=active and serial==index
 	if not ok:
 		if open:close()
-		if open or operation=="sell":builder.say(result.get("error",{}).get("message","Couldn’t update the wardrobe."))
+		if open or operation=="sell":say(result.get("error",{}).get("message","Couldn’t update the wardrobe."))
 		return
 	# A player can close the doors while an order is in flight. Apply the
 	# receipt to their character, but never reopen the rail or restart a pose.
-	var state:Dictionary=builder.game.bootstrap
+	var state:Dictionary=street.city.game.bootstrap if street else builder.game.bootstrap
 	for field in ["appearance","draftRevision","cashCents","styleShop"]:
 		if result.has(field):state.character[field]=result[field]
 	if result.has("cashCents"):
 		if state.has("inventory"):state.inventory.cashCents=result.cashCents
-		if not builder.guest:
+		if builder and not builder.guest:
 			builder.draft.state.cashCents=result.cashCents
 			builder.update_controls()
-	if operation!="open":builder.session.until_sync=0.
+	if operation!="open":sync_pose()
 	if operation=="sell":
-		builder.say("Sold %s for %s   ·   %s available"%[catalog[key].label,UI.money(result.saleCents),UI.money(result.cashCents)])
+		say("Sold %s for %s   ·   %s available"%[catalog[key].label,UI.money(result.saleCents),UI.money(result.cashCents)])
 	if not open:return
 	wardrobe=result
 	if operation in ["equip","unequip"]:
 		rail.row.hide()
 		prompt=""
-		builder.interactions.sound("rack_slide")
+		sound("rack_slide")
 		private_pose("change",result.appearance)
 		return
 	if operation=="pack":
 		packed=true
-		builder.say("Packed   ·   Suitcase items still use wardrobe space.")
+		say("Packed   ·   Suitcase items still use wardrobe space.")
 	elif operation in ["open","hang"]:packed=false
 	rail.set_contents(result.slots,catalog,result.appearance)
 	refresh(result,key)
@@ -288,7 +321,7 @@ func handle(event:InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_UP:key=KEY_LEFT
 			MOUSE_BUTTON_WHEEL_DOWN:key=KEY_RIGHT
 	if key==KEY_NONE:return
-	builder.timeout=0
+	if builder:builder.timeout=0
 	if sale_key and key not in [KEY_W,KEY_S,KEY_A,KEY_D]:
 		if key==KEY_ESCAPE:
 			sale_key=""
@@ -305,7 +338,7 @@ func handle(event:InputEvent) -> void:
 			var delta:=1 if key==KEY_RIGHT else -1
 			at=posmod(at+delta,items.size())
 			present(delta)
-			builder.interactions.sound("page")
+			sound("page")
 		KEY_TAB:
 			packed=not packed
 			refresh(wardrobe)

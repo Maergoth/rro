@@ -8,6 +8,8 @@ The goal is a single believable neighborhood where a player can leave home, driv
 
 The [Relay implementation and measured results](performance/RELAY.md) cover the current block. [Compare the actual sidewalk frame with the target](../planning/art-references/relay-review.html) or open the [game frame](../planning/art-references/relay-in-engine.png) directly. The [earlier handoff](WORLD_PASS_HANDOFF.md) preserves the original findings. Open boxes below include work awaiting wider validation.
 
+For larger cities, terrain, housing density and country estates, see the [city expansion plan](CITY_WORLD_PLAN.md). It separates the proposed street dimensions from the existing regional map scale.
+
 ## The reference pair
 
 | Ryan’s supplied gameplay screenshot | Selected art target |
@@ -38,7 +40,7 @@ The visual style is polished, stylized 3D with restrained outlines. Keep broad s
 - [x] Prepare a [repeatable Relay district](../tools/three/check-relay-view.gd) with both lane types, adjacent houses, a pedestrian and a vehicle. Record the seed, site, weather, clock, actor poses, cameras, renderer and presets.
 - [ ] Add a nearby restaurant with live guests to the same fixture. Record the field of view and compare the approach under load.
 - [ ] Record the currently deployed comparison build separately from the local branch under development. Use the original screenshot as qualitative evidence only. A performance comparison needs the same fixture on both builds.
-- [ ] Make player parking depend on actual overlap with an active driving lane. Verify the street mask, car dimensions, rotated footprint and curb space. Keep physical collisions, driveway access and existing safeguards against impossible positions. An empty painted bay is optional. Reserve spaces for navigation and guest allocation without forcing the player to snap into them.
+- [x] Player parking uses the [rotated vehicle footprint and active driving lanes](../apps/server/src/parking-ground.ts). Marked spaces still guide navigation and allocate guest cars. See [parking regressions](../tests/commute.test.mjs).
 - [x] Resolve the pump false-tow case and inconsistent reach checks documented in the [handoff](WORLD_PASS_HANDOFF.md#first-issues-to-resolve). Verify the physical gas and EV service loop against a local server.
 - [ ] Verify forward, reverse, offset and perpendicular stops with a compact, a long vehicle and an EV at a busy station with two players and retries.
 - [ ] Record camera and collision bounds before replacing models. Use measured dimensions for the eye, shoulder clearance, nozzles, hose travel, pump caps, parking, door swing and vehicles. Preserve clear paths between the sidewalk, pumps and market.
@@ -63,14 +65,15 @@ The visual style is polished, stylized 3D with restrained outlines. Keep broad s
 - [ ] Give the station its own local lighting footprint. Restrict precomputed fixture contribution to the canopy and shop. Reuse a small light field or mask for stationary strips. Use live light and contact shading for moving hands, vehicles and nozzles where supported. Keep task lighting visible under open shade. Avoid one shadow pass per strip or shelf.
 - [x] Use shared, clipped reflections on the market panes and wet forecourt on Ultra and Ultra RT. Check the view of the clerk and shelves, the return view, the distant approach and release of the dry pavement capture.
 - [ ] Test pane clipping and transparency sorting with moving hair and hoses, continuous nighttime transitions and glass on more distant properties.
-- [ ] At the pump, open the vehicle door, get out, take the right handle, carry it to the port, insert, hold, release and rehang it. Show quantity and price on the dispenser. No menu for filling. Keep the dashboard gauge unobstructed and update it from the same authoritative result.
+- [x] Use the handle, vehicle port, hold, release and rehang sequence. The dispenser shows quantity and price. See [physical service](../tools/three/check-road-services.gd) and [vehicle energy](../tools/three/check-vehicle-energy.gd).
+- [ ] Check the driver's view of the fuel and battery gauges across trims during filling, cancellation and reconnect.
 - [ ] Check interruptions during every step. Include loss of focus, walking away, an occupied pump, changed car, insufficient cash, full tank, disconnect, duplicate acknowledgement and unloading the block. The server owns fuel, money and saved parking. Reconstruct cosmetic motion locally from shared state. Let a second player verify that the result makes sense.
 
 **Exit check** — Compare the sidewalk, close pump, driver and shop views to the reference pair. A player can distinguish gasoline from charging, use both correctly, see the market from the forecourt and recognize the same place after dark.
 
 ### 4. Extend proven work across supporting systems
 
-Before rolling these changes out, use the [rim-off block study](performance/RELAY.md#the-neighboring-block) and the [interactive comparison](../planning/art-references/relay-review.html#atmosphere). Relay has a local pilot for cloud banks, street trees, planted beds, unoccupied neighboring homes and apartments, pedestrians and the market counter. Compare the [portrait](../planning/art-references/relay-review.html#portrait), [tree silhouettes](../planning/art-references/relay-review.html#trees) and [weather](../planning/art-references/relay-review.html#weather). Review the canopy and roadside lettering with only local occlusion switched off and on. Retain reflections, cast shadows and the moving regional sun. Player-built homes and the rest of the city remain separate work.
+The [rim-off block study](performance/RELAY.md#the-neighboring-block) and [interactive comparison](../planning/art-references/relay-review.html#atmosphere) capture Relay. Shared sky, trees, pedestrian shading, exterior finishes and interior materials now extend beyond it on develop. Review the [portrait](../planning/art-references/relay-review.html#portrait), [tree silhouettes](../planning/art-references/relay-review.html#trees) and [weather](../planning/art-references/relay-review.html#weather) against current builds in other districts. Check the canopy and roadside lettering with only local occlusion switched off and on. Retain reflections, cast shadows and the moving regional sun. Include a player-built home and an active restaurant on the same route.
 
 | Order | Place | Reuse and acceptance |
 | --- | --- | --- |

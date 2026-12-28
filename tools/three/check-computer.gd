@@ -267,7 +267,7 @@ func run() -> void:
 					stock.demand.units=1
 					pc._bar_section(false,0)
 					await process_frame
-					assert(pc.body.find_children("*","Label",true,false).any(func(l):return l.text=="1 on the way   ·   Need 1 more"))
+					assert(pc.body.find_children("*","Label",true,false).any(func(l):return l.text=="2000 ml on the way   ·   Need 1 more"))
 					press("Drinks")
 					press("Next")
 					assert(pc.bar_offset==7)

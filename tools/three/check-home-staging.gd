@@ -18,7 +18,11 @@ class Street extends Node3D:
 	var entering_door:=Vector2i(2,28)
 	var walk_scale:=1.
 	var shown:=0
+	var driving:=false
+	var arrival:=false
 
+	func ground_height() -> float:return 0.
+	func point(_place) -> Vector2:return position_2d
 	func room_frame(_place,_size) -> Transform3D:return Transform3D.IDENTITY
 	func show_room(place,view) -> void:
 		ground_id=place.id if view else ""
@@ -31,7 +35,12 @@ class Trip extends Node:
 	var street:=Street.new()
 	var game:={"bootstrap":{"character":{"id":"visitor"}}}
 	var entered:=false
+	var leaving:=false
+	var loading:=false
 	func cross_door(_session) -> void:entered=true
+
+class Driveway extends Threshold:
+	func nearest() -> Dictionary:return candidate
 
 var trip:=Trip.new()
 var threshold:=Threshold.new()
@@ -41,10 +50,69 @@ func check(ok:bool,message:String) -> void:
 		failed=true
 		push_error(message)
 
+func parking_report() -> void:
+	var gate:=Driveway.new()
+	gate.trip=trip
+	trip.add_child(gate)
+	gate.set_process(false)
+	gate.candidate={"id":"house","ownerId":"host","mine":true}
+	var walker:={"waiting":false,"last_report":Time.get_ticks_msec()*.001,"last_point":trip.street.position_2d,"last_on_foot":false}
+	trip.street.driving=true
+	check(gate.can_approach(walker),"Owner cannot prepare a home while driving")
+	trip.street.arrival=true
+	check(not gate.can_approach(walker),"A parking animation can race the last driving report")
+	trip.street.arrival=false
+	trip.street.driving=false
+	check(not gate.can_approach(walker),"Parking invalidates the driver's old presence")
+	gate.received(false,{},409,gate.candidate,walker.last_report)
+	walker.last_on_foot=true
+	check(not gate.can_approach(walker),"A stale report must not trigger repeat requests")
+	walker.last_report+=.1
+	check(gate.can_approach(walker),"Fresh walking presence must clear a parking conflict")
+	gate.received(false,{},403,gate.candidate,walker.last_report)
+	walker.last_report+=.1
+	check(not gate.can_approach(walker),"An access denial should still back off")
+	gate.free()
+
 func wall_snapshot(view:Room) -> Array:
 	var result:=[]
 	for item in view.walls:result.append([item[0].transform,item[1],item[2]])
 	return result
+
+func return_visit(view:Room,place:Dictionary,session:Dictionary,draft:Room.Draft) -> void:
+	# Reuse the dense floor, with the two family rigs and a visiting player.
+	var prior:=view.motion.map
+	var rev:=view.ray_layout
+	var boxes:int=prior.boxes.size()
+	var actions:={"shades":{}}
+	view.stow(actions)
+	check(view._same_ground(draft),"Exiting invalidated the unchanged downstairs plan")
+	threshold.staged=view
+	threshold.candidate=place
+	threshold.cursor=-1
+	draft.state.home.parents=[{"name":"Mom","x":5.5,"y":4.5,"yaw":0.},{"name":"Dad","x":8.5,"y":4.5,"yaw":0.}]
+	session.people=[{"id":"host","displayName":"Parker","appearance":{"creator":view.appearance.visitor("host",0)},"x":10.,"y":3.,"yaw":0.},
+		{"id":"visitor","x":2.,"y":6.},{"id":"upstairs","floor":1,"x":5.,"y":7.}]
+	threshold.unlock(session)
+	check(threshold.clothing!=null,"Admission did not begin preparing nearby outfits")
+	var frames:=0
+	while threshold.clothing:
+		await process_frame
+		var count:int=view.renderer.wardrobe_templates.size()
+		threshold.step(0.)
+		frames+=1
+		check(view.renderer.wardrobe_templates.size()<=count+1 and not view.actors,"Wardrobe was not sliced or started an early visit")
+	var warmed:Dictionary=view.renderer.wardrobe_templates.duplicate()
+	check(frames>1 and warmed.size()>1,"No clothing installed before crossing")
+	check(threshold.take(session)==view,"Lost retained room at doorway")
+	view.setup(draft)
+	view.occupants(session.people,"visitor")
+	check(view.actors.size()==3 and view.renderer.wardrobe_templates==warmed,"Admission had to decode a parent or visitor outfit again")
+	check(is_same(prior,view.motion.map) and view.ray_layout==rev and prior.boxes.size()==boxes+2,"Return rebuilt the room or dropped parent collision")
+	view.stow(actions)
+	check(not view.actors and prior.boxes.size()==boxes and view._same_ground(draft),"Repeated visits accumulate actors or collision")
+	draft.state.home.erase("parents")
+	session.people=[]
 
 func _initialize() -> void:
 	if DisplayServer.get_name()!="headless":
@@ -93,6 +161,7 @@ func run() -> void:
 	trip.add_child(trip.street)
 	trip.street.add_child(trip.street.lens)
 	trip.street.add_child(trip.street.stage)
+	parking_report()
 	threshold.trip=trip
 	trip.add_child(threshold)
 	threshold.set_process(false)
@@ -113,11 +182,15 @@ func run() -> void:
 	var old:=threshold.staged
 	threshold.step(.016)
 	check(not trip.entered and not threshold.unlocked,"A pending room admitted a visitor")
+	session.people=[{"id":"host","appearance":{"creator":old.appearance.visitor("host",0)}}]
 	threshold.unlock(session)
 	check(threshold.staged!=old and threshold.matches(session) and old.is_queued_for_deletion(),"Stale request won on version race")
+	check(threshold.clothing!=null,"Missing wardrobe request for the replacement room")
 	await process_frame
 	check(not wall.get_ref(),"Superseded wall survived cancellation")
 	threshold.discard()
+	check(not threshold.clothing,"Cancelled wardrobe retained the departed room")
+	session.people=[]
 	threshold.unlocked={}
 	var prepare_start:=Time.get_ticks_usec()
 	threshold.prepare(place,preview)
@@ -186,6 +259,7 @@ func run() -> void:
 	samples.sort()
 	print("Home 1000 pieces, us ",JSON.stringify({"prepare":prepare_time,"frames":samples.size(),"shell":shell,"masks":masks,"p50":samples[samples.size()>>1],
 		"p95":samples[floori(samples.size()*.95)],"peak":samples.back(),"peaks":peaks,"wall":elapsed,"handoff":adoption,"refresh":rebuild}))
+	await return_visit(view,place,session,draft)
 	view.free()
 	threshold.unlocked={}
 	threshold.prepare(place,preview)
@@ -197,5 +271,5 @@ func run() -> void:
 	early.free()
 	trip.free()
 	await process_frame
-	if not failed:print("PASS cancelled, stale, admitted and interrupted home staging")
+	if not failed:print("PASS cancelled, stale, admitted and interrupted home staging, wardrobe and repeat visits")
 	quit(1 if failed else 0)

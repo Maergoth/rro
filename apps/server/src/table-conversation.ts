@@ -15,6 +15,7 @@ const voices=["Warm","Playful","Direct","Formal"];
 type DinnerTray={menuId:string, places:{index:number,side:string}[]};
 type Preferences=Partial<Seating>&{trays?:DinnerTray[],courseSeats?:number[],lineOffset?:number,board?:Board,starters?:string[],desserts?:string[],favorite:number,hint:number,pace:number,side:string,sides:string[],table:string,bulk:boolean,tone?:number,plan?:ReturnType<typeof planVisit>,
   sharedChoices?:(VisitChoice & {seat:number,tray?:number})[],
+  npcDrinks?:Record<number,{slot:string,modifier:string}>,
   playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>,npcChoice?:OrderDetails,varietyHappiness?:number,rapport?:number};
 type Context=Record<string,unknown>;
 type Task={id:string,activity_id:string,party_id?:string|null,phase_index:number};
@@ -44,6 +45,20 @@ function drinkSeat(c:Context){
   return (c.drinkSeats as number[]|undefined)?.[0]??Number(c.refillSeat??0)+1;
 }
 
+// Keep only the seat's slot and requested ingredient on the visit. Resolve
+// its labels, price and the same temperature from that party's frozen menu.
+function drinkRequest(person:Preferences,seat:number){
+  const request=person.npcDrinks?.[seat];
+  if(!request)return;
+  const {slot,modifier}=request;
+  const item=recipeItem(slot,person.board),extra=topping(modifier);
+  if(!item || !extra)return;
+  const temp=drinkTemperature(person,slot,seat);
+  return {npcDrink:true,course:"drink" as const,slot,id:item.id,temperature:temp?.id??"",temperatureLabel:temp?.label??"",
+    modifiers:[extra.id],modifierLabels:[extra.label],modifierCents:extra.priceCents,
+    sideSlot:"",side:"",sideModifiers:[],sideModifierLabels:[]};
+}
+
 function visitor(person:Preferences,course:VisitCourse,c:Context,seat=drinkSeat(c)){
   if(person.sharedChoices){
     const picks=person.sharedChoices;
@@ -53,6 +68,10 @@ function visitor(person:Preferences,course:VisitCourse,c:Context,seat=drinkSeat(
   // Companion trays belong to the other diners, even when everyone
   // ordered the same dish. They never inherit the player's preferences.
   if(Number(c.dinnerTray)>1)return;
+  if(course==="drink" && !c.barExtra && (c.part!=="refill" || c.repeatDrink)){
+    const request=drinkRequest(person,seat);
+    if(request && (c.conversation || !c.drinkId || c.drinkId===request.slot || c.drinkId===request.id))return request;
+  }
   if(person.npcChoice?.course===course){
     if(course==="drink" && person.plan?.opening && seat!==1)return;
     if(c.part!=="refill" || c.repeatDrink)return person.npcChoice;
@@ -71,13 +90,13 @@ export function orderUnitCents(c:Context,part:string,slot:string,seat?:number){
 }
 
 // One job for like preparations, even at a joined table. Different
-// temperatures or a custom first glass need their own pour and tray.
+// temperatures and modifiers need their own pour and tray.
 export function drinkBatches(plan:ReturnType<typeof planVisit>,person:Preferences){
   if(person.sharedChoices)return person.sharedChoices.map(p=>({drinkId:p.slot,drinkSeats:[p.seat]}));
   const batches=new Map<string,{drinkId:string,drinkSeats:number[]}>();
   for(const [i,slot] of (plan.opening??[]).entries()){
-    const special=i===0 && person.npcChoice?.course==="drink";
-    const key=slot+"/"+(special?"custom":drinkTemperature(person,slot,i+1)?.id??"");
+    const special=i===0 && person.npcChoice?.course==="drink"?"custom":person.npcDrinks?.[i+1]?.modifier??"";
+    const key=slot+"/"+(drinkTemperature(person,slot,i+1)?.id??"")+"/"+special;
     const batch=batches.get(key)??{drinkId:slot,drinkSeats:[]};
     batch.drinkSeats.push(i+1);
     batches.set(key,batch);
@@ -98,21 +117,36 @@ export function tomatoSlices(c:Context){
     ids?.includes("no-tomato") || c.omitTomato?0:1;
 }
 
-// Freeze one small-table customization after the optional courses have
-// taken their share of the budget. More variety means more specific orders.
+// Each diner's drink gets its own roll. A long list of dressings must
+// never reduce the chance of someone asking for lemon in their tea.
 export function planTopping(person:Preferences,party:string,main:string,drink:string,quantity:number,remaining:number,
   variety={customOrderChance:25,varietyHappiness:0}){
   const plan=person.plan;
+  if(!plan)return;
+  for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after,...(plan.rounds??[]).map(r=>r.slot)])
+    if(slot)remaining-=menuPrice(slot,person.board);
+  const chance=12+Math.round(.45*variety.customOrderChance);
+  const rolls=createHash("sha256").update("drink-extras/"+party).digest();
+  for(const [i,slot] of (plan.opening??[drink]).entries()){
+    if(rolls[2*i]!*100>=256*chance)continue;
+    const servings=1+Number(!!plan.refillSeats?.includes(i))+Number(!i && !!plan.after);
+    const budget=Math.max(0,remaining+menuPrice(drink,person.board)-menuPrice(slot,person.board));
+    const options=toppingsFor(slot,person.board).filter(t=>t.priceCents*servings<=budget);
+    if(!options.length)continue;
+    const extra=options[rolls[2*i+1]!%options.length]!;
+    (person.npcDrinks??={})[i+1]={slot,modifier:extra.id};
+    person.varietyHappiness=variety.varietyHappiness;
+    if(i===0)remaining-=extra.priceCents*servings;
+  }
+  // The shared food request retains its own variety roll and budget.
   const seed=createHash("sha256").update("topping/"+party).digest();
-  if(!plan || (person.diners?.length??1)>4 || seed[0]!*100>=256*variety.customOrderChance)return;
+  if((person.diners?.length??1)>4 || seed[0]!*100>=256*variety.customOrderChance)return;
   if(person.trays){
     const first=person.trays[0]!;
     quantity=first.places.length;
     person.side=first.places[0]!.side;
   }
-  for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after,...(plan.rounds??[]).map(r=>r.slot)])
-    if(slot)remaining-=menuPrice(slot,person.board);
-  const slots:[VisitCourse,string][]=[["drink",drink],["starter",plan.starter],["dessert",plan.dessert]];
+  const slots:[Exclude<VisitCourse,"drink">,string][]=[["starter",plan.starter],["dessert",plan.dessert]];
   if(quantity===1)slots.push(["main",main],["side",person.side]);
   const options=slots.flatMap(([part,key])=>key?toppingsFor(key,person.board)
     .filter(t=>t.priceCents<=remaining).map(t=>({part,t})):[]);
@@ -120,11 +154,11 @@ export function planTopping(person:Preferences,party:string,main:string,drink:st
   const selected=options[seed.readUInt16LE(1)%options.length]!;
   person.varietyHappiness=variety.varietyHappiness;
   const {part,t}=selected,side=part==="side",course=side?"main":part;
-  const slot=course==="main"?main:course==="drink"?drink:plan[course];
+  const slot=course==="main"?main:plan[course];
   const dish=recipeItem(slot,person.board)!;
   const temps=servingTemps(slot,person.board);
   const cut=mains.find(m=>m.id===slot);
-  const temp=course==="drink"?drinkTemperature(person,slot):cut && temps.length?temps.find(o=>o.label===portionFor(cut.protein,party+"/"+slot+"/"+(plan.starter?2:1),
+  const temp=cut && temps.length?temps.find(o=>o.label===portionFor(cut.protein,party+"/"+slot+"/"+(plan.starter?2:1),
     cut.sear,cut.grillRate,false,0,undefined,temps.map(t=>t.label)).doneness):temps.find(o=>o.id===dish.defaultTemperatureId);
   const sideSlot=course==="main"?person.side:"";
   person.npcChoice={course,id:dish.id,slot,temperature:temp?.id??"",temperatureLabel:temp?.label??"",
@@ -493,6 +527,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
     // table tray, repeat its modifiers or treat a manager's refire as a sale.
     delete person.trays;
     delete person.npcChoice;
+    delete person.npcDrinks;
     delete person.playerChoice;
     delete person.playerChoices;
     delete person.sharedChoices;
@@ -549,8 +584,9 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
   }
   if(choice){
     const position=(person.sharedChoices?.find(l=>l===choice)?.seat??1)-1;
-    if(person.positions && choice!==person.npcChoice)person.positions[c.part==="refill"?"refill":course]=position;
-    if(course==="main" && choice!==person.npcChoice){
+    const npc=choice===person.npcChoice || "npcDrink" in choice;
+    if(person.positions && !npc)person.positions[c.part==="refill"?"refill":course]=position;
+    if(course==="main" && !npc){
       if(person.positions)person.positions.side=position;
       person.side=choice.sideSlot;
       person.bulk=false;
@@ -563,7 +599,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
       // Keep the guest's quote private and expose IDs only after order recall.
       const {slot,id,temperature,modifiers,sideSlot,side,sideModifiers}=choice;
       c.servingDetails={course,slot,id,temperature,modifiers,sideSlot,side,sideModifiers} satisfies ServingDetails;
-      if(person.varietyHappiness && choice===person.npcChoice && activity==="server-delivery-seat-match")
+      if(person.varietyHappiness && npc && activity==="server-delivery-seat-match")
         c.varietyHappiness=person.varietyHappiness;
       if(course==="main" && modifiers?.some(id=>id==="no-tomato" || id==="side-sliced-tomato"))c.omitTomato=true;
       if(choice.modifierCents!==undefined && (modifiers.length || sideModifiers.length)){

@@ -89,6 +89,51 @@ func street_menu(street,driving:bool) -> void:
 	assert(game.travel.street==street and street.driving==driving and street.parking==keys and street.position_2d==point)
 	print("Escape resumed ","driving" if driving else "the curb")
 
+func check_full_room(entry) -> void:
+	# Same venue and tables, two completely different rounds of guests.
+	# Isolate the frame scheduler from real presence replies for this part.
+	var players=game.travel.players
+	players.set_process(false)
+	while players.waiting:await process_frame
+	entry.set_process(false)
+	entry.clear_activity()
+	var floor=entry.staged
+	var stamp:=Time.get_ticks_msec()
+	var peak_us:=0
+	var total:=0
+	var steps:=0
+	for round_id in ["first","second"]:
+		var people:={"id":entry.place.id,"serving":true,"accepting":true,"shiftId":"public","canDine":false,"parties":[],"crew":[]}
+		var seats:=0
+		for id in floor.diners.tables:
+			var count:int=floor.diners.tables[id].entry.seats.size()
+			if count<1:continue
+			people.parties.append({"id":round_id+str(id),"size":count,"state":"dining","tableObjectId":id,"servicePhase":"entree","platesOnTable":count})
+			seats+=count
+			if seats>=32:break
+		assert(seats>4)
+		entry.activity(people,stamp)
+		var built:=0
+		while entry.occupants.dirty:
+			await process_frame
+			var before:=Time.get_ticks_usec()
+			entry.animate_room(.005)
+			entry.animate_room(.005)
+			peak_us=maxi(peak_us,Time.get_ticks_usec()-before)
+			var now:=0
+			for id in floor.diners.guests:
+				if id.begins_with(round_id):now+=1
+			assert(now-built<=1,"Spawned a crowd in one frame")
+			built=now
+			steps+=1
+			assert(Time.get_ticks_msec()-stamp<8500,"Wardrobe worker stalled")
+		assert(built==seats)
+		total+=built
+	print("Public dining turnover ",total," arrivals over ",steps," frames, maximum 1 per frame, peak update us ",peak_us)
+	entry.clear_activity()
+	entry.set_process(true)
+	players.set_process(true)
+
 func check_front(street,venue:Dictionary) -> void:
 	var entry=game.travel.dining
 	var deadline:=Time.get_ticks_msec()+4500
@@ -100,19 +145,49 @@ func check_front(street,venue:Dictionary) -> void:
 	assert(entry.staged.viewport_3d.world_3d==street.stage.world_3d and not entry.staged.placed.is_empty())
 	assert(entry.staged.room.transform==front.placement and entry.staged.room.transform.basis.y==Vector3.UP)
 	assert(street.lens.environment==entry.staged.lens.environment)
-	assert(not entry.staged.actors and not game.realtime.subscribed_shift_id)
+	assert(not game.realtime.subscribed_shift_id and not game.current_shift_id)
+	for id in entry.staged.actors:assert(not id.begins_with("character_"))
 	var key:Vector2i=street.Preparation.cell(venue)
 	assert(street.horizon.mask.get_pixelv(key).r>.9 and street.lens.far>1000.)
 	var first:WeakRef=weakref(entry.staged)
 	var saved:Vector2=street.position_2d
-	# Walk out of the reserved storefront radius, leaving the block loaded.
-	street.position_2d=saved+Vector2(0,venue.facing*36.)
+	if OS.get_environment("RRO_TEST_TABLE")==venue.id:await check_full_room(entry)
+	# The same furnishings must survive crossing the road. Only a real
+	# departure beyond the retention band should restore the shell.
+	street.position_2d=saved+Vector2(0,venue.facing*24.)
+	entry._process(.5)
+	assert(entry.staged==first.get_ref() and entry.near_room() and not front.shell.visible)
+	street.position_2d=saved+Vector2(0,venue.facing*117.)
 	entry._process(.5)
 	assert(not entry.matches(venue.id) and front.shell.visible)
 	street.position_2d=saved
 	await process_frame
 	assert(not first.get_ref())
 	print("Restaurant windows reveal real fixtures, one active interior, then unload")
+	if OS.get_environment("RRO_TEST_TABLE")==venue.id:
+		await check_return(entry,venue.id)
+
+func check_return(entry,venue_id:String) -> void:
+	# Resume actual HTTP street reports after the synthetic turnover test.
+	# Re-enter the same street position after both room and cast were freed.
+	var start:=Time.get_ticks_msec()
+	var previous:=0
+	var frames:=0
+	while Time.get_ticks_msec()-start<9500:
+		await process_frame
+		frames+=1
+		if not entry.ready_room or not entry.matches(venue_id):continue
+		var view=entry.staged
+		var count:int=view.actors.size()+view.diners.guests.size()+view.coworkers.crew.size()
+		assert(count-previous<=1,"A cold return built several residents at once")
+		previous=count
+		if not view.actors or not view.diners.guests or not view.coworkers.crew or entry.occupants.get("dirty",true):continue
+		assert(view.room.is_visible_in_tree() and not game.realtime.subscribed_shift_id)
+		assert(view.actors.size()==1 and view.actors.values().front().actor.is_visible_in_tree())
+		print("After eviction, restored ",count," people in ",frames," frames, maximum 1 per frame")
+		retain_materials(view)
+		return
+	assert(false,"A cold return did not restore the seated player, crew and guests")
 
 func check_lot(street,restaurant:Dictionary) -> void:
 	var park:Dictionary=street.parking
@@ -128,7 +203,7 @@ func board() -> void:
 		# Walk around the building to the bay along its side street.
 		var car:Vector2=street.point(street.parking)
 		var side:=roundf(car.x/40.)*40.
-		var walk_x:=side+signf(car.x-side)*3.96
+		var walk_x:=side+signf(car.x-side)*5.94
 		for point:Vector2 in [Vector2(walk_x,street.position_2d.y),Vector2(walk_x,car.y),car]:
 			for i in 480:
 				var step:=point-Vector2(street.position_2d)
@@ -247,7 +322,13 @@ func arrive_home() -> void:
 	for asset in warm.batches[visit_key].get_children():
 		if asset.has_meta("apertures") and asset.address.id==lot.id:
 			rendered=asset.get_meta("apertures")
-			assert(asset.has_node("Glazing"))
+			# The live floor replaces the ground proxy and its panes. Only
+			# the upstairs glazing stays in the street model while we walk out.
+			var pane:=asset.get_node("GroundGlass") as MeshInstance3D
+			assert(pane and pane.mesh and not pane.visible)
+			if address.snapshot.levels.size()>1:
+				var upper:=asset.get_node("Glazing") as MeshInstance3D
+				assert(upper and upper.mesh and upper.is_visible_in_tree())
 	assert(rendered==expected and rendered>0,"Only %d of %d panes"%[rendered,expected])
 	if DisplayServer.get_name()!="headless":
 		warm.set_process(false)
@@ -516,14 +597,23 @@ func delayed_sign_in() -> void:
 	print("Recovered initial 4401 timeout and received the live floor")
 
 var retained_overrides:=[]
+var leaving_room:WeakRef
+func hold_materials(node:Node) -> void:
+	if not (node is MeshInstance3D and node.mesh):return
+	var floor=leaving_room.get_ref()
+	if not is_instance_valid(floor) or not floor.is_ancestor_of(node):return
+	retained_overrides.append_array([node.mesh,node.material_overlay,node.material_override])
+	for j in node.mesh.get_surface_count():retained_overrides.append(node.get_surface_override_material(j))
+
 func retain_materials(room):
 	# Godot's dummy renderer asks for material parameters during mesh
 	# teardown. Hold the assigned resources through that final query.
 	if DisplayServer.get_name()!="headless":return
-	for mesh in room.find_children("*","MeshInstance3D",true,false):
-		if not mesh.mesh:continue
-		retained_overrides.append_array([mesh.mesh,mesh.material_overlay,mesh.material_override])
-		for j in mesh.mesh.get_surface_count():retained_overrides.append(mesh.get_surface_override_material(j))
+	# Arrivals can finish after the leave request while the server replies.
+	# Also hold those new overrides on removal, including reparenting.
+	leaving_room=weakref(room)
+	if not node_removed.is_connected(hold_materials):node_removed.connect(hold_materials)
+	for mesh in room.find_children("*","MeshInstance3D",true,false):hold_materials(mesh)
 
 func walk_check() -> void:
 	await walk_from_street(OS.get_environment("RRO_TEST_WALK"))
@@ -549,6 +639,7 @@ func walk_check() -> void:
 	team.open_button.pressed.emit()
 	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
 	assert(game.current_floor.iso==room and game.restaurant_block.street==street and game.presence_kind=="employee")
+	assert(room.street_canopy==game.restaurant_block.visible_shop.canopy and room.street_canopy.visible)
 	await delayed_sign_in()
 	street_clock=street.activity.signal_clock
 	await create_timer(.25).timeout
@@ -558,8 +649,11 @@ func walk_check() -> void:
 	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
 	assert(game.travel.street==street and not game.current_shift_id)
 	assert(street.dining.staged==room and street.dining.ready_room and not street.dining.inside())
-	assert(room.actors.is_empty() and not room.coworkers.crew and not room.diners.guests)
+	assert(room.actors.is_empty())
+	for g in room.coworkers.crew.values():assert(room.coworkers.crew.has(g.street_slot))
+	for g in room.diners.guests.values():assert(g.identity.begins_with("front-"))
 	assert(room.room.transform==street.dining.visible_shop.placement)
+	assert(room.street_canopy==street.dining.visible_shop.canopy and room.street_canopy.visible)
 	print("Clock-in reused the furnished room, traffic kept moving, clock-out returned to the same block")
 	game.queue_free()
 	await process_frame
@@ -574,6 +668,27 @@ func walk_check() -> void:
 	while (not room.coworkers.crew or not room.diners.guests) and Time.get_ticks_msec()<deadline:await process_frame
 	assert(room.coworkers.crew and room.diners.guests and not game.current_shift_id and not game.realtime.subscribed_shift_id)
 	var door=street.dining
+	while door.occupants.get("dirty",false) and Time.get_ticks_msec()<deadline:await process_frame
+	assert(door.occupants and not door.occupants.dirty)
+	assert(room.actors.size()==1 and door.occupants.frame.presences.size()==1)
+	var observer:Dictionary=door.occupants.frame.presences[0]
+	assert(observer.characterId.begins_with("front-") and observer.name=="" and observer.primaryColor=="94332d")
+	var patron=room.actors[observer.characterId].actor
+	assert(patron.is_visible_in_tree())
+	var original:Vector2=street.position_2d
+	var guest=room.diners.guests.values().front().actor
+	var worker=room.coworkers.crew.values().front().actor
+	for distance in [12.,24.,37.,64.,42.,25.,10.]:
+		street.position_2d=door.opening+Vector2(0.,distance*door.place.facing)
+		door._process(.31)
+		assert(door.staged==room and door.near_room() and room.room.is_visible_in_tree())
+		door.activity(door.occupants.data,door.occupants.frame.serverTime+1000)
+		assert(guest==room.diners.guests.values().front().actor and guest.is_visible_in_tree())
+		assert(worker==room.coworkers.crew.values().front().actor and worker.is_visible_in_tree())
+		assert(room.actors[observer.characterId].actor==patron)
+	street.position_2d=original
+	door._process(.31)
+	print("Same guest and worker rigs through the windows out to 64 m and back")
 	var box:Array=door.solver.map.boxes[0]
 	var obstacle:Vector3=room.room.transform*(Vector3(box[0]+box[2],0.,box[1]+box[3])*.25)
 	assert(not street.walkable(Vector2(obstacle.x,obstacle.z)))
@@ -598,9 +713,18 @@ func walk_check() -> void:
 	assert(door.inside() and street.dining==door,"Door at %s blocked approach from %s, angle %s"%[door.opening,street.position_2d,door.visible_shop.leaf.rotation.y])
 	preload("board-trip.gd").face_host(street)
 	print("Public room shows active staff and diners before a guest asks for service")
+	var first_guest:Dictionary=room.diners.guests.values().front()
+	var window_key:String=first_guest.identity
+	var clothing:Dictionary=first_guest.style.duplicate(true)
+	assert(window_key.begins_with("front-"))
 	street.interact()
 	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
 	assert(game.current_floor.iso==room and game.restaurant_block.street==street and game.presence_kind=="guest")
+	assert(room.actors.size()==2)
+	assert(room.actors.values().any(func(g):return g.actor==patron))
+	assert(is_instance_valid(guest) and room.diners.guests.has(first_guest.identity) and room.diners.guests[first_guest.identity].actor==guest)
+	assert(first_guest.identity!=window_key and room.appearance.visitor(first_guest.identity,int(first_guest.identity.get_file()))==clothing)
+	assert(is_instance_valid(worker) and room.coworkers.crew.values().any(func(g):return g.actor==worker))
 	var panel=game.guest_orders
 	while not panel.available or panel.lift<.95:await process_frame
 	assert(panel.visit.takingOrder)
@@ -611,6 +735,10 @@ func walk_check() -> void:
 	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
 	assert(game.received_payment and street==game.travel.street and not street.frozen)
 	assert(street.dining.staged==room and not street.dining.inside())
+	assert(room.diners.guests.has(window_key) and room.diners.guests[window_key].actor==guest)
+	assert(room.actors.size()==1 and room.actors[observer.characterId].actor==patron)
+	assert(is_instance_valid(worker) and room.coworkers.crew.values().any(func(g):return g.actor==worker))
+	print("Street, table service and checkout kept the same guest, outfit and coworker")
 	await check_front(street,street.places.filter(func(p):return p.id==OS.get_environment("RRO_TEST_TABLE")).front())
 	game.queue_free()
 	await create_timer(.18).timeout
@@ -689,6 +817,7 @@ func run() -> void:
 	assert(game.current_floor.iso.interiors.kit and game.latest_snapshot.vitals.firstAid)
 	assert(game.restaurant_block.street.exterior_model.get_meta("paint_seed",0)==saved_car.paint_seed)
 	print("Clocked in at ",address)
+	retain_materials(game.current_floor.iso)
 	game.request_leave_shift()
 	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
 	street=game.travel.street
@@ -820,6 +949,7 @@ func run() -> void:
 	print("Dining room shares the block and parked car ",game.restaurant_curb.sku)
 	var floor_ref:WeakRef=weakref(game.current_floor)
 	print("Guest departure on final payment")
+	retain_materials(game.current_floor.iso)
 	var panel=game.guest_orders
 	while not panel.available or panel.lift<.95:await process_frame
 	assert(panel.visit.takingOrder)

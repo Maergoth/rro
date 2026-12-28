@@ -106,6 +106,12 @@ func setup(challenge: Dictionary,phase: int) -> void:
 func _acknowledge() -> void:
 	if not _done:_finish([3],"paper")
 
+func check_reply(reply:Dictionary) -> void:
+	if stage!="checkback" or not reply.get("text") or reply.partyId!=get_meta("party_id",""):return
+	heading="FIRST BITES    /    SEAT %d    /    %s"%[int(reply.seat),str(ticket.name).to_upper()]
+	message="“"+str(reply.text)+"”"
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
 	if stage=="checkback" and service.seats.is_empty():
@@ -193,7 +199,10 @@ func _draw() -> void:
 		return
 	_box(Rect2(8,6,944,102),INK,23)
 	_text(Rect2(22,14,916,32),heading,16,GOLD)
-	_text(Rect2(22,42,916,56),message,24,PAPER)
+	var pt:=24
+	if stage=="checkback":
+		while pt>16 and _bold.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x>910.:pt-=1
+	_text(Rect2(22,42,916,56),message,pt,PAPER)
 	if stage=="payment":
 		_terminal()
 		return

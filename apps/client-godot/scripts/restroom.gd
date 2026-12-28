@@ -1,8 +1,15 @@
 extends RefCounted
 ## The bank uses the same tap geometry and surface library as home sinks.
 const Stand=preload("res://scripts/washstand.gd")
-var cabinet:Stand
+const Stock=preload("res://scripts/restroom_stock.gd")
+var cabinet:Stock
 var taps:Array[Node3D]=[]
+var pumps:Array[Node3D]=[]
+var liquids:Array[Node3D]=[]
+var towels:Array[Node3D]=[]
+var rolls:Array[Node3D]=[]
+var splashes:Array[Node3D]=[]
+var remaining:Dictionary={}
 const TILE=Color("d8e9ea")
 const INK=Color("193b52")
 const TEAL=Color("207b7a")
@@ -47,6 +54,12 @@ static func sign_at(parent:Node3D,p:Vector3,word:String,tint:Color,span:float) -
 
 func place(view,layout:Dictionary) -> void:
 	taps.clear()
+	pumps.clear()
+	liquids.clear()
+	towels.clear()
+	rolls.clear()
+	splashes.clear()
+	remaining={}
 	cubicles.clear()
 	dispensers.clear()
 	door=null
@@ -86,10 +99,6 @@ func place(view,layout:Dictionary) -> void:
 			block(panel,Vector3(.038*side,1.02,-.193*direction),Vector3(.018,.31,.033),BRASS)
 			block(panel,Vector3(.033*side,.148,0),Vector3(.009,.154,.48),INK)
 			block(panel,Vector3(.034*side,1.74,0),Vector3(.009,.022,.48),BRASS)
-	reserve=Node3D.new()
-	shell.add_child(reserve)
-	for i in 3:
-		block(reserve,Vector3(1.74,.71+.046*i,1.14),Vector3(.224,.044,.22),FOAM if i!=1 else TILE)
 	indicator=Node3D.new()
 	empty=Node3D.new()
 	shell.add_child(indicator)
@@ -97,8 +106,6 @@ func place(view,layout:Dictionary) -> void:
 	sign_at(indicator,Vector3(-.102,1.58,1.785),"REFILL",Color("bb7016"),.44)
 	sign_at(empty,Vector3(1.33,1.05,1.74),"NO SOAP",Color("aa4434"),.66)
 	if cubicles:
-		reserve.rotation.y=PI*.5
-		reserve.position=Vector3(-.64,0,2.)
 		empty.rotation.y=PI*.5
 		empty.position=Vector3(-1.24,0,1.94)
 	indicator.visible=false
@@ -109,15 +116,21 @@ func _single(view,shell:Node3D) -> void:
 	var wc:Node3D=view.mounted_art(shell,"toilet-11",Vector3(1.54,.016,.493))
 	wc.name="Toilet"
 	wc.rotation.y=-PI*.5
-	paper=view.mounted_art(shell,"toilet-paper-10",Vector3(1.304,.68,.107))
-	block(shell,Vector3(1.304,.663,.073),Vector3(.19,.023,.09),INK)
+	_roll(shell,Vector3(1.304,.744,.107),0.)
+
+func _roll(parent:Node3D,center:Vector3,turn:float) -> void:
+	var holder:=cabinet.piece(parent,"Holder",center)
+	holder.rotation.y=turn
+	paper=cabinet.piece(holder,"Roll",Vector3.ZERO)
+	dispensers.append(paper)
+	rolls.append(paper)
 
 func _basin(view,bank:Node3D) -> void:
 	# Behind the plumbing, a tile splashback supports the mirror. The
 	# narrow trim keeps the back low and the front fully open in cutaway.
 	block(bank,Vector3(1.927,.958,1.49),Vector3(.049,1.88,.94),TILE)
 	block(bank,Vector3(1.927,1.903,1.49),Vector3(.072,.03,.96),TEAL)
-	if not cabinet:cabinet=Stand.new()
+	if not cabinet:cabinet=Stock.new()
 	cabinet.refresh_surfaces(view.library.relief)
 	var sink:=MeshInstance3D.new()
 	bank.add_child(sink)
@@ -145,10 +158,16 @@ func _basin(view,bank:Node3D) -> void:
 	lamp.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bank.add_child(lamp)
 	view.mirrors.mount(mirror,lamp)
-	var pump:Node3D=view.mounted_art(bank,"hand-soap-pump-10",Vector3(1.735,.874,1.836))
-	pump.scale=Vector3.ONE*.72
+	var pump:=cabinet.piece(sink,"Pump",Vector3(.346,.874,-.099))
+	pumps.append(pump)
+	soap=cabinet.piece(pump,"Liquid",Vector3(0,.019,.044))
+	liquids.append(soap)
 	dispensers.append(pump)
-	soap=pump
+	var tray:=cabinet.piece(sink,"TowelTray",Vector3(-.338,.874,-.044))
+	reserve=cabinet.piece(tray,"Towels",Vector3(0,.012,0))
+	towels.append(reserve)
+	splashes.append(cabinet.piece(sink,"Splashes",Vector3(0,.874,.215)))
+	splashes[-1].hide()
 
 func _commercial(view,shell:Node3D,area:Dictionary) -> void:
 	for point in area.sinks:
@@ -164,10 +183,7 @@ func _commercial(view,shell:Node3D,area:Dictionary) -> void:
 		cubicles.append(booth)
 		var wc:Node3D=view.mounted_art(booth,"toilet-11",Vector3(0,.016,.435))
 		wc.name="Toilet"
-		paper=view.mounted_art(booth,"toilet-paper-10",Vector3(-.385,.68,.616))
-		paper.rotation.y=PI*.5
-		dispensers.append(paper)
-		block(booth,Vector3(-.446,.652,.616),Vector3(.1,.026,.21),INK)
+		_roll(booth,Vector3(-.385,.744,.616),PI*.5)
 		block(booth,Vector3(-.5,1.083,.525),Vector3(.046,1.91,1.014),TILE)
 		block(booth,Vector3(-.5,1.06,1.016),Vector3(.08,2.12,.082),INK)
 		block(booth,Vector3(0,2.053,1.02),Vector3(1.,.058,.082),TEAL)
@@ -209,18 +225,42 @@ func restock_state(data:Dictionary) -> void:
 				reach=distance
 				sink=tap
 		if sink:sink.show()
-	var low:=false
-	var out:=false
-	for station in data.get("sanitation",{}).get("stations",[]):
+	var sanitation:Dictionary=data.get("sanitation",{})
+	var levels:Dictionary=sanitation.get("restroom",{})
+	if not levels:levels=_legacy(sanitation)
+	if remaining==levels:return
+	remaining=levels.duplicate()
+	var capacity:=maxf(1.,levels.get("capacity",24))
+	var fill:=clampf(levels.get("soap",capacity)/capacity,0.,1.)
+	var stack:=clampf(levels.get("towels",capacity)/capacity,0.,1.)
+	var roll:=clampf(levels.get("paper",capacity)/capacity,0.,1.)
+	var loss:=clampf(1.-float(levels.get("cleanliness",100))*.01,0.,1.)
+	indicator.visible=minf(fill,minf(stack,roll))<=.25
+	empty.visible=fill<=0.
+	for liquid in liquids:
+		liquid.visible=fill>0.
+		liquid.scale.y=maxf(.001,fill)
+	for bundle in towels:
+		bundle.visible=stack>0.
+		bundle.scale.y=maxf(.001,stack)
+	# Sheet count is proportional to annular area. Keep the holder, its
+	# cardboard core and the refillable pump visible even at zero.
+	var radius:=sqrt(lerpf(pow(.017/.059,2.),1.,roll))
+	for sheet in rolls:
+		sheet.visible=roll>0.
+		sheet.scale=Vector3(1.,radius,radius)
+	for stain in splashes:
+		stain.visible=loss>0.
+		var area:=lerpf(.12,1.,sqrt(loss))
+		stain.scale=Vector3(area,1.,area)
+
+func _legacy(sanitation:Dictionary) -> Dictionary:
+	# Existing saves and practice can still provide a combined warning.
+	for station in sanitation.get("stations",[]):
 		if station.key=="restroom-supplies":
-			low=true
-			out=station.loss>=4
-	indicator.visible=low
-	empty.visible=out
-	soap.visible=not out
-	paper.visible=not out
-	for supply in dispensers:supply.visible=not out
-	reserve.visible=not low
+			var level:=0 if station.loss>=4 else 6
+			return {"soap":level,"paper":level,"towels":0}
+	return {"capacity":24}
 
 # A crossing takes priority over privacy. An occupant at either fixture
 # takes priority over someone walking past the door in the aisle.

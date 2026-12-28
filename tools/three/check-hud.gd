@@ -9,6 +9,39 @@ var status:=""
 func show_status(message:String) -> void:status=message
 var attempted:=""
 var exits:=0
+func send_movement(direction:Vector2) -> void:
+	assert(direction==Vector2.ZERO)
+
+func check_upkeep() -> void:
+	var saved:=hud.data
+	var lens:=room.iso.lens
+	var pose:=lens.transform
+	var start:=room.motion.position
+	var basin:Dictionary=hud.events.filter(func(e):return e.key=="restroom")[0]
+	approach(basin)
+	hud.data=saved.merged({"sanitation":{"restroom":{"paper":9,"soap":3,"towels":7,"capacity":12,"cleanliness":53}}},true)
+	var point:Vector3=basin.point
+	lens.position=Vector3(room.motion.position.x*.5,1.62,room.motion.position.y*.5)
+	lens.look_at(room.iso.washroom.pumps[basin.basin].global_position+Vector3.UP*.12)
+	var supplies:=hud._restroom_aim(basin,lens)
+	assert(supplies.get("upkeep")=="restroom-supplies" and "Soap 3" in supplies.title)
+	hud._select(supplies)
+	assert(attempted=="floor.restroom" and attempted_body.surface=="restroom-supplies")
+	hud.data.sanitation.restroom.merge({"paper":12,"towels":12,"soap":12},true)
+	attempted=""
+	hud._select(hud._restroom_aim(basin,lens))
+	assert(not attempted and "Supplies full" in status)
+	lens.look_at(Vector3(point.x,.36,point.z))
+	hud._select(hud._restroom_aim(basin,lens))
+	assert(attempted=="floor.restroom" and attempted_body.surface=="restroom")
+	lens.look_at(Vector3(point.x,.84,point.z))
+	assert(not hud._restroom_aim(basin,lens).get("upkeep"))
+	hud.data=saved
+	lens.transform=pose
+	room.motion.position=start
+	attempted=""
+	print("Pump restock, full supplies, cabinet cleaning and tap separation passed")
+
 func exit_restaurant_to_street() -> void:
 	exits+=1
 
@@ -23,13 +56,18 @@ func check_exit() -> void:
 	room.look_yaw=atan2(-normal.x,-normal.y)
 	room.look_pitch=0.
 	hud._process(.01)
-	assert(hud.info.visible and "Clock out" in hud.info.text,str(hud.info.text," / ",hud._facing_street()))
+	assert(not hud._at_clock())
+	var stand:Dictionary=saved_events.filter(func(e):return e.key=="host-stand")[0]
+	hud.events=[stand]
+	approach(stand)
+	aim(stand,room.motion.position)
+	assert(hud.info.visible and "Clock out" in hud.info.text,str(hud.info.text," / ",hud.focus))
 	key(KEY_F)
 	hud._process(.05)
 	room.look_yaw+=PI
 	hud._process(.05)
-	assert(hud.exit_progress<0. and exits==0 and not hud._facing_street())
-	room.look_yaw-=PI
+	assert(hud.exit_progress<0. and exits==0 and not hud._at_clock())
+	aim(stand,room.motion.position)
 	key(KEY_F)
 	var up:=InputEventKey.new()
 	up.keycode=KEY_F
@@ -38,8 +76,6 @@ func check_exit() -> void:
 	key(KEY_F)
 	for i in 9:hud._process(.1)
 	assert(exits==1)
-	room.motion.position=pt-normal*4.
-	assert(not hud._facing_street())
 	room.motion.position=start
 	hud.events=saved_events
 
@@ -160,7 +196,7 @@ func check_direction(data:Dictionary) -> void:
 			aim(place,point)
 			assert(not hud.info.visible and hud.focus==place)
 			var saved_hygiene:Dictionary=s.get("hygiene",{})
-			s.hygiene={"washingUntil":Time.get_ticks_msec()+10000,"dirty":true}
+			s.hygiene={"washingUntil":hud._server_now()+10000,"dirty":true}
 			aim(place,point)
 			assert(hud.info.visible and "Stay at the sink" in hud.info.text)
 			s.hygiene=saved_hygiene
@@ -844,6 +880,24 @@ func check_destinations(data:Dictionary) -> void:
 		use_place(hud.events.filter(func(e):return e.party==party.id).front())
 		assert(not is_instance_valid(hud.picker) and started=="tray" and not attempted)
 		started=""
+	# The table has a customer but the carried batch belongs to someone else.
+	# Only the server knows whether an interchangeable order is at the pass.
+	var other:=ticket.merged({"activityId":"server-delivery-seat-match","ownerRoleId":"server","partyId":"neighbor","id":"alternate","context":{}},true)
+	s.tasks=[other]
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(not is_instance_valid(hud.picker) and not started and attempted=="table.serve")
+	assert(attempted_body=={"taskId":"alternate","objectId":correct.objectId})
+	attempted=""
+	s.tasks=[other,ticket]
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(started=="tray" and not attempted and not hud.picker)
+	started=""
+	for excluded in ["practice","guestChallenge","includeDrink","drinkOnly","handedOut","partialDelivery"]:
+		other.context={excluded:[1,0] if excluded=="handedOut" else true}
+		assert(not hud._meal_offer(party.id))
+	s.tasks=[ticket]
 	# A replacement follows the original party to both ends of joined tables.
 	party.tables=[{"tableObjectId":correct.objectId},{"tableObjectId":wrong.objectId}]
 	ticket.context={"recook":true,"reorderStage":"deliver","writtenTableId":correct.objectId}
@@ -861,6 +915,98 @@ func check_destinations(data:Dictionary) -> void:
 	key(KEY_ESCAPE)
 	room.motion.position=original
 	hud.refresh(data)
+
+func gun_click(device,at:Vector2,down:bool) -> void:
+	var event:=InputEventMouseButton.new()
+	event.button_index=MOUSE_BUTTON_LEFT
+	event.pressed=down
+	event.position=at
+	device._input(event)
+
+func gun_ice(device,iced:bool) -> void:
+	var cam=device.camera
+	assert(device.choosing_ice and cam.ice_transition==1.)
+	var bin:Vector2=cam.tool_at("ice")
+	var bowl:Vector2=cam.tool_at("scoop")
+	var glass:Vector2=cam.rim()
+	assert(cam.on_tool("ice",bin) and cam.on_tool("scoop",bowl))
+	var prior=hud.data.get("bar")
+	for state in [{"remaining":0},{"remaining":1,"crackedAt":4200}]:
+		hud.data.bar={"ice":{device.unit:state}}
+		gun_click(device,bin,true)
+		gun_click(device,bin,false)
+		assert(device.alert and not device.loaded and not device.scooping)
+	if prior==null:hud.data.erase("bar")
+	else:hud.data.bar=prior
+	gun_click(device,bowl,true)
+	gun_click(device,glass,false)
+	assert(device.ice_scoops==0 and device.choosing_ice)
+	device._process(.4)
+	gun_click(device,bin,true)
+	assert(device.scooping and device.loaded)
+	device.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(not device.scooping and device.ice_scoops==0 and not cam.implements.cargo.visible)
+	if iced:
+		gun_click(device,bowl,true)
+		var drag:=InputEventMouseMotion.new()
+		drag.position=bin
+		device._input(drag)
+		assert(device.loaded and cam.implements.cargo.visible)
+		gun_click(device,glass,false)
+	else:
+		gun_click(device,glass,true)
+		gun_click(device,glass,false)
+	device._process(.6)
+	assert(not device.choosing_ice and cam.ice_transition==0.)
+	assert(cam.implements.cup_ice.visible==iced and device.ice_scoops==int(iced))
+
+func check_hand_carry(device,gun:bool,limit:int) -> void:
+	var canvas:Transform2D=device.get_global_transform_with_canvas()
+	var cam=device.camera
+	var drop:Vector2=canvas*device.hand.get_center()
+	device._process(.2)
+	var pickup:Vector2=canvas*device.grip
+	assert(device.get_rect().encloses(device.hand) and device.get_rect().has_point(device.grip))
+	assert(not device.pads.any(func(b):return b.get_rect().intersects(device.hand)))
+	gun_click(device,drop,true)
+	gun_click(device,drop,false)
+	assert(not device.dragging and not device.carry and not device.committing)
+	gun_click(device,pickup,true)
+	assert(device.dragging)
+	device.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(not device.dragging and device.selecting and not device.committing)
+	gun_click(device,pickup,true)
+	gun_click(device,canvas*Vector2(14,14),false)
+	assert(not device.dragging and device.alert and not device.committing)
+	for i in 8:device.disabled_pads[i]=true
+	device._process(.2)
+	gun_click(device,pickup,true)
+	var drag:=InputEventMouseMotion.new()
+	drag.position=drop
+	device._input(drag)
+	device._process(.03)
+	var carried:Vector2=cam.anchor(cam.cup.position+Vector3.UP*cam.HEIGHT*.5)
+	assert(carried.distance_to(drop)<1. and not device.committing,str(carried," ",drop))
+	gun_click(device,drop,false)
+	device._process(.01)
+	assert(device.carry and device.committing and attempted=="task.action")
+	assert(attempted_body.destination=="carry" and not attempted_body.has("tapSlot"))
+	assert(attempted_body.get("iceScoops",-1)==(int(limit==10) if gun else -1))
+	if limit==10:
+		command_acknowledged.emit("sample-task.action",{"carrying":"tap"})
+		assert(not hud.picker and "Carrying" in status and not room.get_meta("overhead_grill"))
+	else:
+		command_rejected.emit("sample-task.action","Hands full")
+		device._process(.1)
+		assert(not device.carry and device.alert=="Hands full" and cam.pad==-1 and not device.committing)
+		if gun:
+			var sink:Vector2=cam.tool_at("sink")
+			assert(device.get_rect().has_point(canvas.affine_inverse()*sink) and cam.on_tool("sink",sink))
+			gun_click(device,canvas*device.grip,true)
+			gun_click(device,sink,false)
+			assert(not device.selecting and attempted=="task.release" and device.alert=="Glass emptied.")
+		hud._close_picker()
+		assert(attempted=="task.release" and not room.get_meta("overhead_grill"))
 
 func check_free_pour(data:Dictionary) -> void:
 	var s:=data.duplicate(true)
@@ -885,6 +1031,14 @@ func check_free_pour(data:Dictionary) -> void:
 		for limit in [4,10]:
 			hud.data.softDrinks=options
 			bar.capacity=limit
+			# A gun needs a real bar for the hook, bin and drip mat.
+			var dispenser:Node3D=room.iso.placed[bar.objectId]
+			var well:Node3D
+			if gun:
+				well=room.iso.bar_art.place(dispenser.get_parent(),dispenser.position,5 if limit==10 else 1)
+				well.rotation.y=PI*.5
+				well.scale.x=1.25 if limit==10 else 1.
+				room.iso.placed[bar.objectId]=well
 			assert(hud._dispense(bar,gun))
 			var device=hud.picker
 			device._process(.5)
@@ -892,14 +1046,51 @@ func check_free_pour(data:Dictionary) -> void:
 			for i in limit:
 				var target:Vector2=device.get_global_transform_with_canvas().affine_inverse()*device.camera.point(i)
 				assert(device.lines[i].get_rect().has_point(target) and device.get_rect().has_point(target))
+			var right:=InputEventMouseButton.new()
+			right.button_index=MOUSE_BUTTON_RIGHT
+			right.pressed=true
+			if gun:
+				right.position=device.camera.rim()
+				device._input(right)
+				assert(not device.pressing())
 			device.lines.back().button_down.emit()
+			if gun:
+				assert(device.camera.held and not device.request and not device.pressing())
+				device._input(right)
+				assert(device.pressing() and device.camera.aimed)
 			assert(attempted_body.line==limit-1 and attempted_body.drink==options.back().id if limit==10 else attempted_body.drink=="pop3")
 			device.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 			assert(not device.pressing() and not device.selecting)
+			device._process(.5)
+			if gun:gun_ice(device,limit==10)
 			device.lines[1].button_down.emit()
+			if gun:
+				right.position=device.camera.anchor(device.Art.GUN)
+				device._input(right)
+				device.pressed-=120
+				right.pressed=false
+				device._input(right)
+				assert(device.missed_ms>=120 and device.held_ms==0 and device.camera.held)
+				right.position=device.camera.rim()
+				right.pressed=true
+				device._input(right)
+				device.pressed-=400
+				device._process(.01)
+				assert(device.measure.visible and device.measure.text.contains("250 ml") and device.camera.liquid.visible)
+				right.pressed=false
+				device._input(right)
+				assert(not device.pressing() and not device.selecting and device.camera.held)
+				right.pressed=true
+				device._input(right)
 			device.pressed=Time.get_ticks_msec()-1220
 			command_acknowledged.emit("sample-floor.pour",{"taskId":"tap"})
-			device.lines[1].button_up.emit()
+			if gun:
+				var drop:=InputEventMouseButton.new()
+				drop.button_index=MOUSE_BUTTON_LEFT
+				drop.pressed=false
+				device._input(drop)
+				assert(not device.camera.held and not device.pressing())
+			else:device.lines[1].button_up.emit()
 			device._process(.5)
 			assert(device.selecting and device.camera.cup.visible and device.pads[7].visible)
 			if gun:
@@ -915,11 +1106,17 @@ func check_free_pour(data:Dictionary) -> void:
 			device.pads[7].pressed.emit()
 			device._process(.01)
 			assert(attempted=="task.action" and attempted_body.tapSlot==8)
+			assert(attempted_body.get("iceScoops",-1)==(int(limit==10) if gun else -1))
+			if gun:
+				var trace:Dictionary=attempted_body.pours[0]
+				assert(trace.inputs[1]>=1620 and trace.elapsedMs>=trace.inputs[1]+120)
 			command_rejected.emit("sample-task.action","Occupied")
 			assert(not device.committing and device.selecting)
+			check_hand_carry(device,gun,limit)
 			hud.data.tasks.pop_back()
-			hud._close_picker()
-			assert(attempted=="task.release" and not room.get_meta("overhead_grill"))
+			if gun:
+				room.iso.placed[bar.objectId]=dispenser
+				well.queue_free()
 			attempted=""
 			await process_frame
 	hud.data.erase("softDrinks")
@@ -1031,6 +1228,18 @@ func check_free_pour(data:Dictionary) -> void:
 	use_place(target)
 	assert(not is_instance_valid(hud.picker) and not started and attempted=="table.serve")
 	assert(attempted_body=={"taskId":"loose","objectId":target.objectId})
+	# Keep tray after inspecting a different table leaves the cocktail in hand.
+	job.partyId="first-table"
+	job.context.looseBar=true
+	attempted=""
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(not started and attempted=="table.serve" and attempted_body.taskId=="loose")
+	job.context.handedOut=[1]
+	assert(not hud._loose_drink(job))
+	job.context.erase("handedOut")
+	job.context.erase("looseBar")
+	job.partyId=null
 	attempted=""
 	s.tasks[1].partyId=party.id
 	s.tasks[1].context.handedOut=[1,0]
@@ -1186,6 +1395,7 @@ func run() -> void:
 	check_kitchen_stations(data)
 	assert(not preload("res://scripts/sound.gd").EFFECTS.has("step"))
 	await check_doorway()
+	check_upkeep()
 	hud.profile.prompt.filter=1
 	check_exit()
 	hud.profile.prompt.filter=0

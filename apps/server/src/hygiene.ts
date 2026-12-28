@@ -1,8 +1,8 @@
 import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
-import {handsBusy,near} from "./floor-work.js";
+import {atRestroomSink,handsBusy,near} from "./floor-work.js";
 import {dishPitModel} from "./dish-machine.js";
-import {outOfSoap} from "./sanitation.js";
+import {outOfSoap,useBasin} from "./sanitation.js";
 import type {Protein} from "./protein-cuts.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -86,10 +86,9 @@ export function beginWash(db:Database,shift:string,worker:string,at:number){
     washing_until=? WHERE shift_id=? AND worker=? AND washing_until<=?`).run(at+WASH_MS,shift,worker,at);
 }
 
-export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,at:number){
+export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,at:number,offer:Parameters<typeof useBasin>[2]){
   if(worker.kind!=="employee")throw new ApiError(403,"Staff only.");
   const {character_id:id,service_shift_id:shift}=worker;
-  const basins=layout.restroom?.sinks??[layout.restroom?.sink];
   const pit=layout.objects.some((o:any)=>{
     if(!dishPitModel(o.definitionId) && o.definitionId!=="three-comp-sink")return false;
     const def=o.width && o.height?o:reg.furnitureById.get(o.definitionId);
@@ -97,24 +96,36 @@ export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,
     const w=(turn?def?.height:def?.width)??1,h=(turn?def?.width:def?.height)??1;
     return near(worker,{x:o.x+w/2,y:o.y+h/2,reach:Math.max(w,h)/2+1.85,label:"Dish",objectId:o.id},layout);
   });
-  if(!pit && !basins.some((basin:any)=>basin && near(worker,{...basin,reach:2.5,label:"Restroom"},layout)))
+  if(!pit && !atRestroomSink(worker,layout))
     throw new ApiError(409,"Walk to the dish station or restroom sink.");
   const status=hands(db,shift,id,at);
   if(status.washingUntil)return status;
-  if(!pit && outOfSoap(db,String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)?.restaurant_id)))
+  const house=pit?"":String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)?.restaurant_id);
+  if(house && outOfSoap(db,house))
     throw new ApiError(409,"No soap. Refill the dispensers or use the dish station.");
   if(handsBusy(db,shift,id))
     throw new ApiError(409,"Finish or release your ticket first.");
   if(db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shift,id))
     throw new ApiError(409,"Return your cleaning tool first.");
+  if(house)useBasin(db,house,offer);
   beginWash(db,shift,id,at);
   return {...status,washingUntil:at+WASH_MS};
 }
 
 type Work={party_id?:string;activity_id:string;service_shift_id:string};
-function orderKey(task:Work,c:Record<string,unknown>){
+function orderKey(task:Pick<Work,"activity_id">,c:Record<string,unknown>){
   if(c.drinkOnly || task.activity_id===beverage)return "drink";
   return c.reorderStage?"extra-"+String(c.calledAt):"course-"+String(c.course??1)+(c.dinnerTray?"-"+String(c.dinnerTray):"");
+}
+
+// Like freshness and heat, any contamination travels with the physical batch.
+export function exchangeExposure(db:Database,from:string,a:Record<string,unknown>,to:string,b:Record<string,unknown>){
+  const left=orderKey({activity_id:tray},a),right=orderKey({activity_id:tray},b);
+  const take=db.prepare("DELETE FROM exposed_orders WHERE party_id=? AND course=? RETURNING soil");
+  const first=take.get(from,left),second=take.get(to,right);
+  const store=db.prepare("INSERT INTO exposed_orders(party_id,course,soil) VALUES(?,?,?)");
+  if(first)store.run(to,right,first.soil!);
+  if(second)store.run(from,left,second.soil!);
 }
 
 // Keep the worst contact across handoffs. Only food actually served

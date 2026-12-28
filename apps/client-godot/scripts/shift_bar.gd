@@ -17,8 +17,8 @@ func setup(host,restaurant:String) -> void:
 	name="ShiftBar"
 	build(restaurant,game.current_role_id)
 	row.add_child(growth)
-	resized.connect(_fit_growth)
 	_label(clock,"Clock",17,PAPER)
+	clock.mouse_filter=MOUSE_FILTER_PASS
 	_label(phase,"DoorState",15,GOLD)
 	_label(regional,"RegionalClock",15,MINT)
 	menu("Shift",_toggle).name="ShiftMenu"
@@ -44,15 +44,36 @@ func setup(host,restaurant:String) -> void:
 	notice.hide()
 	refresh()
 
+func refresh_ui_scale() -> void:
+	if not updating and is_inside_tree() and regional.is_inside_tree():_fit_growth()
+	super.refresh_ui_scale()
+
+# Use the requested width before the container applies the previous row's
+# minimum. Otherwise a wide desktop layout can never collapse on resize.
 func _fit_growth() -> void:
-	var width:=clampf((size.x-1185)*.5,64,122)
+	var area:=maxf(900.,get_parent_control().size.x/Layout.bar_scale("header"))
+	var hint:=row.get_node_or_null("NotesHint") as Label
+	var gap:=row.get_theme_constant("separation")
+	var remaining:float=area-row.get_parent_control().get_theme_stylebox("panel").get_minimum_size().x+gap
+	for control in row.get_children():
+		if not control.visible or control in [title,growth,hint,regional]:continue
+		remaining-=control.get_combined_minimum_size().x+gap
+	var tracks:=int(growth.tracks[0].visible)+int(growth.tracks[1].visible)
+	var fixed:=growth.bonus.get_combined_minimum_size().x+growth.get_theme_constant("separation")*tracks+gap
+	growth.visible=remaining>=fixed+90*tracks
+	if growth.visible:remaining-=fixed+90*tracks
+	var shift:Dictionary=game.latest_snapshot.get("shift",{})
+	regional.visible=remaining>=regional.get_combined_minimum_size().x+gap and not shift.get("service",{}).is_empty() and shift.get("state")!="closing" and not shift.get("closedTraining")
+	if regional.visible:remaining-=regional.get_combined_minimum_size().x+gap
+	if hint:
+		hint.visible=remaining>=hint.get_combined_minimum_size().x+gap
+		if hint.visible:remaining-=hint.get_combined_minimum_size().x+gap
+	title.visible=remaining>=90+gap
+	if title.visible:remaining-=90+gap
+	var width:=clampf(90.+floorf(remaining/maxi(1,tracks)),90.,122.)
 	for i in 2:
 		growth.tracks[i].custom_minimum_size.x=width
 		growth.captions[i].size.x=width-6
-	title.visible=size.x>=1290
-	growth.visible=size.x>=1020
-	regional.visible=size.x>=1230
-	if row.has_node("NotesHint"):row.get_node("NotesHint").visible=size.x>=1150
 
 # Reserve the widest digits even when a fallback face has no tabular figures.
 # Measure only when the surrounding text or the digit count changes.
@@ -77,11 +98,6 @@ func finish(hud,people:Button) -> void:
 		phone.pressed.connect(game.shift_phone)
 		actions.add_child(phone)
 	if is_instance_valid(hud):
-		var layout:=Button.new()
-		layout.name="HudLayout"
-		layout.text="Edit UI"
-		layout.pressed.connect(hud._sheet.bind("hud_editor"))
-		actions.add_child(layout)
 		personal(hud._sheet.bind("duty_character"),hud._sheet.bind("field_inventory"))
 		var hint:=Label.new()
 		_label(hint,"NotesHint",15,MINT)
@@ -105,7 +121,7 @@ func finish(hud,people:Button) -> void:
 	people.pressed.connect(close)
 	row.move_child(people,-1)
 	row.move_child(toggle,-1)
-	_fit_growth()
+	refresh_ui_scale()
 
 func _toggle() -> void:
 	if actions.visible:close()
@@ -152,7 +168,9 @@ func refresh() -> void:
 		if escort and task.get("claimedByCharacterId")==game.current_floor.local_id:
 			message=("Menus  ·  " if escort.has("sittingAt") else "Leading to ")+str(escort.table)
 			break
-	if phase.text==message:return
+	if phase.text==message:
+		_fit_growth()
+		return
 	phase.add_theme_color_override("font_color",MINT if message=="Open" else GOLD)
 	var style:=UI.box(Color("124940") if message=="Open" else Color("504233"),Color.TRANSPARENT,14)
 	style.content_margin_left=12
@@ -162,3 +180,4 @@ func refresh() -> void:
 	phase.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	phase.add_theme_stylebox_override("normal",style)
 	set_time(phase,message)
+	_fit_growth()

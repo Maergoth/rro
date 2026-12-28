@@ -62,7 +62,7 @@ static func watch(room:Node,viewport:SubViewport=null) -> void:
 		var current:=instance_from_id(owner_id) as Node
 		var retiring:=current
 		while retiring and not retiring.is_queued_for_deletion():retiring=retiring.get_parent()
-		if not retiring:return
+		if not retiring and (not current is CanvasItem or current.is_visible_in_tree()):return
 		stop(current)
 	owner_id=room.get_instance_id()
 	if not release:release=_build()
@@ -162,6 +162,13 @@ static func snapshot(data:Dictionary,packet_bytes:int,received_us:=0,started_us:
 static func slow(usec:int,baseline:float) -> bool:
 	return usec>=maxf(12000.,minf(baseline*2.25,baseline+30000.))
 
+static func sampling_stats(view:SubViewport) -> Dictionary:
+	var scale:=view.scaling_3d_scale
+	var mode:=int(view.scaling_3d_mode)
+	var generation:bool=view.has_method("get_frame_generation") and view.call("get_frame_generation")
+	return {"resolution":[view.size.x,view.size.y],"internal_scale":snappedf(scale,.001),
+		"scaling_mode":mode,"msaa":[0,2,4,8][view.msaa_3d],"frame_generation":generation}
+
 static func boundary() -> void:
 	var now:=Time.get_ticks_usec()
 	var elapsed:=now-prev
@@ -174,8 +181,9 @@ static func boundary() -> void:
 		tail-=1
 	var view=instance_from_id(owner_id)
 	var commuting:bool=view!=null and view.has_method("street_stats")
-	# Count the first frame too, including the initial street build.
-	if (normal>0. and slow(elapsed,normal)) or (commuting and elapsed>=33000):
+	var home:bool=view!=null and view.has_method("home_stats")
+	# Count the first frame and sustained slow rendering across the threshold.
+	if (normal>0. and slow(elapsed,normal)) or ((commuting or home) and elapsed>=33000):
 		# Cap bursts even under sustained load. Keep their worst frame.
 		if pending.size()>=8:
 			skipped+=1
@@ -185,12 +193,15 @@ static func boundary() -> void:
 			if metrics.has("received_us"):
 				metrics.packet_age_ms=snappedf((now-metrics.received_us)*.001,.1)
 				metrics.erase("received_us")
-			if commuting:metrics.merge(view.street_stats(),true)
+			if commuting:
+				metrics.merge(view.street_stats(),true)
+				metrics.merge(sampling_stats(view.stage),true)
 			elif view and view is TextureRect:
 				if view.has_meta("loading_phase"):metrics.loading_phase=view.get_meta("loading_phase")
-				metrics.guest_actors=view.diners.guests.size()
+				if home:metrics.merge(view.home_stats(),true)
+				else:metrics.guest_actors=view.diners.guests.size()
 				metrics.visible=view.is_visible_in_tree()
-				metrics.resolution=[view.viewport_3d.size.x,view.viewport_3d.size.y]
+				metrics.merge(sampling_stats(view.viewport_3d),true)
 			# GPU timestamps are asynchronous. Keep the latest completed
 			# sample separate from the current frame's inclusive script timers.
 			if measured_view.is_valid():

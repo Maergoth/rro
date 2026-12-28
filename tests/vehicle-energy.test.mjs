@@ -13,22 +13,23 @@ import {signup} from "../dist/server/auth.js";
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {commute} from "../dist/server/commute.js";
-import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/server/housing.js";
+import {changeHousing,housing,housingParcels} from "../dist/server/housing.js";
 import {homeVisit} from "../dist/server/home-visits.js";
 import {location,fuelSites} from "../dist/server/district-lots.js";
 import {energyShop} from "../dist/server/energy-shop.js";
-import {streetPresence,leaveStreet} from "../dist/server/street-presence.js";
+import {streetPresence,leaveStreet,nearbyStreetPlayers} from "../dist/server/street-presence.js";
 import {servicePort,bodySize} from "../dist/server/vehicle-geometry.js";
 import {towDueCars} from "../dist/server/street-parking.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
 const gas="boardwalk-surf-wagon-00",ev="comet-electric-fastback-11";
-function fixture(t,sku=gas,disk=false){
+function fixture(t,sku=gas,disk=false,shared){
   const dir=disk&&mkdtempSync(join(tmpdir(),"rro-energy-"));
   const file=dir?join(dir,"world.sqlite"):":memory:";
-  let db=createDatabase(file,reg);
-  t.after(()=>{if(db.isOpen)db.close();if(dir)rmSync(dir,{recursive:true,force:true});});
-  const {account,sessionToken}=signup(db,reg,{username:"nighttrip",password:"Roadside2026!",email:"shop@test.invalid",displayName:"Quinn"});
+  let db=shared??createDatabase(file,reg);
+  if(!shared)t.after(()=>{if(db.isOpen)db.close();if(dir)rmSync(dir,{recursive:true,force:true});});
+  const username=shared?"daytrip":"nighttrip";
+  const {account,sessionToken}=signup(db,reg,{username,password:"Roadside2026!",email:username+"@test.invalid",displayName:shared?"Jules":"Quinn"});
   const id=account.characterId,session=db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id;
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
   buyStartingCar(db,reg,id,{bike:true});
@@ -87,7 +88,7 @@ test("authenticated fuel readings accumulate per car, survive restart and reject
     await request({...fill,action:"nozzle"},409);
     travel({...reading,action:"park",vehicle:gas,kind:"street",stopped:true,x:station.x+3.7,z:station.z,yaw:0});
     report("foot",{x:fill.x,z:fill.z});
-    await request({...fill,action:"nozzle"});
+    fill.lease=(await request({...fill,action:"nozzle"})).lease;
     await request(fill,409);
     await request({...fill,action:"pump"});
     await new Promise(resolve=>setTimeout(resolve,110));
@@ -173,6 +174,58 @@ test("a free forecourt stop keeps its pose without a tow and only a reachable po
   }
 });
 
+test("two drivers see the parked vehicle and share one handle safely across interruptions",t=>{
+  for(const [sku,second] of [["stardust-finned-cruiser-00","puddlejumper-city-car-00"],[ev,ev]]){
+    const first=fixture(t,sku),{db,station}=first,other=fixture(t,second,false,db),now=Date.now();
+    const electric=sku===ev,lane=1,forecourt=station.id;
+    const setup=(player,vehicle,offset)=>{
+      const yaw=offset>0?Math.PI:0;
+      const p={x:station.x+3.7,z:station.z+offset,yaw};
+      player.travel({action:"park",vehicle,kind:"street",stopped:true,meters:6000,revision:0,...p});
+      const {px,pz,side,dx,fx,fz}=servicePort(p,vehicle,station,lane,electric);
+      const pickup={lane,connector:electric?"electric":"gas",meters:6000,forecourt,x:px+side*.95,z:pz};
+      const port={...pickup,x:fx+dx*Math.cos(yaw)*.8,z:fz-dx*Math.sin(yaw)*.8};
+      player.report("foot",pickup,now);
+      return {pickup,port,p};
+    };
+    const a=setup(first,sku,-2.8),b=setup(other,second,2.8);
+    const observe=(player,time=now)=>nearbyStreetPlayers(db,player.id,regionId,station.x,station.z,[],time)[0]?.forecourt;
+    const cash=first.view().cashCents;
+    assert.deepEqual(observe(other),{...a.p,vehicle:sku,paintSeed:0,damage:0});
+    assert.equal(observe(first).vehicle,second);
+    const old=first.act("nozzle",a.pickup,now).lease;
+    assert.equal(observe(other).handle.connected,false);
+    assert.throws(()=>other.act("nozzle",b.pickup,now),/Another driver/);
+    first.act("return-handle",{lease:old},now);
+    assert.equal(observe(other).handle,undefined);
+    const lease=first.act("nozzle",a.pickup,now).lease;
+    first.report("foot",{...a.port,connected:true,trigger:true},now);
+    assert.throws(()=>first.act("pump",a.port,now),/Pick up/);
+    assert.throws(()=>first.act("pump",{...a.port,lease:old},now),/Pick up/);
+    first.act("pump",{...a.port,lease},now);
+    assert.deepEqual(observe(other).handle,{station:forecourt,lane,electric,connected:true,pumping:true});
+    const fill={...a.port,lease,addMeters:electric?750:1200,priceCents:electric?88:228};
+    const paid=first.act("fill",fill,now+1000);
+    assert.equal(observe(other,now+1000).handle.pumping,false);
+    assert.throws(()=>first.act("fill",fill,now+1001),/Fuel reading changed/);
+    assert.equal(first.view().cashCents,cash-fill.priceCents);
+    assert.equal(first.view().meters,6000-fill.addMeters);
+    assert.equal(paid.energy.revision,1);
+    // Disconnect with the hose attached, then let the waiting driver pick it up.
+    leaveStreet(db,first.id);
+    assert.equal(observe(other,now+1002),undefined);
+    const newLease=other.act("nozzle",b.pickup,now+1002).lease;
+    first.report("foot",{...a.port,connected:true},now+1003);
+    assert.equal(observe(other,now+1003).handle,undefined);
+    assert.equal(observe(first,now+1003).handle.connected,false);
+    assert.throws(()=>first.act("pump",{...a.port,lease,revision:1,meters:paid.energy.meters},now+1003),/Pick up/);
+    other.act("return-handle",{lease:newLease},now+1004);
+    other.report("car",b.p,now+1005);
+    assert.equal(observe(first,now+1005),undefined);
+    assert.equal(nearbyStreetPlayers(db,other.id,regionId,0,0,[],now+1005).length,0);
+  }
+});
+
 test("a pump matches the lane, fuel type and parked car and charges only metered holds",t=>{
   const {db,id,station,report,act,travel,view}=fixture(t);
   const start=Date.now(),{x,z}=station;
@@ -187,7 +240,9 @@ test("a pump matches the lane, fuel type and parked car and charges only metered
   assert.throws(()=>act("nozzle",{...visit,lane:1},start),{status:409});
   assert.throws(()=>act("nozzle",{...visit,connector:"electric"},start),{status:409});
   assert.throws(()=>act("pump",visit,start),{status:409});
-  assert.equal(act("nozzle",visit,start).energy.fillCents,1140);
+  const quote=act("nozzle",visit,start);
+  assert.equal(quote.energy.fillCents,1140);
+  visit.lease=refill.lease=quote.lease;
   report("foot",{x:x-5.8,z},start);
   assert.throws(()=>act("pump",{...visit,x:x-5.8},start),{status:409});
   report("foot",visit,start);
@@ -214,7 +269,7 @@ test("a pump matches the lane, fuel type and parked car and charges only metered
   // A crosswise stop still accepts the line if the port is close enough.
   travel({...park,yaw:Math.PI/2,revision:2,meters:4300});
   const turned={...next,revision:2,meters:4300,x:x-2.4,z:z-1.6};
-  act("nozzle",{...turned,x:visit.x,z:visit.z},start+130000);
+  turned.lease=act("nozzle",{...turned,x:visit.x,z:visit.z},start+130000).lease;
   report("foot",turned,start+130100);
   act("pump",turned,start+130100);
   assert.equal(act("fill",{...turned,addMeters:25,priceCents:5},start+130200).energy.meters,4275);
@@ -259,7 +314,9 @@ test("EV charging reaches a rear garage on an expanded plot but excludes the nei
 
 test("charging at home checks the EV, owner location and car position indoors and outdoors",t=>{
   const {db,id,act,view,report,travel,session,station}=fixture(t,ev);
-  ensureResidence(db,id,Date.now());
+  // This fixture exercises compact street parking. New family homes are
+  // on city streets and covered separately in city-services.test.mjs.
+  changeHousing(db,id,{version:0,regionId,action:"rent",listingId:"loft"});
   const home=location(db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id).lot);
   const route=travel();
   assert.equal(route.energy.kind,"electric");
@@ -268,7 +325,7 @@ test("charging at home checks the EV, owner location and car position indoors an
   travel({action:"park",vehicle:ev,kind:"street",stopped:true,x:station.x+3.7,z:station.z,yaw:0,meters:4500,revision:0});
   const now=Date.now();
   report("foot",quarter,now);
-  act("nozzle",quarter,now);
+  quarter.lease=act("nozzle",quarter,now).lease;
   act("pump",quarter,now);
   report("foot",quarter,now+6000);
   assert.equal(act("fill",{...quarter,addMeters:4500,priceCents:525},now+6000).paidCents,525);
@@ -297,7 +354,7 @@ test("charging at home checks the EV, owner location and car position indoors an
 
 test("emergency energy adds 15 percent and an on-foot tow preserves damage, fuel and location",t=>{
   const {db,id,act,report,travel,view}=fixture(t);
-  ensureResidence(db,id,Date.now());
+  changeHousing(db,id,{version:0,regionId,action:"rent",listingId:"loft"});
   travel();
   const home=location(db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id).lot);
   db.prepare("INSERT INTO vehicle_contracts(character_id,sku,price,damage) VALUES(?,?,20000,17)").run(id,gas);

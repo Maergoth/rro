@@ -7,6 +7,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {authenticateSession,signup,logout} from "../dist/server/auth.js";
 import {characterAttributes,discountPercent,retail} from "../dist/server/attributes.js";
+import {cityPresence} from "../dist/server/city-presence.js";
 import {startMove,finishMove,draftRevision} from "../dist/server/character-checkout.js";
 import {changeStyle,styleShop} from "../dist/server/style-shop.js";
 import {condition,toll} from "../dist/server/vitals.js";
@@ -38,7 +39,12 @@ function scenario(t,persistent=false){
   finishMove(db,id,{action:"family",regionId,area:"suburb",revision:draftRevision(db,id)});
   const home=housing(db,id).home;
   const fixture=name=>home.layout.objects.find(o=>o.definitionId===name).id;
-  const enter=(at=now)=>homeVisit(db,id,sessionId,{ownerId:id,action:"enter"},at).visitId;
+  const enter=(at=now)=>{
+    const {spawn}=cityPresence(db,id,sessionId,{action:"start",regionId,home:true},at);
+    const [x,z]=home.parcel.sign;
+    cityPresence(db,id,sessionId,{action:"presence",regionId,revision:home.parcel.revision,mode:"foot",x,z,y:spawn.y,yaw:spawn.yaw},at);
+    return homeVisit(db,id,sessionId,{ownerId:id,action:"enter"},at).visitId;
+  };
   const cash=()=>Number(db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents);
   const reopen=()=>{db.close();return db=open()};
   return {db,reopen,id,account,sessionId,sessionToken,act,cash,enter,now,fixture};

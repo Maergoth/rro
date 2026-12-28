@@ -183,7 +183,7 @@ func _gesture(view,g:Dictionary,slot:Dictionary,stop:Dictionary,now:int,position
 	elif g.station in stations.get("service-station",[]) or g.station in stations.get("dish-machine",[]):y=.95
 	g.work_height=y/view.ACTOR_SCALE
 
-func sync(view,data: Dictionary) -> void:
+func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 	# Crew routes lead to an occupied square (their own authoritative goal).
 	# The host has already resolved pedestrians and the right of way.
 	var layout: Dictionary=data.layout
@@ -213,18 +213,26 @@ func sync(view,data: Dictionary) -> void:
 		if reported and not positions.has(key):continue
 		var role: String=slot.npc.get("roleId",slot.roleId)
 		var identity:=str(data.restaurant.id)+str(slot.npc.name)
+		var wanted:bool=not only or (identity==only and (not crew.has(key) or crew[key].identity!=identity))
+		# Legacy packets lack positions, so reserve the earlier slots even
+		# when installing only one worker from the current roster.
+		if not wanted and reported:continue
 		var station:=_target(view,slot)
 		var stop:Dictionary=rounds.get(key,{}) if slot.npc.get("activityId")==null else {}
 		if view.placed.has(stop.get("targetId","")):station=stop.targetId
 		var place: Vector3=positions[key] if reported else _spot(view,station,role,used)
 		used.append(place)
+		if not wanted:continue
 		seen[key]=true
-		if crew.has(key) and identity!=crew[key].identity:
+		var changed:bool=crew.has(key) and identity!=crew[key].identity
+		if changed:
 			crew[key].actor.free()
 			crew.erase(key)
 		var fresh:=not crew.has(key)
+		if fresh and admit.is_valid() and not admit.call(identity,slot.npc.get("homeRoleId",slot.roleId)):continue
 		if fresh:crew[key]=_make(view,identity,slot.npc.get("homeRoleId",slot.roleId),place)
 		var g: Dictionary=crew[key]
+		g.street_slot=str(slot.roleId)+"-"+str(int(slot.slotIndex))
 		g.role=role
 		_route(view,layout,g,place,int(data.get("serverTime",0)))
 		if reported and not g.goal.is_equal_approx(place):
@@ -261,15 +269,17 @@ func sync(view,data: Dictionary) -> void:
 				var heading:Vector3=Vector3(door.x,0,door.y)*.5-g.goal
 				if heading.length_squared()>.001:g.yaw=atan2(heading.x,heading.z)
 		view.serving_trays.sync(view,g,loadout)
+		if only:return
+	if only:return
 	for key in crew.keys():
 		if not seen.has(key):
 			crew[key].actor.free()
 			crew.erase(key)
 
-func animate(view,delta: float) -> void:
+func animate(view,delta: float,observer:Camera3D=null) -> void:
 	if crew.is_empty():return
 	clock+=delta
-	cadence.begin(view.lens)
+	cadence.begin(observer if observer else view.lens)
 	var hover: Label3D
 	var closest:=18.
 	var cursor: Vector2=view.get_local_mouse_position()

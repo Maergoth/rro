@@ -15,6 +15,11 @@ func bind(node:Node3D) -> void:
 	last_open=0
 
 func sync(view,data:Dictionary) -> void:
+	if data.layout.has("site"):
+		# A custom site can have several open arches and service doors.
+		# Never layer the starter restaurant's single leaf over them.
+		if is_instance_valid(leaf):bind(null)
+		return
 	var entry:Dictionary=data.layout.get("entrance",{})
 	if not entry.has("edge"):return
 	var direction:Vector2={"north":Vector2.UP,"south":Vector2.DOWN,"west":Vector2.LEFT,"east":Vector2.RIGHT}[entry.edge]

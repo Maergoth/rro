@@ -17,6 +17,8 @@ class TestView extends Control:
 	var library:={"index":{"stove":{"footprint":[3,2]}}}
 	var walls:=[]
 	var interiors:={"high":Node3D.new()}
+	var commercial:={"high":Node3D.new()}
+	var wall_occluder:=Node3D.new()
 	var actors:={}
 	var coworkers:={"crew":{}}
 	var diners:={"guests":{}}
@@ -42,6 +44,8 @@ func run() -> void:
 	world.size=Vector2i(1800,1200)
 	world.add_child(view.lens)
 	world.add_child(view.interiors.high)
+	world.add_child(view.commercial.high)
+	world.add_child(view.wall_occluder)
 	var stove:=Node3D.new()
 	stove.set_meta("model_key","stove")
 	view.placed.a=stove
@@ -69,6 +73,7 @@ func run() -> void:
 		assert(not camera.settled and not lens.global_transform.is_equal_approx(start))
 		camera.update(.22)
 		assert(camera.settled and not wall.visible and not view.interiors.high.visible)
+		assert(not view.commercial.high.visible and not view.wall_occluder.visible)
 		assert(camera.point(0).distance_to(frame.get_center())<.2)
 		for burner in range(1,7):assert(frame.has_point(camera.point(burner)))
 		assert(camera.point(1).x<camera.point(3).x and camera.point(1).y<camera.point(4).y)
@@ -79,6 +84,7 @@ func run() -> void:
 		assert(lens.global_transform.is_equal_approx(start))
 		assert(is_equal_approx(lens.fov,73.) and is_equal_approx(lens.near,.035))
 		assert(wall.visible and view.interiors.high.visible and not me.visible)
+		assert(view.commercial.high.visible and view.wall_occluder.visible)
 	assert(not camera.begin(room,"gone",Rect2(0,0,400,300)))
 	assert(camera.begin(room,"a",Rect2(0,0,400,300)))
 	view.placed.clear()

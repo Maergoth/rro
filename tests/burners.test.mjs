@@ -83,6 +83,45 @@ test("a delayed turn is scored at the accepted click even if expiry is due at se
   assert.notEqual(history[0].visual.outcome,"Burnt");
 });
 
+test("a chicken cut carries its real core temperature and crust through the butter phase and a different cook",t=>{
+  const {owner,hire,live,shiftId,read,claim,send,db,house}=kitchen(t,"Empty shell",true);
+  db.prepare("INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents,drawer_qty) VALUES(?,'chicken',0,1,300,1)").run(house);
+  const partner=hire("Finley","cook");
+  db.prepare("UPDATE shift_presences SET position_x=5.5,position_y=5.5 WHERE service_shift_id=?").run(shiftId);
+  const board={prices:{},variations:{special:"chicken-quarters"}};
+  const id=live.createTask(shiftId,"cook-heat-control",null,null,{menuId:"special",board,standardCut:true},999);
+  const ticket=claim(owner,id);
+  const current=()=>visualChallenge(read(id),JSON.parse(read(id).context_json));
+  const start=send(owner,"kitchen.start",ticket);
+  assert.equal(current().targetTempF,165);
+  const duration=start.panScale*current().target;
+  t.mock.timers.tick(Math.round(duration*.5));
+  send(owner,"kitchen.flip",ticket);
+  t.mock.timers.tick(Math.round(duration*.48));
+  const finish=send(owner,"kitchen.check",ticket).temperatureF;
+  assert.ok(finish>=160 && finish<165);
+  send(owner,"kitchen.turn",{...ticket,finish:true,rotation:0});
+  const baste={taskId:id,phase:1};
+  const next=current();
+  assert.equal(next.recipe.action,"baste");
+  assert.equal(next.recipe.searedMarks,"parallel");
+  assert.equal(next.startTempF,finish);
+  assert.equal(next.targetTempF,165);
+  assert.equal(JSON.parse(read(id).history_json)[0].temperatureF,finish);
+  const butter=send(owner,"kitchen.start",baste);
+  const first=send(owner,"kitchen.check",baste);
+  assert.equal(first.temperatureF,finish);
+  assert.match(first.message,/Basting/);
+  send(owner,"kitchen.leave",baste);
+  const resumed=send(partner,"kitchen.focus",baste);
+  assert.equal(resumed.challenge.startTempF,finish);
+  t.mock.timers.tick(Math.ceil(butter.panScale*next.target));
+  assert.equal(send(partner,"kitchen.check",baste).temperatureF,finish+2);
+  send(partner,"kitchen.turn",{...baste,rotation:3});
+  assert.equal(JSON.parse(read(id).history_json)[1].temperatureF,finish+2);
+  assert.equal(JSON.parse(read(id).context_json).grillCarry,undefined);
+});
+
 test("a cook can switch between their hot cuts without a timer reset, stolen pan or leaked cue",t=>{
   const {owner,hire,live,shiftId,claim,send,read,status}=kitchen(t);
   // Both cuts start together. The recipe alone leaves doneness up to each

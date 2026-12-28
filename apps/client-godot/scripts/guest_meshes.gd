@@ -152,6 +152,12 @@ class WarmQueue:
 		lock.unlock()
 		return stop
 
+	func has_result(id:String) -> bool:
+		lock.lock()
+		var finished:bool=ready.has(id)
+		lock.unlock()
+		return finished
+
 	func take(ids:PackedStringArray,lods:Levels) -> Dictionary:
 		lock.lock()
 		var item:Dictionary=ready.get(ids[0],{})
@@ -312,6 +318,31 @@ func warm(view,actor,now:int) -> void:
 	if not started:return
 	_advance(view,actor)
 	FrameJobs.finish(&"wardrobe",started)
+
+# An observer has time to wait for a specific outfit. Let its worker
+# finish instead of opening the same file synchronously on a cache miss.
+func prepared_for(outfit:PackedStringArray) -> bool:
+	if not preparation or task<0 or WorkerThreadPool.is_task_completed(task):return true
+	for id in outfit:
+		if id in pending and not meshes.has(id) and not preparation.has_result(id):return false
+	return true
+
+# Decoding on a worker does not install the cut on the scene thread.
+# Prioritize this outfit over speculative styles while the viewer's rig
+# can bind its shared skin. Finish any in-progress group before reordering.
+func fit_slice(view,actor,outfit:PackedStringArray,until:int) -> bool:
+	if not prepared_for(outfit):return false
+	if not actor or not preparation:return true
+	for id in outfit:
+		if meshes.has(id) or id not in pending:continue
+		if installing:
+			_advance(view,actor)
+			return false
+		pending.erase(id)
+		pending.append(id)
+		_advance(view,actor)
+		if Time.get_ticks_usec()>=until or (pending and pending.back()==id):return false
+	return true
 
 func _advance(view,actor) -> void:
 	if not preparation:

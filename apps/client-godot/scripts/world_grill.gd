@@ -139,7 +139,7 @@ func sync(view,data:Dictionary) -> void:
 			var heat:=float(recipe.get("heat",1))*.296
 			if ctx.has("browning"):heat=float(ctx.browning)/12.
 			_show(live,model,slot,id,recipe,heat,int(task.get("phaseIndex",0)))
-			if recipe.has("flipped"):
+			if recipe.has("flipped") and recipe.get("action")!="baste":
 				var marks:String=recipe.get("grillMarks","none") if recipe.flipped else "none"
 				if marks=="crosshatch" and absf(absf(float(recipe.get("panRotation",0)))-90.)>8.:marks="parallel"
 				show_marks(id,marks)
@@ -198,7 +198,11 @@ static func describe(recipe:Dictionary,heat:float,phase:int=0) -> Array:
 	# slot for anything from zucchini to soup. Prefer its actual recipe.
 	if Recipe.is_tomato(recipe) and not recipe.get("artId",""):art="tomato"
 	var family:=str(recipe.get("family","Burger" if art=="house" else "Steak"))
-	return [art,family,action,heat_step(heat)]
+	var cut:=[art,family,action,heat_step(heat)]
+	if action=="baste":
+		cut.append(clampi(int(recipe.get("searedLevel",8)),0,18))
+		cut.append(recipe.get("searedMarks","parallel"))
+	return cut
 
 func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,heat:float,phase:int) -> void:
 	var row:Dictionary=list.get(id,{})
@@ -257,6 +261,7 @@ func _side_pan(id:String,count:int) -> ArrayMesh:
 	return _finish(key)
 
 func finished_mesh(cut:Array,pattern:String) -> ArrayMesh:
+	if cut[2]=="baste" and cut.size()>=6:return _food(cut[0],cut[1],cut[2],cut[3],cut[5],cut[4])
 	return _food(cut[0],cut[1],cut[2],cut[3],pattern)
 
 func _update_cut(row:Dictionary) -> void:
@@ -323,8 +328,9 @@ func _pan(skillet:bool,lit:bool,action:String) -> ArrayMesh:
 			_part("pearl",Vector3(sin(a)*r,.021 if skillet else .002,cos(a)*r),Vector3(.005,.002,.004),"fff1a8" if baste else "d99856")
 	return _textured(key,"steel")
 
-func _food(art:String,family:String,action:String,level:int,marks:="none") -> ArrayMesh:
+func _food(art:String,family:String,action:String,level:int,marks:="none",seared_level:=8) -> ArrayMesh:
 	var key:="cut/%s/%s/%s/%s/%s"%[art,family,action,level,marks]
+	if action=="baste":key+="/"+str(seared_level)
 	if meshes.has(key):return meshes[key]
 	_start(true)
 	food_part=true
@@ -356,7 +362,10 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 	elif family=="Vegetable":raw="d1e38a";seared="ac9046"
 	elif family=="Seafood":raw="ffefcd";seared="e6904e"
 	elif family=="Pork":raw="ec8a81";seared="ba6133"
-	if action=="baste":brown=.8+.2*brown
+	# The cut keeps its crust and marks. Only the butter starts fresh.
+	if action=="baste":
+		brown=clampf(seared_level/8.,0.,1.)
+		charred=maxf(clampf((seared_level-9.)/8.,0.,1.),clampf((level-14.)/4.,0.,1.))
 	var shade:=Color(raw).lerp(Color(seared),brown).lerp(Color("341f1c"),charred)
 	var top:=shade.to_html(false)
 	var crust:=shade.darkened(.29).to_html(false)
@@ -364,7 +373,7 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 	var h:=.039
 	var mark_width:=.05
 	var mark_length:=.079
-	var marked:=action=="grill" and marks!="none"
+	var marked:=action in ["grill","baste"] and marks!="none"
 	if art=="tomato":
 		h=.029
 		_part("fruit",Vector3.UP*.013,Vector3(.091,.013,.091),crust)
@@ -455,8 +464,7 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 				var x:=i/1.5-1.
 				_part("scorch",Vector3(x*mark_width*.72,h+.0005-.001*x*x,0),Vector3(.003,.0019,mark_length*(.84-.21*x*x)),"582819",Vector3(0,.26,0))
 	if action=="baste":
-		Mains.sear(self,Vector3.UP*h,.048,.082,4)
-		var size:=lerpf(.021,.008,brown)
+		var size:=lerpf(.021,.008,clampf(level/14.,0.,1.))
 		_part("melt",Vector3(.027,h+.006,.009),Vector3(.022,.008,size),"ffdb59",Vector3(0,.36,0))
 		for i in 6:
 			_part("leaf",Vector3(.027+.015*sin(i*4.),h+.012,.009+.004*cos(i)),Vector3(.003,.002,.004),"437935")

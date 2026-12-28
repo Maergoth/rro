@@ -1,18 +1,24 @@
-import {checkOpening,employerClosure,employmentDetails,requireLocalJob} from "./npc-jobs.js";
-import {houseBarWells,houseDispensers} from "./bar-access.js";
+import {employerClosure,employmentDetails} from "./npc-jobs.js";
+import {hiringStatus,quitJob,withdrawApplications} from "./job-market.js";
+import {houseDispensers} from "./bar-access.js";
 import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import {webEffects} from "./web-talents.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
+import {CITY_REVISION,cityHouses,cityRestaurant,cityBusinesses,getCity} from "./city-world.js";
+import {cityGuestParking} from "./city-guest-parking.js";
+import {cityDealers,cityPiers,cityServices} from "./city-services.js";
+import {cityPlayer,cityPresence,leaveCity} from "./city-presence.js";
+import {businessParcel} from "./property-sign.js";
 import {energyShop} from "./energy-shop.js";
 import {healthCare} from "./health-care.js";
 import {condition} from "./vitals.js";
-import {streetDiningRoom} from "./layout-service.js";
+import {commitLayoutDraft,streetDiningRoom} from "./layout-service.js";
 import {gzipSync} from "node:zlib";
 import {fishing,fishingInventory,nearbyChests} from "./fishing.js";
 import {sharedRide,rideNotice,withdrawRide} from "./shared-ride.js";
-import {leaveStreet,streetPresence,returnLocation} from "./street-presence.js";
+import {leaveStreet,streetPlayer,streetPresence,returnLocation} from "./street-presence.js";
 import {exterior} from "./exterior.js";
 import { garage, supplier } from "./supplier.js";
 import {companyComputer,computerPermissions} from "./company-computer.js";
@@ -32,7 +38,7 @@ import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
-import { authenticateRequest, authenticateSession, login, logout, signup, selectCharacter } from "./auth.js";
+import { authenticateSession, login, logout, signup, selectCharacter } from "./auth.js";
 import {exportAccount} from "./account-export.js";
 import {retireCharacter} from "./retirement.js";
 import {careerStatus,startOver} from "./career.js";
@@ -72,6 +78,15 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
   res.end(encoded);
 }
 
+function sendCompressed(req:IncomingMessage,res:ServerResponse,room:unknown){
+  if(!/\bgzip\b/.test(req.headers["accept-encoding"]??""))return send(res,200,room);
+  const data=gzipSync(serverTiming.encode(room),{level:1});
+  capacity.network("httpOut",data.byteLength);
+  res.writeHead(200,{"content-type":"application/json; charset=utf-8","content-length":data.byteLength,
+    "content-encoding":"gzip","cache-control":"no-store","x-content-type-options":"nosniff"});
+  return res.end(data);
+}
+
 async function parseBody(req: IncomingMessage,limit=MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
@@ -103,7 +118,7 @@ import {restaurantWeather} from "./restaurant-weather.js";
 import {deviceCatalog,deviceProfile} from "./personal-devices.js";
 import {phone} from "./phone.js";
 import {PHOTO_BODY_LIMIT} from "./phone-social.js";
-import {changeHousing,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
+import {cityResidenceUpdate,housingCheckout,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
 import {compactHomePlan} from "./home-layout.js";
@@ -246,10 +261,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && url.pathname === "/v1/auth/signup") return send(res, 201, signup(db, registry, await parseBody(req)));
       if (method === "POST" && url.pathname === "/v1/auth/login") return send(res, 200, login(db, await parseBody(req)));
       if (method === "POST" && url.pathname === "/v1/auth/logout") {
-        const leaving=authenticateRequest(db,req);
+        const {account:leaving,sessionId:leavingSession}=authenticateSession(db,bearer(req));
         for (const p of db.prepare("SELECT service_shift_id FROM shift_presences WHERE character_id=? AND left_at IS NULL").all(leaving.characterId))
           live.leave(leaving,String(p.service_shift_id));
         leaveStreet(db,leaving.characterId);
+        leaveCity(db,leaving.characterId,leavingSession);
         withdrawRide(db,leaving.characterId);
         logout(db, bearer(req));
         return send(res, 200, { ok: true });
@@ -303,7 +319,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,phone(db,account.characterId,input));
       }
       if(method==="POST" && url.pathname==="/v1/characters/delete"){
-        const selected=retireCharacter(db,account,bearer(req),await readBody(req));
+        const selected=retireCharacter(db,account,bearer(req),await readBody(req),registry);
         return send(res,200,roster(db,registry,selected));
       }
       if(method==="POST" && url.pathname==="/v1/characters/select"){
@@ -353,17 +369,64 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,exterior(db,account.characterId,url.searchParams.get("kind"),url.searchParams.get("id")));
       if(method==="POST" && url.pathname==="/v1/exterior"){
         const body=await readBody(req);
-        return send(res,200,exterior(db,account.characterId,body.kind,body.id,body));
+        return send(res,200,exterior(db,account.characterId,body.kind,body.id,body,undefined,sessionId));
       }
       if(method==="POST" && url.pathname==="/v1/fishing")
         return send(res,200,fishing(db,account.characterId,sessionId,await readBody(req,4096)));
+      if(method==="GET" && url.pathname==="/v1/commute/parcel"){
+        const cell=url.searchParams.get("cell")??"";
+        return send(res,200,businessParcel(db,url.searchParams.get("regionId")??"",/^\d+$/.test(cell)?Number(cell):undefined));
+      }
+      if(method==="GET" && url.pathname==="/v1/city/map"){
+        // An indoor phone needs the same streets and front doors without
+        // starting another journey, moving a car or opening a live room.
+        const region=url.searchParams.get("regionId")??"",now=Date.now();
+        const city=getCity(region);
+        const {commercial,walks}=cityBusinesses(db,region,now);
+        const {homes}=cityResidenceUpdate(db,region,account.characterId,now,undefined);
+        const project={...city,walks,services:cityServices(db,region),piers:cityPiers(city),dealers:cityDealers(db,region)};
+        return sendCompressed(req,res,{project,commercial,homes,houses:{manors:cityHouses.manors}});
+      }
+      if(method==="POST" && url.pathname==="/v1/city"){
+        const body=await readBody(req);
+        const region=String(body.regionId??""),id=account.characterId,now=Date.now();
+        const city=getCity(region);
+        const destination=body.action==="start"?cityRestaurant(db,region,typeof body.restaurantId==="string"?body.restaurantId:undefined):undefined;
+        const room=destination?streetDiningRoom(db,registry,destination.restaurantId):undefined;
+        const state=cityPresence(db,id,sessionId,body,now,registry);
+        if(body.action==="leave")return send(res,200,state);
+        // One physical location per character. Don't keep a second sign
+        // within reach on the compact district after the player moves.
+        if(destination)leaveStreet(db,id);
+        const here=cityPlayer(db,id,now);
+        const venue=body.frontRoom??destination?.restaurantId;
+        const frontRoom=here&&venue?live.streetDining(id,venue,now,sessionId,here):undefined;
+        const ownership=cityResidenceUpdate(db,region,id,now,destination?undefined:body.homesRevision);
+        if(req.headers["x-rro-home-format"]==="finish-runs"&&ownership.homes){
+          for(const site of ownership.homes){
+            if(site.layout?.sparse)Object.assign(site,{layout:compactHomePlan(site.layout)});
+          }
+        }
+        const clock={...regionalTime(region,now),weather:restaurantWeather(region,now)};
+        const {commercial,walks}=cityBusinesses(db,region,now);
+        const guestParking=cityGuestParking(db,region,venue,here,now);
+        const chests=here&&nearbyChests(db,id,now);
+        const shared={...state,revision:CITY_REVISION,clock,...ownership,frontRoom,commercial,walks,guestParking,
+          ...(chests?.length?{chests}:{})};
+        if(!destination)return ownership.homes?.length?sendCompressed(req,res,shared):send(res,200,shared);
+        const project={...city,walks,services:cityServices(db,region),piers:cityPiers(city),dealers:cityDealers(db,region)};
+        return sendCompressed(req,res,{...shared,project,trip:{...destination,room},houses:cityHouses});
+      }
       if(method==="POST" && url.pathname==="/v1/commute"){
         const body=await readBody(req);
         if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
         if(body.action==="presence"){
-          const presence=streetPresence(db,account.characterId,body,Date.now(),sessionId);
+          const now=Date.now();
+          const presence=streetPresence(db,account.characterId,body,now,sessionId);
+          if(!body.leave&&!body.watch&&streetPlayer(db,account.characterId,now)?.session===sessionId)
+            leaveCity(db,account.characterId);
           const chests=body.quay===true&&!body.leave?nearbyChests(db,account.characterId,Date.now()):undefined;
-          const frontRoom=body.frontRoom&&!body.leave?live.streetDining(account.characterId,body.frontRoom,Date.now()):undefined;
+          const frontRoom=body.frontRoom&&!body.leave?live.streetDining(account.characterId,body.frontRoom,Date.now(),sessionId):undefined;
           return send(res,200,{...presence,chests,frontRoom,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
         }
         return send(res,200,commute(db,account.characterId,body));
@@ -403,10 +466,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method==="GET" && url.pathname==="/v1/housing")
         return sendHome(req,res,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
           url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined,
-          url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined));
+          url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined,
+          url.searchParams.has("apartmentFloor")?Number(url.searchParams.get("apartmentFloor")||NaN):undefined,url.searchParams.get("city")==="true"));
       if (method==="POST" && url.pathname==="/v1/housing"){
         const body=await readBody(req,MAX_HOME_BYTES);
-        return sendHome(req,res,changeHousing(db,account.characterId,body));
+        return sendHome(req,res,housingCheckout(db,account.characterId,sessionId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare(`SELECT id,name,region_id AS regionId,rating,sanitation,treasury_cents AS treasuryCents,
@@ -479,13 +543,17 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "GET" && url.pathname === "/v1/character/employment") {
         const employment = employmentDetails(db,account.characterId);
-        return send(res, 200, { employment });
+        return send(res, 200, { employment,...hiringStatus(db,account.characterId) });
+      }
+      if (method==="POST" && url.pathname==="/v1/character/withdraw-application"){
+        const {id}=await readBody(req);
+        if(typeof id!=="string" || !withdrawApplications(db,account.characterId,Date.now(),id))
+          throw new ApiError(409,"This application has changed. Check Jobs again.");
+        return send(res,200,{ok:true});
       }
       if (method === "POST" && url.pathname === "/v1/character/quit-job") {
-        const active = db.prepare("SELECT id,restaurant_id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
-        if (!active) throw new ApiError(404, "No active employment.");
         transaction(db,()=>{
-          db.prepare("UPDATE employments SET status = 'quit', quit_at = ? WHERE id = ?").run(Date.now(), active.id);
+          if(!quitJob(db,registry,account.characterId,Date.now()))throw new ApiError(404,"No active employment.");
           db.prepare("UPDATE crew_members SET ready_until=0 WHERE character_id=?").run(account.characterId);
           depart(db,account.characterId);
         });
@@ -497,14 +565,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const input=await readBody(req);
         requireStartingCar(db,account.characterId);
         if(input.ownerOptIn!==true || typeof input.plotId!=="string")throw new ApiError(400,"Choose a property and opt into ownership.");
-        return send(res,201,foundRestaurant(db,registry,account,input));
+        return send(res,201,foundRestaurant(db,registry,account,input,sessionId));
       }
 
       let match = url.pathname.match(/^\/v1\/regions\/([^/]+)\/restaurants$/);
       if (method === "GET" && match) {
         // The map needs the rating but not the underlying upkeep and repair ledger.
         const restaurants = live.listRestaurants(decodeURIComponent(match[1]!)).map(({ furnitureEffects, ...summary }) => summary);
-        return send(res, 200, { restaurants });
+        return send(res, 200, { restaurants,employment:employmentDetails(db,account.characterId),...hiringStatus(db,account.characterId) });
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)$/);
       if (method === "GET" && match) return send(res, 200, live.getRestaurant(decodeURIComponent(match[1]!)));
@@ -520,44 +588,18 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && match) {
         const restaurantId = decodeURIComponent(match[1]!);
         const body = await readBody(req);
-        const roleId = String(body.roleId ?? "");
-        const role = registry.roleById.get(roleId);
-        if (!role || role.employmentMode !== "job") throw new ApiError(400, "Choose a valid employable role.");
-        const restaurant = db.prepare("SELECT id, region_id, is_npc FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId) as any;
-        if (!restaurant) throw new ApiError(404, "Restaurant not found.");
-        requireLocalJob(db,account.characterId,restaurant.region_id);
-        const existing = db.prepare("SELECT id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
-        if (existing) throw new ApiError(409, "Quit your current job first.");
-        if(roleId==="bartender" && !restaurant.is_npc && !houseBarWells(db,registry,restaurantId).length)
-          throw new ApiError(409,"This restaurant needs a working bar with clear access on both sides.");
-        const prior = db.prepare("SELECT id FROM employments WHERE character_id = ? AND restaurant_id = ?").get(account.characterId, restaurantId) as any;
-        const id = prior?.id ?? randomUUID();
-        const now = Date.now();
-        transaction(db, () => {
-          if(restaurant.is_npc)checkOpening(db,restaurantId,roleId,account.characterId);
-          if (prior) {
-            db.prepare("UPDATE employments SET region_id = ?, role_id = ?, status = 'active', hired_at = ?, quit_at = NULL WHERE id = ?")
-              .run(restaurant.region_id, roleId, now, id);
-          } else {
-            db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)")
-              .run(id, account.characterId, restaurantId, restaurant.region_id, roleId, now);
-          }
-        });
-        const employment = employmentDetails(db,account.characterId);
-        return send(res, 201, { employment });
+        const result=live.apply(account,restaurantId,body,body.wait===true?"wait":"apply");
+        return send(res,result.employment?201:202,result);
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/front-room$/);
       if(method==="GET"&&match){
         const room=streetDiningRoom(db,registry,decodeURIComponent(match[1]!));
-        if(!/\bgzip\b/.test(req.headers["accept-encoding"]??""))return send(res,200,room);
-        const data=gzipSync(serverTiming.encode(room),{level:1});
-        capacity.network("httpOut",data.byteLength);
-        res.writeHead(200,{"content-type":"application/json; charset=utf-8","content-length":data.byteLength,
-          "content-encoding":"gzip","cache-control":"no-store","x-content-type-options":"nosniff"});
-        return res.end(data);
+        return sendCompressed(req,res,room);
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout$/);
       if (method === "GET" && match) return send(res, 200, getLayout(db, registry, decodeURIComponent(match[1]!)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/draft$/);
+      if (method === "POST" && match) return send(res,200,commitLayoutDraft(db,registry,account,decodeURIComponent(match[1]!),await readBody(req,4*1024*1024)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/lot$/);
       if(method==="POST"&&match)return send(res,200,editLot(db,registry,account,decodeURIComponent(match[1]!),await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/parking$/);

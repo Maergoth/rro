@@ -4,6 +4,7 @@ extends SceneTree
 const Room=preload("res://scripts/iso_room.gd")
 const Tables=preload("res://scripts/dining_tables.gd")
 const Escort=preload("res://scripts/host_escort.gd")
+const Finish=preload("res://scripts/home_finish.gd")
 var view:=Room.new()
 var failures:=[]
 
@@ -93,6 +94,39 @@ func _check_rails(obj:Dictionary,model:Node3D,entry:Dictionary) -> void:
 			limit=maxf(limit,absf(front.dot(point-Vector3(center.x,0,center.y))))
 	if limit>.671:failures.append(obj.id+" intrudes into aisle at "+str(limit))
 
+func _check_finishes() -> void:
+	var art:=view.interiors
+	art._shelf(Vector3.ZERO,0.)
+	art._sconce(Vector3.ZERO,0.)
+	art._prep(art.high)
+	var paint:ShaderMaterial=art.fixture_paint
+	var required:={
+		"Shelf":[Finish.ALLOY,Finish.ENAMEL],"Seasoning":[Finish.CLOTH,Finish.ENAMEL,Finish.ALLOY],
+		"Sconce":[Finish.ALLOY,Finish.ENAMEL],"Pendant-"+art.ENAMEL:[Finish.ENAMEL,Finish.ALLOY],
+		"Setting-table-round-8":[Finish.WOOD,Finish.ENAMEL,Finish.CLOTH,Finish.ALLOY],
+		"Setting-single":[Finish.CLOTH,Finish.ALLOY]
+	}
+	for key in required:
+		var mesh:Mesh=art.meshes.get(key)
+		if not mesh or mesh.get_surface_count()!=1 or mesh.surface_get_material(0)!=paint:
+			failures.append("Missing shared single draw for "+key)
+			continue
+		var codes:={}
+		for uv:Vector2 in mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:codes[roundi(uv.x)]=true
+		for code in required[key]:
+			if not codes.has(code):failures.append("Missing finish %d on %s"%[code,key])
+	var original:Dictionary=Engine.get_meta("rro_video",{})
+	for tier in [0,1,2,3,0]:
+		Engine.set_meta("rro_video",original.merged({"surfaces":tier},true))
+		view.refresh_lighting()
+		if art.fixture_paint!=paint or paint.get_shader_parameter("quality")!=tier:
+			failures.append("Stale furnishing quality at tier "+str(tier))
+		for page in ["timber","steel","woven","glazed"]:
+			var expected:Texture2D=view.library.relief.load_map(page) if tier else null
+			if paint.get_shader_parameter(page)!=expected:failures.append("Incorrect "+page+" on settings")
+	Engine.set_meta("rro_video",original)
+	view.refresh_lighting()
+
 func run() -> void:
 	view.playable=true
 	root.add_child(view)
@@ -172,6 +206,7 @@ func run() -> void:
 		if not host._locate():failures.append("Host could not locate "+obj.id)
 		host.free()
 		view.diners.guests.clear()
+	_check_finishes()
 	if failures:
 		for i in mini(15,failures.size()):push_error(failures[i])
 		print(failures.size()," failures")

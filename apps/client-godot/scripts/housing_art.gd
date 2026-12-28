@@ -86,7 +86,7 @@ func _draw() -> void:
 		"loft":
 			wing(1.6,1.5,6.8,5,2,Color("f3ac78"),ROOF,false)
 			box(2.6,2.2,3.8,1.8,4,GLASS,39)
-		"cottage":
+		"cottage","house":
 			wing(2,1.45,6,5.2,1,TRIM,Color("ce624b"),true)
 		"townhouse":
 			wing(1.6,1.5,3.35,5,2,Color("edaa81"),ROOF,true,false)

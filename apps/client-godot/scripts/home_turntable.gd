@@ -24,8 +24,12 @@ func setup(art,item:Dictionary) -> void:
 		var light:=DirectionalLight3D.new()
 		stage.add_child(light)
 		light.rotation_degrees=direction
+		light.light_color=Color("fff1d9") if direction.y>0 else Color("d9e9ff")
 		light.light_energy=.86 if direction.y>0 else .5
 	stage.add_child(pivot)
+	# The shop keeps this library between listings, including across a
+	# settings change. Refresh the shared pages before the still is drawn.
+	art.refresh_surfaces(null)
 	var model:MeshInstance3D=art.place(null,pivot,item)
 	bounds=model.get_aabb()
 	var shade:=model.get_node_or_null("Shade") as MeshInstance3D

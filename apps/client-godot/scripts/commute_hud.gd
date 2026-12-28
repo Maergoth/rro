@@ -332,18 +332,22 @@ func refresh(delta:float) -> void:
 	elif view.reading_distance:action.text=Bindings.hint("E    Read paper   ·   Jobs and shopping")
 	elif view.nearby.get("kind")=="restaurant" and is_instance_valid(view.dining):action.text=Bindings.hint(view.dining.prompt(view.nearby))
 	elif view.nearby.get("seeking",false):action.text=Bindings.hint("E    Ask about jobs at ")+str(view.nearby.name)
+	elif view.locked_unit:action.text=view.locked_unit
 	elif view.nearby.get("mine",false) and view.nearby.kind=="home":
-		var place_name:="lot" if view.nearby.get("customLot",false) else "apartment" if view.nearby.has("apartmentStories") else "home"
-		action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+Bindings.hint("E    Enter ")+place_name
+		action.text=Bindings.hint("E    Open door")
+		if view.nearby.has("apartmentStories"):action.text+="   ·   Unit %d01"%(int(view.nearby.get("apartmentFloor",0))+1)
 		if view.doorstep and p.distance_squared_to(Vector2(view.doorstep.position.x,view.doorstep.position.z))<4.8:
 			action.text+="\nLook down to read the paper"
 	elif view.nearby:action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+Bindings.hint("E    Enter ")+str(view.nearby.name)
 	elif view.can_board():action.text=Bindings.hint("E    Ride bicycle") if view.bicycle else Bindings.hint("E    Drive")
+	elif view.build_site and not view.seated:action.text=Bindings.hint("B    Build")
 	elif not view.driving and view.car:
 		compass.show()
 		compass.queue_redraw()
 		action.text=("Bicycle" if view.bicycle else "Car")+"   ·   "+meters(p.distance_to(view.boarding_point()))
 	else:action.text=""
+	if view.build_site and not view.driving and not view.seated and not view.automatic and not view.arrival and action.text!=Bindings.hint("B    Build"):
+		action.text+="   ·   "+Bindings.hint("B    Build")
 	if not view.driving and view.parking.has("towAt"):
 		var seconds:int=view.tow_seconds()
 		var warning:="Blocking traffic   ·   Tow in %d:%02d"%[floori(seconds/60.),seconds%60] if seconds>0 else "Checking tow location…"

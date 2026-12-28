@@ -2,12 +2,14 @@ import {randomBytes} from "node:crypto";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
 import {equippedStyles} from "./style-shop.js";
-import {streetPlayer} from "./street-presence.js";
+import {streetPlayer,watchingStreet} from "./street-presence.js";
+import {cityPlayer} from "./city-presence.js";
 import {ApiError,type Database} from "./types.js";
 
 type Body=Record<string,unknown>;
 type Member={id:string,session:string,last:number,profile:{name:string,appearance:ReturnType<typeof characterLook>}};
 type Ride={
+  city?:boolean,
   token:string,region:string,vehicle:string,paintSeed:number,checked:number,
   driver:Member,passenger:Member,ended?:boolean,pose:ReturnType<typeof pose>,
   revision:number,controls:Record<string,number>
@@ -15,7 +17,7 @@ type Ride={
 // Each database hosts a district directory. No persistent motion history,
 // idle simulation, timers or per-frame work on unoccupied cars.
 type Invitation={id:string;driver:string;driverSession:string;passenger:string;riderSession:string;name:string;
-  vehicle:string;region:string;expires:number;error?:string};
+  vehicle:string;region:string;expires:number;error?:string;city?:boolean};
 type Directory={byCharacter:Map<string,Ride>;requests:Map<string,Invitation>};
 const directories=new WeakMap<Database,Directory>();
 const timeout=10_000;
@@ -30,6 +32,18 @@ function expired(r:Ride,now:number){
 export function inSharedRide(db:Database,id:string,now:number){
   const ride=directories.get(db)?.byCharacter.get(id);
   return !!ride&&!ride.ended&&!expired(ride,now);
+}
+// For passive street views only. A seated passenger cannot point the
+// observer at another venue by changing their report or hiding watch mode.
+export function streetViewpoint(db:Database,id:string,session:string,now:number){
+  const ride=directories.get(db)?.byCharacter.get(id);
+  if(ride?.passenger.id===id&&!ride.city&&!ride.ended&&!expired(ride,now)){
+    if(ride.passenger.session!==session||!watchingStreet(db,id,session,ride.region,now))return;
+    // Stationary drivers keep sending heartbeats but omit unchanged poses.
+    return {regionId:ride.region,x:ride.pose.x,z:ride.pose.z};
+  }
+  const person=streetPlayer(db,id,now);
+  if(person?.session===session)return person;
 }
 export function withdrawRide(db:Database,id:string) {
   const index=directories.get(db);
@@ -95,21 +109,28 @@ function cancel(index:Directory,request:Invitation,reason:string){
   if(index.requests.get(request.driver)===request)index.requests.delete(request.driver);
   request.error=reason;
 }
+function participant(db:Database,id:string,now:number,city=false){
+  if(!city)return streetPlayer(db,id,now);
+  const p=cityPlayer(db,id,now);
+  if(!p||p.visiting||p.connected||p.homePose||p.landing)return;
+  return {...p,preview:!!p.trial,stopped:Math.abs(p.speed)<=.05};
+}
 function withinReach(db:Database,r:Invitation,now:number,sample?:ReturnType<typeof pose>){
-  const driver=streetPlayer(db,r.driver,now),person=streetPlayer(db,r.passenger,now);
+  const driver=participant(db,r.driver,now,r.city),person=participant(db,r.passenger,now,r.city);
   return now<r.expires&&driver?.mode==="car"&&driver.stopped&&!driver.preview&&driver.session===r.driverSession&&driver.vehicle===r.vehicle
     &&person?.mode==="foot"&&person.session===r.riderSession&&driver.regionId===r.region&&person.regionId===r.region
+    &&(!r.city||Math.abs(driver.y-person.y)<.9)
     &&Math.hypot(driver.x-person.x,driver.z-person.z)<=boardingRadius
     &&(!sample||Math.hypot(sample.x-person.x,sample.z-person.z)<=boardingRadius);
 }
 
 // Consent requests travel with the existing presence report. No directory
 // polling, keys, group membership, private account data or extra world tick.
-export function rideNotice(db:Database,id:string,session:string,now=Date.now()){
+export function rideNotice(db:Database,id:string,session:string,now=Date.now(),city=false){
   const index=directories.get(db);
   if(!index)return;
   const ride=index.byCharacter.get(id);
-  if(ride&&!ride.ended&&!expired(ride,now)){
+  if(ride&&!ride.city&&!city&&!ride.ended&&!expired(ride,now)){
     const driver=ride.driver.id===id;
     if((driver?ride.driver:ride.passenger).session===session)return {
       token:ride.token,vehicle:ride.vehicle,paintSeed:ride.paintSeed,driverId:ride.driver.id,driver,
@@ -117,7 +138,7 @@ export function rideNotice(db:Database,id:string,session:string,now=Date.now()){
       peer:driver?ride.passenger.profile:ride.driver.profile,pose:ride.pose,revision:ride.revision,controls:ride.controls};
   }
   const r=index.requests.get(id);
-  if(!r||session!==(r.driver===id?r.driverSession:r.riderSession))return;
+  if(!r||!!r.city!==city||session!==(r.driver===id?r.driverSession:r.riderSession))return;
   if(!r.error&&!withinReach(db,r,now))cancel(index,r,now>=r.expires?"Ride request expired.":"You’re no longer at the same stopped car.");
   if(id===r.driver)return r.error?undefined:{request:r.id,name:r.name,seconds:Math.ceil((r.expires-now)/1000)};
   if(r.error){
@@ -126,18 +147,18 @@ export function rideNotice(db:Database,id:string,session:string,now=Date.now()){
   }
   return {request:r.id,waiting:true};
 }
-function directRequest(db:Database,index:Directory,id:string,session:string,body:Body,now:number){
+function directRequest(db:Database,index:Directory,id:string,session:string,body:Body,now:number,city=false){
   const {operation,regionId,driverId}=body;
   if(operation==="request"){
     for(const [key,pending] of index.requests)if(pending.expires<=now||pending.error&&key===id)index.requests.delete(key);
     for(const ride of index.byCharacter.values())if(expired(ride,now))forget(index,ride);
     if(typeof driverId!=="string"||id===driverId||typeof regionId!=="string")throw new ApiError(400,"Choose a nearby driver.");
-    const driver=streetPlayer(db,driverId,now);
+    const driver=participant(db,driverId,now,city);
     if(!driver||driver.mode!=="car"||!driver.vehicle||driver.vehicle.includes("bike"))throw new ApiError(409,"That driver has left.");
     if(index.byCharacter.has(id)||index.byCharacter.has(driverId)||index.requests.has(driverId)||index.requests.has(id))
       throw new ApiError(409,"That seat is already taken or reserved.");
     const r:Invitation={id:randomBytes(12).toString("hex"),driver:driverId,driverSession:driver.session,vehicle:driver.vehicle,
-      passenger:id,riderSession:session,region:regionId,name:"",expires:now+20_000};
+      passenger:id,riderSession:session,region:regionId,name:"",expires:now+20_000,city};
     if(!withinReach(db,r,now)||!active(db,id,session,now)||!active(db,driverId,driver.session,now,driver.vehicle))
       throw new ApiError(409,"Stand beside a stopped car to request a ride.");
     r.name=String(db.prepare("SELECT name FROM characters WHERE id=?").get(id)!.name);
@@ -146,7 +167,7 @@ function directRequest(db:Database,index:Directory,id:string,session:string,body
     return {request:r.id,waiting:true};
   }
   const r=index.requests.get(id);
-  if(!r||r.error||r.id!==body.request||r.region!==regionId)throw new ApiError(409,"That ride request has ended.");
+  if(!r||!!r.city!==city||r.error||r.id!==body.request||r.region!==regionId)throw new ApiError(409,"That ride request has ended.");
   if(operation==="cancel"){
     if(id!==r.passenger||session!==r.riderSession)throw new ApiError(403,"Only the requester can cancel.");
     cancel(index,r,"Ride cancelled.");
@@ -158,22 +179,51 @@ function directRequest(db:Database,index:Directory,id:string,session:string,body
     cancel(index,r,"The driver declined your request.");
     return {ended:true};
   }
-  const sample=pose(body.pose,now),driver=streetPlayer(db,id,now);
+  const driver=participant(db,id,now,city);
+  if(city&&!driver)throw new ApiError(409,"That driver has left.");
+  const sample=city?{x:driver!.x,z:driver!.z,yaw:driver!.yaw,at:now,speed:0,steer:0,locked:false}:pose(body.pose,now);
   if(!withinReach(db,r,now,sample)||!driver||sample.locked||Math.abs(sample.speed)>.05||
     Math.hypot(sample.x-driver.x,sample.z-driver.z)>1||index.byCharacter.has(id)||index.byCharacter.has(r.passenger)||
     !active(db,id,session,now,r.vehicle)||!active(db,r.passenger,r.riderSession,now)){
     cancel(index,r,"Seat no longer available.");
     throw new ApiError(409,"Seat no longer available.");
   }
-  const ride:Ride={region:r.region,vehicle:r.vehicle,paintSeed:driver.paintSeed,token:randomBytes(12).toString("hex"),
+  const ride:Ride={city,region:r.region,vehicle:r.vehicle,paintSeed:driver.paintSeed,token:randomBytes(12).toString("hex"),
     checked:now,driver:profile(db,id,session,now),passenger:profile(db,r.passenger,r.riderSession,now),
     pose:sample,revision:1,controls:{radio:0,cue:0,fan:0,heat:2,glass0:0,glass1:0,door0:0,door1:0,lights:0,volume:5}};
-  inputs(ride,body,true,now);
+  if(!city)inputs(ride,body,true,now);
   for(const key of [id,r.passenger]){
     index.requests.delete(key);
     index.byCharacter.set(key,ride);
   }
-  return rideNotice(db,id,session,now)!;
+  return city?{accepted:true}:rideNotice(db,id,session,now)!;
+}
+
+// Both street systems share one invitation and seat directory. The regional
+// car has an authoritative presence, so never open a second pose channel.
+export function cityConsent(db:Database,id:string,session:string,regionId:string,action:unknown,now:number){
+  const {operation,driverId,request}=fields(action);
+  if(typeof operation!=="string"||!["request","accept","decline","cancel"].includes(operation))throw new ApiError(400,"Choose a ride action.");
+  if(!directories.has(db))directories.set(db,{byCharacter:new Map(),requests:new Map()});
+  directRequest(db,directories.get(db)!,id,session,{operation,driverId,request,regionId},now,true);
+}
+
+export function citySeat(db:Database,id:string,now:number){
+  const index=directories.get(db),ride=index?.byCharacter.get(id);
+  if(!index||!ride?.city)return;
+  if(expired(ride,now)||(now-ride.checked>=1000&&(
+      !active(db,ride.driver.id,ride.driver.session,now,ride.vehicle)||
+      !active(db,ride.passenger.id,ride.passenger.session,now)))){
+    forget(index,ride);
+    return;
+  }
+  if(now-ride.checked>=1000)ride.checked=now;
+  return ride;
+}
+
+export function withdrawCitySeat(db:Database,id:string){
+  const index=directories.get(db);
+  if(index?.byCharacter.get(id)?.city||index?.requests.get(id)?.city)withdrawRide(db,id);
 }
 export function sharedRide(db:Database,id:string,session:string,body:Body,now=Date.now()){
   if(!directories.has(db))directories.set(db,{byCharacter:new Map(),requests:new Map()});
@@ -183,7 +233,7 @@ export function sharedRide(db:Database,id:string,session:string,body:Body,now=Da
     return directRequest(db,index,id,session,body,now);
   if(operation!=="leave"&&operation!=="sync")throw new ApiError(400,"Unknown ride action.");
   const r=index.byCharacter.get(id);
-  if(!r||r.token!==body.token||r.region!==regionId)throw new ApiError(409,"This ride has ended.");
+  if(!r||r.city||r.token!==body.token||r.region!==regionId)throw new ApiError(409,"This ride has ended.");
   const driver=r.driver.id===id,person=driver?r.driver:r.passenger;
   if(person.session!==session)throw new ApiError(403,"Resume this ride from your original session.");
   if(expired(r,now)||(now-r.checked>1000&&!r.ended&&(

@@ -1,0 +1,190 @@
+extends RefCounted
+## A furnished address shares the city camera, world and physical threshold.
+## Floor views supply their real meshes and collision, without editors, local
+## camera rendering, simulation ticks or a scene swap at the entrance.
+const Block=preload("res://scripts/commute_block.gd")
+const Room=preload("res://scripts/home_room.gd")
+const Interactions=preload("res://scripts/home_interactions.gd")
+const Facade=Block.Facade
+const HEIGHT:=Facade.STOREY
+const HALF_OPEN:=.32
+const SHOULDER:=.31
+var rooms:Array[Room]=[]
+var frame:Transform3D
+var inverse:Transform3D
+var bounds:Rect2
+var door:Vector2
+var side:float
+var base:float
+var height:float
+var turn_delta:=0.
+var open_ground:=false
+var occupied_site:=""
+var resident:Dictionary={}
+var site_levels:Array=[]
+
+func locate(block:Block,place:Dictionary) -> Vector2i:
+	var span:=Facade.plot_size(place)
+	site_levels=place.snapshot.levels if place.has("foundation") else []
+	side=place.facing
+	frame=block.transform*Facade.to_street(place,span,0,Block.door_offset(place),place.exterior)
+	inverse=frame.affine_inverse()
+	base=frame.origin.y
+	open_ground=not place.has("apartmentFloor")
+	height=base
+	door=point(Vector2(floori(span.x*.5)+.5,span.y))
+	bounds=Rect2(point(Vector2.ZERO),Vector2.ZERO).expand(point(span))
+	return span
+
+func contains(p:Vector2,level:float) -> bool:
+	if site_levels:
+		var floor_index:=roundi((level-base)/HEIGHT)
+		if floor_index<0 or floor_index>=site_levels.size() or not bounds.has_point(p):return false
+		var info:Dictionary=site_levels[floor_index]
+		if not info.has("gaps"):return true
+		var tile:=local(p)
+		for r in info.get("cover",[]):
+			if Rect2(r[0],r[1],r[2],r[3]).has_point(tile):return true
+		return false
+	return bounds.grow(.05).has_point(p) and level>=base-.24 and level<=base+HEIGHT*maxi(0,rooms.size()-1)+.24
+
+func mount(city,block:Block,place:Dictionary,home:Dictionary) -> void:
+	var span:=locate(block,place)
+	occupied_site=home.get("siteId","")
+	if occupied_site and home.get("ownerId"):
+		resident={"ownerId":home.ownerId,"siteId":occupied_site,"version":home.version,"street":true}
+	var state:={"home":{"layout":home.layout,"tenure":"preview","siteId":place.id},
+		"version":1,"inventory":[],"furniture":home.furniture}
+	# Replace the first floor's window proxy once. For manors the upper
+	# storey was also reserved at facade creation. Other flats stay opaque.
+	block.reveal(place.id,true)
+	for i in home.snapshot.levels.size():
+		var draft:=Room.Draft.new()
+		draft.setup(state)
+		draft.select_level(i)
+		var view:=Room.new()
+		view.live_address=true
+		view.weather.own_sky=false
+		view.process_mode=Node.PROCESS_MODE_DISABLED
+		view.hide()
+		block.add_child(view)
+		view.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		view.viewport_3d.size=Vector2i(2,2)
+		view.match_site(frame.basis.x.length())
+		view.setup(draft)
+		view.perspective(true)
+		# Continue the normal wall and furniture solver over the edge of a
+		# deed. An unfinished yard or a side door has no invisible boundary.
+		if i==0 and open_ground:
+			view.motion.map.pad=[[-1.,-1.,span.x+1.,span.y+1.]]
+		# A complete adjacent room owns its ceiling, furniture and stairs,
+		# so the single-floor editor's temporary landing is unnecessary.
+		view._clear_landing()
+		if view.spiral:
+			view.spiral.mesh=view.stairs.spiral(i>0,HEIGHT,false,true)
+		view.room.transform=frame.translated(Vector3.UP*(HEIGHT*i))
+		view.lens.environment.sky=city.exterior.sky
+		view.lens.environment.background_mode=Environment.BG_SKY
+		view.outdoor_light(city.clock)
+		view.renderer.hide()
+		for piece in view.walls:
+			piece[0].visible=true
+			if not piece[2]:Block.Radiance.caster(piece[0])
+		var previous:World3D=view.viewport_3d.world_3d
+		if previous!=city.get_world_3d():view.viewport_3d.world_3d=city.get_world_3d()
+		rooms.append(view)
+
+# Pick through the same walkable floor, furniture bounds and wall blockers as
+# the home editor. Public tours may inspect the room, never use a resident’s rail.
+func furnishing(camera:Camera3D,level:float,seat:="") -> Dictionary:
+	if not resident:return {}
+	var floor_index:=roundi((level-base)/HEIGHT)
+	if floor_index<0 or floor_index>=rooms.size() or absf(level-base-floor_index*HEIGHT)>.24:return {}
+	var view:=rooms[floor_index]
+	if not is_instance_valid(view) or view.is_queued_for_deletion():return {}
+	var origin:=view.room.to_local(camera.global_position)
+	var ray:Vector3=(view.room.global_basis.inverse()*-camera.global_basis.z).normalized()
+	var piece:=view.target_from(origin,ray,view._obstruction(origin,ray),seat)
+	if piece.get("kind")!="furniture":return {}
+	var def:Dictionary=view.draft.catalog[piece.definitionId]
+	var kind:String=def.category
+	var model:Node3D=view.placements[piece.id].model
+	if kind not in ["wardrobe","bed","chair","sofa","armchair"]:
+		kind=Interactions.action_for(piece.definitionId,def)
+		if kind not in ["tv","dresser","washer","sink","toilet","floor-lamp","nightstand","shower","bath",
+				"fridge","range","table-two","coffee-table","plants"]:return {}
+		if kind=="toilet" and model.has_node("InUse"):return {}
+	if seat and (kind!="tv" or not model.has_node("InUse/Screen")):return {}
+	return {"kind":kind,"model":model,"room":view,"visit":resident,"item":piece}
+
+func point(cell:Vector2) -> Vector2:
+	var p:=frame*Vector3(cell.x*.5,0.,cell.y*.5)
+	return Vector2(p.x,p.z)
+
+func local(p:Vector2) -> Vector2:
+	var q:=inverse*Vector3(p.x,base,p.y)
+	return Vector2(q.x,q.z)*2.
+
+func tick(p:Vector2,level:float,dt:float,camera:Camera3D) -> void:
+	var offset:=(p-door)*side
+	var near:=absf(level-base)<.28 and absf(offset.x)<.8 and absf(offset.y)<1.55
+	var leaf:=rooms[0].front_leaf
+	if leaf and (near or leaf.angle>0.):leaf.swing(near,dt)
+	if camera and bounds.grow(42.).has_point(p):
+		for view in rooms:view._update_shadows(false,camera,dt)
+
+# null lets the normal street solver handle outdoor steps. The ordinary
+# building solid remains active for vehicles and at every other wall.
+func walk(p:Vector2,step:Vector2,previous:float) -> Variant:
+	turn_delta=0.
+	var next:=p+step
+	var shaft:=rooms[0].stairs
+	var inside:=bounds.has_point(p)
+	if not inside and not bounds.grow(SHOULDER).has_point(next):
+		if shaft.walking():shaft.leave()
+		return null
+	if shaft.walking():return climb(step)
+	var i:=roundi((previous-base)/HEIGHT)
+	if i<0 or i>=rooms.size() or absf(previous-base-i*HEIGHT)>.24:return null
+	height=previous
+	var ahead:=(next-door)*side
+	var offset:=(p-door)*side
+	if not inside or offset.y>-.2 or ahead.y>-.2:
+		# Test the widened physical doorway instead of the original
+		# half-metre tile gap at the ends of the adjacent wall segments.
+		if i==0 and rooms[0].front_leaf and maxf(absf(ahead.x),absf(offset.x))<=HALF_OPEN and ahead.y<SHOULDER and minf(offset.y,ahead.y)>-.4 and offset.y<.52:
+			if rooms[0].front_leaf.angle<.8:return p
+			# Follow the sill from the street or apartment landing instead
+			# of snapping the eye up to the indoor slab at the collision line.
+			height=base-Facade.FLOOR*smoothstep(0.,SHOULDER,ahead.y)
+			return next
+		if i!=0 or not open_ground:
+			if not inside:return null
+			if ahead.y>-.2:return p
+	var view:=rooms[i]
+	var solver:=view.motion
+	solver.position=local(p)
+	var target:=local(next)
+	var delta:=target-solver.position
+	if shaft.start(view.draft.steps,i,rooms.size(),solver.position,-delta.normalized().y,.331+delta.length()):
+		return climb(step)
+	if i and site_levels:
+		var cell:=Vector2i(target.floor())
+		if not view.draft.limit.has_point(cell) or view.draft.cell_at(view.draft.plan,cell.x,cell.y).get("unfinished",false):return p
+	if not solver.allowed(target):return p
+	height=base+i*HEIGHT
+	if i==0 and open_ground:
+		var distance:=next.distance_to(next.clamp(bounds.position,bounds.end))
+		height-=Facade.FLOOR*smoothstep(0.,SHOULDER,distance)
+	return next
+
+func climb(step:Vector2) -> Vector2:
+	var shaft:=rooms[0].stairs
+	var push:=-step.rotated(shaft.facing).y*side
+	shaft.progress=clampf(shaft.progress+push/shaft.LENGTH,0.,1.)
+	height=base+shaft.elevation(0,HEIGHT)
+	turn_delta=shaft.turn()-shaft.facing
+	shaft.facing=shaft.turn()
+	var p:=point(shaft.point())
+	if shaft.progress<=0. or shaft.progress>=1.:shaft.leave()
+	return p

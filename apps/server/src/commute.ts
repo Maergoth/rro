@@ -3,7 +3,7 @@ import {stoppedOnRoad} from "./parking-ground.js";
 import {vehicleAt} from "./vehicle-geometry.js";
 import {streetEntrance} from "./layout-service.js";
 import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,districtUtilities,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
-import {buildingAt,businessLand,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
+import {apartmentVacancies,buildingAt,businessLand,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {modelFacade} from "./exterior.js";
@@ -51,6 +51,7 @@ function createChunk(region:string,cx:number,cz:number){
 // The saved layer contains background shells only. Real occupants mask the
 // corresponding lot, so re-opening a district never duplicates a building.
 function scenery(db:Database,region:string,center:Position,occupied:Set<number>,night:boolean,now:number,reserved?:ReadonlySet<number>){
+  const apartments=reserved?apartmentVacancies(db,region):undefined;
   const cx=Math.floor(Math.min(center.x,width-1)/chunkSize),cz=Math.floor(Math.min(center.z,depth-1)/chunkSize);
   const read=db.prepare("SELECT buildings_json FROM street_chunks WHERE region_id=? AND x=? AND z=?");
   const write=db.prepare("INSERT INTO street_chunks(region_id,x,z,buildings_json) VALUES(?,?,?,?)");
@@ -72,7 +73,13 @@ function scenery(db:Database,region:string,center:Position,occupied:Set<number>,
           ...(model?{dwelling:true,...residentialFeatures(model,areaAt(p.x,p.z),region,lot)}:{}),
           lit:night&&lot%5!==0,mine:false,accessible:false};
       });
-      chunks.push({x,z,buildings,...(stock?{sales:streetOffers(region,x,z,reserved!,stock)}:{})});
+      const sales=stock?streetOffers(region,x,z,reserved!,stock):undefined;
+      if(sales&&apartments)for(const [lot,flat] of apartments){
+        const point=location(lot);
+        if(Math.floor(point.x/chunkSize)===x&&Math.floor(point.z/chunkSize)===z)
+          sales.push([lot,"single",flat.model]);
+      }
+      chunks.push({x,z,buildings,...(sales?{sales}:{})});
     }
   }
   return chunks;
@@ -98,13 +105,13 @@ function parking(db:Database,id:string,sku:string,region:string,now:number){
 function homeParking(db:Database,id:string){
   return db.prepare(`SELECT s.site_id,s.region_id,s.lot,s.area,h.listing_id,
     json_extract(h.layout_json,'$.buildSite','$.width','$.height','$.garage') AS plan FROM residential_sites s
-    JOIN player_housing h ON h.character_id=s.character_id WHERE s.character_id=?`).get(id);
+    JOIN player_housing h ON h.character_id=s.character_id WHERE s.character_id=? AND s.lot<100000`).get(id);
 }
 // The saved garage address is stable across edits. Only the street renderer
 // projects the actual opening onto the lot, even before its shell streams in.
 function streetFeatures(site:Record<string,unknown>,region:string,lot:number){
   const [custom,width,height,bay]=site.plan?JSON.parse(String(site.plan)):[];
-  if(!custom)return residentialFeatures(site.listing_id,site.area,region,lot);
+  if(!custom)return residentialFeatures(site.listing_id,site.area,region,lot,1+Number(site.upper??0),Number(site.unit_floor??0));
   const span=bay?.width??8,depth=bay?.depth??14;
   const garage=bay&&[bay.x,bay.y,span,depth].every(Number.isInteger)&&span>=8&&depth>=14&&
     bay.x>=0&&bay.x+span<=width&&bay.y>=depth&&bay.y<=height?
@@ -232,19 +239,20 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       LEFT JOIN employments e ON e.restaurant_id=r.id AND e.character_id=? AND e.status='active'
       WHERE d.region_id=? AND r.status='active' ORDER BY d.cell`).all(id,region);
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
-    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,s.address,h.listing_id,
+    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.unit_floor,s.area,s.address,h.listing_id,h.tenure,
       json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
       json_array_length(h.layout_json,'$.upperFloors') AS upper,
       json_extract(h.layout_json,'$.buildSite','$.width','$.height','$.garage') AS plan
       FROM residential_sites s JOIN player_housing h INDEXED BY housing_frontage ON s.character_id=h.character_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
-      LEFT JOIN property_exteriors f ON f.home_id=s.site_id WHERE s.region_id=? ORDER BY s.lot`).all(region)
+      LEFT JOIN property_exteriors f ON f.home_id=s.site_id WHERE s.region_id=? AND s.lot<100000 ORDER BY s.lot`).all(region)
       .map(row=>{
         const owner=String(row.character_id),mine=owner===id,friend=invited.get(owner);
         const lot=Number(row.lot);
         for(const ground of parcelLots(lot,row.shape))occupied.add(ground);
         const lotType=row.listing_id==="plot";
-        return {id:String(row.site_id),kind:"home",residential:true,...(lotType?{customLot:true}:{}),name:mine?"My home":friend?friend+"’s home":"Private home",
+        return {id:String(row.site_id),kind:"home",residential:true,...(lotType?{customLot:true}:{}),
+          ...(mine?{canBuild:row.tenure==="own"}:{}),name:mine?"My home":friend?friend+"’s home":"Private home",
           ...streetFeatures(row,region,lot),...(row.shape?{parcelShape:row.shape}:{}),
           ...location(lot),address:String(row.address??streetAddress(lot)),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
@@ -289,8 +297,9 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const exit=places.find(p=>p.id===body.originId);
     const residence=homes.find(p=>p.mine);
     const previous=body.action==="start"&&body.resume===true&&!target&&!exit&&db.prepare(`
-      SELECT x,z,yaw,vehicle FROM district_returns WHERE character_id=? AND region_id=? AND kind='street' AND x IS NOT NULL`).get(id,region);
+      SELECT x,y,z,yaw,vehicle FROM district_returns WHERE character_id=? AND region_id=? AND kind='street' AND x IS NOT NULL`).get(id,region);
     const resume=previous?{x:Number(previous.x),z:Number(previous.z),yaw:Number(previous.yaw),
+      ...(!previous.vehicle&&Number(previous.y)>0?{y:Number(previous.y)}:{}),
       vehicle:previous.vehicle===sku?sku:""}:null;
     const near=resume??(!exit&&!target?parked:null)??{x:width/2,z:depth/2};
     const start={...location(Math.max(0,Math.min(cols-1,Math.floor(near.x/20)))+cols*Math.max(0,Math.min(depth/20-1,Math.floor(near.z/20)))),

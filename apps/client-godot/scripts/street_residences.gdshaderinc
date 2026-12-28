@@ -1,4 +1,4 @@
-// Tags 233–242 belong to the unoccupied houses near Relay. All lengths are
+// Tags 233–242 belong to the unoccupied district houses. All lengths are
 // in metres. Wall grain and foundation normals come from the street atlas.
 float trim_line(float d,float half_width,float aa){
 	return (1.-smoothstep(half_width-aa,half_width+aa,d))*min(1.,half_width/aa);

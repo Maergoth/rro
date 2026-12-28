@@ -1,0 +1,233 @@
+// Temporary API, account, car and house. Never open a player's save.
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {mkdirSync} from "node:fs";
+import {resolve} from "node:path";
+import {loadContent} from "../../dist/server/content.js";
+import {createDatabase} from "../../dist/server/database.js";
+import {createHttpServer} from "../../dist/server/http-server.js";
+import {LiveService} from "../../dist/server/live-service.js";
+import {attachRealtime} from "../../dist/server/realtime.js";
+import {authenticateSession,signup} from "../../dist/server/auth.js";
+import {train} from "../../dist/server/training.js";
+import {buyStartingCar} from "../../dist/server/starting-car.js";
+import {startingDevice} from "../../dist/server/personal-devices.js";
+import {getCity,cityRestaurant,cityRestaurants} from "../../dist/server/city-world.js";
+import {getLayout} from "../../dist/server/layout-service.js";
+import {housing,housingCheckout} from "../../dist/server/housing.js";
+import {currentPresence,homeVisit,visitDirectory} from "../../dist/server/home-visits.js";
+import {changeStyle} from "../../dist/server/style-shop.js";
+import {cityPresence,leaveCity,doorstep} from "../../dist/server/city-presence.js";
+import {cityCourt} from "../../dist/server/city-guest-parking.js";
+import {saveCar,readCar,ensureCityPresence,saveReturn} from "../../dist/server/city-presence-store.js";
+import {cityDealers,cityServices,cityPiers} from "../../dist/server/city-services.js";
+import {spend,condition} from "../../dist/server/vitals.js";
+
+const first=process.argv.includes("--first-family")?"family":process.argv.includes("--first-view")?"rent":"";
+const apply=process.argv.includes("--apply");
+const work=apply||process.argv.includes("--work");
+const invite=process.argv.includes("--invite");
+const furnish=process.argv.includes("--furnish");
+const stop=process.argv.includes("--flood")?"flood":process.argv.includes("--clinic")?"clinic":process.argv.includes("--relay")?"fuel":
+  process.argv.includes("--pier")?"fishing":process.argv.includes("--dealer")?"dealer":"";
+const studio=process.argv.includes("--studio");
+const ride=process.argv.includes("--ride");
+const root=resolve(ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city");
+mkdirSync(root,{recursive:true});
+const host=process.argv.includes("--host")||work;
+const content=loadContent(),db=createDatabase(":memory:",content),regionId=host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
+const setup=(username)=>{
+  const {account,sessionToken}=signup(db,content,{username,password:"TestingHomes123",email:username+"@test.invalid",displayName:username});
+  const id=account.characterId;
+  train(db,content,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+  buyStartingCar(db,content,id,{bike:true});
+  startingDevice(db,id);
+  db.prepare("INSERT INTO career_paths VALUES(?,'solo')").run(id);
+  db.prepare("UPDATE characters SET home_region_id=?,cash_cents=9000000 WHERE id=?").run(regionId,id);
+  db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?, 'boardwalk-surf-wagon-00',1)").run(id);
+  return {id,sessionToken};
+};
+const {id,sessionToken}=setup("Morgan");
+const other=setup("AJones");
+const city=getCity(regionId);
+const live=LiveService.career(db,content),server=createHttpServer(db,content,live);
+const sockets=attachRealtime(server,db,live);
+server.listen(0,"127.0.0.1");
+await once(server,"listening");
+const url="http://127.0.0.1:"+server.address().port;
+const sku="boardwalk-surf-wagon-00";
+let timer,curb,studioTile;
+const env={...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
+  RRO_TEST_URL:url,RRO_TEST_TOKEN:sessionToken,RRO_TEST_SHIFT:"",RRO_TEST_WORK:work?"yes":"",RRO_TEST_INVITE:invite?"yes":""};
+let entered=false;
+try{
+  if(ride){
+    ensureCityPresence(db);
+    const {x,z,yaw}=curb=cityCourt(city.trip)[4];
+    env.RRO_TEST_RIDE=other.sessionToken;
+    saveCar(db).run(id,sku,regionId,city.revision,x,z,yaw);
+    for(const [character,side] of [[id,-1],[other.id,1]]){
+      saveReturn(db).run(character,regionId,city.revision,x+1.75*side*Math.cos(yaw),city.trip.access.padCm*.01,
+        z-1.75*side*Math.sin(yaw),yaw+side*Math.PI*.5);
+    }
+  }else if(first){
+    db.prepare("UPDATE career_paths SET choice='moving' WHERE character_id=?").run(id);
+    env.RRO_TEST_FIRST=first;
+  }else if(studio){
+    const target=cityRestaurant(db,regionId);
+    env.RRO_TEST_STUDIO=target.restaurantId;
+    db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0,treasury_cents=10000000 WHERE id=?").run(id,target.restaurantId);
+    const layout=getLayout(db,content,target.restaurantId);
+    studioTile=layout.cells.find(c=>c.roomTag==="dining"&&c.surfaceId!=="ink-checker");
+    assert.ok(studioTile);
+    env.RRO_TEST_TILE=JSON.stringify(studioTile);
+    ensureCityPresence(db);
+    const [x,z]=target.access.path.at(-1),[dx,dz]=target.access.doorNormal;
+    saveReturn(db).run(id,regionId,city.revision,x,target.access.padCm*.01,z,Math.atan2(dx,dz));
+  }else if(stop==="flood"){
+    ensureCityPresence(db);
+    const [a,b]=city.trip.route.slice(-2),dx=Math.sign(b[0]-a[0]),dz=Math.sign(b[1]-a[1]);
+    const x=b[0]+dx*31+dz*100,z=b[1]+dz*31-dx*100,yaw=Math.atan2(-dx,-dz);
+    env.RRO_TEST_STOP=stop;
+    saveReturn(db).run(id,regionId,city.revision,x+1.75*Math.cos(yaw),cityPiers(city)[0].level,z-1.75*Math.sin(yaw),yaw);
+    saveCar(db).run(id,sku,regionId,city.revision,x,z,yaw);
+  }else if(stop==="dealer"){
+    ensureCityPresence(db);
+    db.prepare("INSERT INTO vehicle_energy VALUES(?,?,?,?)").run(id,sku,0,24000);
+    const site=cityDealers(db,regionId)[0];
+    env.RRO_TEST_STOP=stop;
+    saveReturn(db).run(id,regionId,city.revision,site.x,site.level,site.z-8,Math.PI);
+    saveCar(db).run(id,sku,regionId,city.revision,site.x+18,site.z+4,Math.PI*.5);
+  }else if(stop==="fishing"){
+    ensureCityPresence(db);
+    const site=cityPiers(city)[0];
+    env.RRO_TEST_STOP=stop;
+    saveReturn(db).run(id,regionId,city.revision,site.x-site.dx*4,site.level,site.z-site.dz*4,Math.atan2(-site.dx,-site.dz));
+  }else if(stop){
+    ensureCityPresence(db);
+    const {x,z,level}=cityServices(db,regionId).find(p=>p.kind===stop);
+    env.RRO_TEST_STOP=stop;
+    saveReturn(db).run(id,regionId,city.revision,x+(stop==="fuel"?1.6:0),level,z-8,Math.PI);
+    saveCar(db).run(id,sku,regionId,city.revision,x+3.7,z,0);
+    spend(db,"",id,Date.now(),45,20);
+    db.prepare("INSERT INTO vehicle_energy VALUES(?,?,?,?)").run(id,sku,0,1900);
+  }else if(host){
+    const target=cityRestaurant(db,regionId);
+    const job=cityRestaurants(db,regionId).find(w=>w.restaurantId!==target.restaurantId);
+    if(apply)env.RRO_TEST_APPLY="yes";
+    for(const who of (apply?[other.id]:[id,other.id]))db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+      .run("job-"+who,who,work&&who===id?target.restaurantId:job.restaurantId,regionId,Date.now());
+    const post=async(path,body)=>{
+      const r=await fetch(url+"/v1/"+path,{method:"POST",headers:{Authorization:"Bearer "+other.sessionToken,"content-type":"application/json"},body:JSON.stringify(body)});
+      const data=await r.json();
+      assert.ok(r.ok,JSON.stringify(data.error));
+      return data;
+    };
+    const {id:shift}=await post("restaurants/"+target.restaurantId+"/visit",{partySize:1});
+    await post("shifts/"+shift+"/join",{kind:"guest",roleId:"",partySize:1});
+    live.createParty(shift,"npc",null,2);
+    live.snapshot(shift);
+    env.RRO_TEST_SHIFT=shift;
+  }else if(invite||furnish){
+    const owner=furnish?{sessionToken,id}:other;
+    const {sessionId}=authenticateSession(db,owner.sessionToken);
+    const lot=city.trip.unit;
+    cityPresence(db,owner.id,sessionId,{regionId,action:"start"});
+    cityPresence(db,owner.id,sessionId,{regionId,action:"presence",revision:city.revision,mode:"foot",
+      x:lot.sign[0],z:lot.sign[1],y:lot.padCm*.01,yaw:0});
+    const market=housing(db,owner.id,regionId,undefined,undefined,lot.shape,lot.lot);
+    housingCheckout(db,owner.id,sessionId,{regionId,action:"rent",listingId:lot.model,area:lot.area,move:true,
+      apartmentFloor:1,expectedCents:-market.listings[0].rentCents,parcel:market.streetParcel,version:market.version});
+    if(furnish){
+      env.RRO_TEST_FURNISH="yes";
+      changeStyle(db,id,{action:"buy",itemId:"top-1"});
+      const home=housing(db,id);
+      const request={action:"sleep",street:true,ownerId:id,siteId:home.home.siteId,version:home.version,
+        x:1.5,y:2.5,bedId:home.home.layout.objects.find(p=>p.definitionId==="bed").id};
+      assert.throws(()=>homeVisit(db,id,sessionId,request),/Walk inside/);
+      leaveCity(db,id);
+      const p=doorstep(lot);
+      saveReturn(db).run(id,regionId,city.revision,p.x,p.y,p.z,p.yaw);
+    }else{
+      homeVisit(db,other.id,sessionId,{action:"grant",access:"invite",code:visitDirectory(db,id).code});
+      timer=setInterval(()=>{if(currentPresence(db,id)===other.id)entered=true;},25);
+    }
+  }else{
+    const peer=cityPresence(db,other.id,"test",{regionId,action:"start"}).spawn;
+    curb={x:peer.x+4,z:peer.z+city.trip.unit.facing*2};
+    saveCar(db).run(id,sku,regionId,city.revision,curb.x,curb.z,Math.PI/2);
+    const broadcast=()=>cityPresence(db,other.id,"test",{regionId,action:"presence",revision:city.revision,...peer,x:peer.x+2});
+    broadcast();
+    timer=setInterval(broadcast,2000);
+  }
+  const child=spawn(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy","--path","apps/client-godot",
+    "--script","../../tools/three/check-city-client.gd"],{env,timeout:100000,windowsHide:true});
+  let log="";
+  for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{
+    log+=data;
+    process.stdout.write(data);
+    if(log.includes("SCRIPT ERROR:"))child.kill();
+  });
+  const [code]=await once(child,"close");
+  assert.equal(code,0);
+  assert.match(log,ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
+  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
+  if(ride){
+    const parked=readCar(db).get(id,sku,regionId,city.revision);
+    assert.ok(Math.hypot(parked.x-curb.x,parked.z-curb.z)>.2);
+  }else if(studio){
+    const layout=getLayout(db,content,env.RRO_TEST_STUDIO,false);
+    assert.equal(layout.cells.find(c=>c.x===studioTile.x&&c.y===studioTile.y).surfaceId,"ink-checker");
+  }else if(apply){
+    assert.ok(db.prepare("SELECT id FROM employments WHERE character_id=?").get(id));
+  }else if(first){
+    const moved=housing(db,id);
+    assert.equal(moved.cashCents,9000000);
+    if(first==="family"){
+      assert.equal(moved.home.tenure,"family");
+      assert.ok(moved.home.cityLot);
+    }else assert.equal(moved.home,null);
+  }else if(stop==="flood"){
+    const parked=readCar(db).get(id,sku,regionId,city.revision);
+    assert.ok(cityServices(db,regionId).some(p=>p.kind==="fuel"&&Math.hypot(parked.x-p.x,parked.z-p.z)<25));
+    assert.equal(db.prepare("SELECT damage FROM vehicle_contracts WHERE sku=? AND character_id=?").get(sku,id).damage,100);
+  }else if(stop==="dealer"){
+    assert.equal(db.prepare("SELECT meters FROM vehicle_energy WHERE character_id=? AND sku=?").get(id,sku).meters,24000);
+    const collected=db.prepare("SELECT p.sku,x,z FROM city_parking p JOIN personal_vehicles v USING(character_id,sku) WHERE p.character_id=? AND v.selected=1").get(id);
+    assert.notEqual(collected.sku,sku);
+    assert.equal(Math.abs(collected.x-cityDealers(db,regionId)[0].x),18);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM street_parking WHERE character_id=?").get(id).n,0);
+  }else if(stop==="fishing"){
+    const gear=JSON.parse(db.prepare("SELECT gear FROM fishing_gear WHERE character_id=?").get(id).gear);
+    assert.ok(gear.equipped.rod);
+    assert.ok(!gear.cast);
+  }else if(stop==="clinic"){
+    const health=condition(db,"",id,Date.now(),Date.now());
+    assert.equal(health.physical,health.physicalMax);
+    assert.equal(health.mental,health.mentalMax);
+  }else if(stop==="fuel"){
+    assert.ok(db.prepare("SELECT meters FROM vehicle_energy WHERE character_id=?").get(id).meters<1900);
+    assert.ok(db.prepare("SELECT snack_id FROM station_snacks WHERE character_id=?").get(id).snack_id);
+  }else if(furnish){
+    assert.equal(db.prepare("SELECT owner_id FROM home_sleep WHERE character_id=?").get(id).owner_id,id);
+    assert.equal(JSON.parse(db.prepare("SELECT creator_json FROM characters WHERE id=?").get(id).creator_json).top,1);
+  }else if(invite){
+    assert.ok(entered);
+    assert.equal(currentPresence(db,id),null);
+    assert.deepEqual(visitDirectory(db,id).homes,[]);
+  }else if(!host){
+    const result=housing(db,id);
+    assert.equal(result.home.tenure,"own");
+    assert.equal(result.home.parcel.lot,city.trip.unit.lot);
+    assert.equal(result.home.layout.cells[0].surfaceId,"ink-checker");
+    const parked=readCar(db).get(id,sku,regionId,city.revision);
+    assert.ok(parked.x<curb.x-.25 && Math.abs(parked.z-curb.z)<.1);
+  }
+}finally{
+  clearInterval(timer);
+  await sockets.close();
+  server.close();
+  live.stop();
+  db.close();
+}

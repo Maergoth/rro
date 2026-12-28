@@ -69,7 +69,7 @@ func _speaker() -> Dictionary:
 			return view.actors.get(booking.guestCharacterId,{}).get("seat",{})
 	return {}
 
-func update(delta:float,down:float=0.) -> Vector2:
+func update(delta:float,down:float=0.,track_only:=false) -> Vector2:
 	if not is_instance_valid(room) or not is_instance_valid(room.iso) or not is_instance_valid(room.floor_hud):return Vector2.INF
 	var guest:=_speaker()
 	var actor:Node3D=guest.get("actor")
@@ -79,6 +79,13 @@ func update(delta:float,down:float=0.) -> Vector2:
 	if address and not is_same(address,guest.get("address")):_detach()
 	var center:Vector3=Face.head_pose(actor)*Face.SKULL
 	var lens:Camera3D=room.iso.lens
+	# A manager can keep walking during a check-in. Follow the guest's
+	# gesture without steering the camera or addressing them through walls.
+	if track_only:
+		var eye:=lens.global_position
+		if eye.distance_squared_to(center)>25. or not Face.clear_line(Vector2(eye.x,eye.z)*2.,Vector2(center.x,center.z)*2.,room.layout.get("walls",[])):
+			_detach()
+			return Vector2.INF
 	if elapsed<0.:
 		var eye:=lens.global_position
 		if not Face.clear_line(Vector2(eye.x,eye.z)*2.,Vector2(center.x,center.z)*2.,room.layout.get("walls",[])):return Vector2.INF
@@ -98,7 +105,7 @@ func update(delta:float,down:float=0.) -> Vector2:
 		target=Vector2(atan2(-ray.x,-ray.z),atan2(ray.y,Vector2(ray.x,ray.z).length()))
 		elapsed=0.
 	down=clampf(down,0.,1.)
-	if not framed or down!=gaze:
+	if not track_only and (not framed or down!=gaze):
 		gaze=down
 		elapsed+=delta
 		var t:=smoothstep(0.,TURN_SECONDS,elapsed)

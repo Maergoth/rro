@@ -182,7 +182,7 @@ func show_piece(key:String,label_text:String,detail:String,direction:int) -> voi
 		selected.rotation.y=direction*.8
 		selected.add_child(cut(catalog[key]))
 	track.visible=true
-	glide=row.create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	glide=row.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	glide.tween_property(selected,"position",track.position,.21)
 	var kind:String=catalog[key].field
 	glide.tween_property(selected,"rotation:y",(-.52 if kind=="shoes" else -.106)*direction,.24)

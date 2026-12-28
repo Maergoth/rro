@@ -8,6 +8,29 @@ const WALL_RADIUS := .4
 # Health per second, mirrored from the server's vitals.ts.
 const FAST_DRAIN := 10.0 / 3600.0
 var map: Dictionary = {}
+const STOREY:=3.
+var elevation:=0.
+
+# Matches commercial-walk.ts. Landings are a tile deep at each end.
+static func stair_height(flights:Array,target:Vector2,prior:float) -> float:
+	var level:=roundf(prior/STOREY)*STOREY
+	for flight:Dictionary in flights:
+		var bottom:=float(flight.level)*STOREY
+		if prior<bottom-.001 or prior>bottom+STOREY+.001:continue
+		var dx:=target.x-float(flight.x)
+		var dz:=target.y-float(flight.y)
+		if dx<=0. or dx>=3. or dz<=1. or dz>=7.:continue
+		var h:=bottom+(7.-dz)*STOREY/6.
+		return INF if absf(h-prior)>.20 or dx<.35 or dx>2.65 else h
+	return level if absf(prior-level)<.20 else INF
+
+func height_at(target:Vector2) -> float:
+	return stair_height(map.stairs,target,elevation) if map.has("stairs") else 0.
+
+func active_map() -> Dictionary:
+	if not map.has("upper"):return map
+	var level:=roundi(elevation/STOREY)
+	return map.upper[level-1] if level>0 and level<=map.upper.size() else map
 var position := Vector2.ZERO
 var sequence := 0
 var confirmed := -1
@@ -38,6 +61,7 @@ func reconcile(collision: Dictionary, actor: Dictionary) -> void:
 		fast=false
 	var previous:=position+correction
 	map = collision
+	elevation=float(actor.get("elevation",0.))
 	position = Vector2(actor.x,actor.y)
 	if ack >= sequence:
 		sequence = ack
@@ -88,7 +112,7 @@ static func queue_walk(entry:Dictionary,points:Array,stamp:int) -> void:
 	entry.walk_speed=clampf(distance/(seconds+.08),.05,3.)
 
 static func track_player(entry:Dictionary,p:Dictionary,stamp:int,local:bool) -> void:
-	var point:=Vector3(p.x,0,p.y)*.5
+	var point:=Vector3(p.x*.5,p.get("elevation",0.),p.y*.5)
 	var sequence_id:=int(p.get("moveSeq",0))
 	var previous:=int(entry.get("move_seq",sequence_id))
 	entry.move_seq=sequence_id
@@ -100,7 +124,7 @@ static func track_player(entry:Dictionary,p:Dictionary,stamp:int,local:bool) -> 
 	var last:Vector3=entry.goal
 	for bend in p.get("movePath",[]):
 		if int(bend[0])<=previous or int(bend[0])>=sequence_id:continue
-		var next:=Vector3(bend[1],0,bend[2])*.5
+		var next:=Vector3(bend[1]*.5,bend[3] if bend.size()>3 else 0.,bend[2]*.5)
 		if last.distance_squared_to(next)>.000001:
 			points.append(next)
 			last=next
@@ -148,15 +172,19 @@ func step(direction: Vector2) -> void:
 	if not map.has("pad"):
 		nx=clampf(nx,.35,float(map.width)-.35)
 		ny=clampf(ny,.35,float(map.height)-.35)
-	if nx!=position.x and allowed(Vector2(nx,position.y)):position.x=nx
-	if ny!=position.y and allowed(Vector2(position.x,ny)):position.y=ny
+	if nx!=position.x and allowed(Vector2(nx,position.y)):
+		position.x=nx
+		if map.has("stairs"):elevation=height_at(position)
+	if ny!=position.y and allowed(Vector2(position.x,ny)):
+		position.y=ny
+		if map.has("stairs"):elevation=height_at(position)
 	var travel:=before.distance_to(position)
 	if boost and travel>0. and not zen:
 		energy=maxf(0.,energy-travel*FAST_DRAIN/speed)
 
 func cell(tile: Vector2i) -> int:
 	if tile.x<0 or tile.y<0 or tile.x>=map.width or tile.y>=map.height:return 0
-	return int(map.cells[tile.y*int(map.width)+tile.x])
+	return int(active_map().cells[tile.y*int(map.width)+tile.x])
 
 # Mirror movement.ts. The gap to a segment includes its rounded end, so
 # running diagonally past a doorway can't put an eye inside the jamb.
@@ -203,7 +231,10 @@ func _table_depth(box:Array,point:Vector2) -> float:
 	return depth
 
 func allowed(target: Vector2) -> bool:
-	if target.x<.35 or target.y<.35 or target.x>float(map.width)-.35 or target.y>float(map.height)-.35:
+	var next:=height_at(target)
+	if not is_finite(next):return false
+	if (next>0. or not map.get("openLot",false)) and (target.x<.35 or target.y<.35 or target.x>float(map.width)-.35 or target.y>float(map.height)-.35):
+		if next>0.:return false
 		var on_pad:=false
 		for bounds in map.get("pad",[]):
 			if target.x>=bounds[0] and target.y>=bounds[1] and target.x<=bounds[2] and target.y<=bounds[3]:
@@ -220,7 +251,10 @@ func allowed(target: Vector2) -> bool:
 	if b.y>a.y and (source&4 or dest&1):return false
 	if b.y<a.y and (source&1 or dest&4):return false
 	if _wall_contact(target):return false
+	var person_index:=-1
 	for point:Vector2 in map.get("people",[]):
+		person_index+=1
+		if map.has("personHeights") and absf(map.personHeights[person_index]-elevation)>.7:continue
 		var dist:=target.distance_squared_to(point)
 		if dist>=.64 or dist>=position.distance_squared_to(point)-.000000001:continue
 		var c:=Vector2i(point.floor())
@@ -230,7 +264,7 @@ func allowed(target: Vector2) -> bool:
 		if c.y>a.y and (source&4 or other&1):continue
 		if c.y<a.y and (source&1 or other&4):continue
 		return false
-	for box in map.boxes:
+	for box in active_map().boxes:
 		if target.x>box[0] and target.y>box[1] and target.x<box[2] and target.y<box[3]:
 			# Return a table after service without trapping someone inside it.
 			if box.size()>4:

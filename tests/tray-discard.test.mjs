@@ -142,6 +142,10 @@ test("Only a carried tray at the selected can can be discarded. Remake the untou
   carry(taskId);
   const {targets}=ctx(taskId).seatPlan;
   assert.equal(serve(taskId,[targets[0],0]).served,1);
+  const partial=view().parties.find(p=>p.id===party);
+  assert.equal(partial.platesOnTable,1);
+  assert.deepEqual(partial.servedMeals.map(Boolean),[1,2].map(n=>n===targets[0]));
+  assert.equal(db.prepare("SELECT unbussed_covers n FROM parties WHERE id=?").get(party).n,0);
   assert.throws(()=>send("floor.discard",args),{status:409});
   at(bin);
   assert.throws(()=>send("floor.discard",{...args,canId:"bogus"}),{status:409});

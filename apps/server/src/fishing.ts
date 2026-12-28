@@ -6,6 +6,9 @@ import {charms,tackle} from "./fishing-gear.js";
 import {fightPlan,maxFrames,replayFight,tickMs,type Fight} from "./fishing-fight.js";
 import {prepareOnce} from "./statements.js";
 import {streetPlayer} from "./street-presence.js";
+import {cityPlayer} from "./city-presence.js";
+import {getCity} from "./city-world.js";
+import {cityFishing,cityPiers} from "./city-services.js";
 import {assertCanShop} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 import {wallet} from "./wallet.js";
@@ -65,6 +68,14 @@ function atWater(db:Database,region:string,capacity:number,sites:number[],p:Pos)
 // identifies a whole block. The actual mound appears only on approach.
 const publicQuay=prepareOnce("SELECT pier FROM district_quays WHERE region_id=? AND first_lot=?");
 export function nearbyChests(db:Database,id:string,now:number){
+  const city=cityPlayer(db,id,now);
+  if(city){
+    if(city.mode!=="foot")return [];
+    const site=cityPiers(getCity(city.regionId)).find(s=>distance(city,s)<30);
+    if(!site||Math.abs(site.level-city.y)>.6)return [];
+    return byPier(db).all(city.regionId,site.pier,now)
+      .filter(r=>distance(city,{x:Number(r.x),z:Number(r.z)})<15);
+  }
   const p=streetPlayer(db,id,now);
   if(!p||p.mode!=="foot")return [];
   const first=Math.floor(p.x/40)*2+Math.floor(p.z/40)*300;
@@ -77,13 +88,18 @@ export function nearbyChests(db:Database,id:string,now:number){
 function bury(db:Database,id:string,region:string,sites:number[],p:Pos,now:number,roll:(n:number)=>number){
   db.prepare("DELETE FROM buried_chests WHERE expires<=?").run(now);
   if(db.prepare("SELECT 1 FROM buried_chests WHERE finder=? AND region_id=?").get(id,region))return false;
-  const candidates=sites.map(location).map((pos,pier)=>({pos,pier})).filter(s=>block(s.pos)!==block(p));
+  const shores=cityPlayer(db,id,now)?cityPiers(getCity(region)):[];
+  const candidates=shores.length?shores.filter(s=>distance(s,p)>36).map(pos=>({pos,pier:pos.pier})):
+    sites.map(location).map((pos,pier)=>({pos,pier})).filter(s=>block(s.pos)!==block(p));
   const first=roll(candidates.length||1);
   for(let i=0;i<candidates.length;i++){
     const {pos,pier}=candidates[(first+i)%candidates.length]!;
     const taken=byPier(db).all(region,pier,now);
-    const spots=[-1,1].flatMap(side=>[-11.5,-5.6,-3.1,3.1,5.6,11.5]
-      .filter(d=>pier!==0||side===1||d>=3).map(d=>({x:pos.x+10+side*12.55,z:pos.z+10+d})))
+    const shore=shores[pier];
+    const spots=[-1,1].flatMap(side=>shore?[-2,1,4,7].map(d=>({
+      x:shore.x+side*9*shore.dz+d*shore.dx,z:shore.z-side*9*shore.dx+d*shore.dz})):
+      [-11.5,-5.6,-3.1,3.1,5.6,11.5].filter(d=>pier!==0||side===1||d>=3)
+        .map(d=>({x:pos.x+10+side*12.55,z:pos.z+10+d})))
       .filter(point=>taken.every(r=>distance(point,{x:Number(r.x),z:Number(r.z)})>2));
     if(!spots.length)continue;
     const site=spots[roll(spots.length)]!;
@@ -134,7 +150,7 @@ function finishCast(db:Database,id:string,gear:Gear,body:Cmd,region:string,sites
 
 function dig(db:Database,id:string,region:string,body:Cmd,gear:Gear,now:number,roll:(n:number)=>number){
   requireThat(nearbyChests(db,id,now).some(row=>row.id===body.chest&&
-    distance(streetPlayer(db,id,now)!,{x:Number(row.x),z:Number(row.z)})<=2.15),"Move closer to an unopened chest.");
+    distance(cityPlayer(db,id,now)??streetPlayer(db,id,now)!,{x:Number(row.x),z:Number(row.z)})<=2.15),"Move closer to an unopened chest.");
   requireThat(db.prepare("DELETE FROM buried_chests WHERE id=? AND region_id=? AND expires>?")
     .run(String(body.chest),region,now).changes===1,"That chest was claimed.");
   const cash=1000+roll(99001);
@@ -151,16 +167,18 @@ function dig(db:Database,id:string,region:string,body:Cmd,gear:Gear,now:number,r
 
 export function fishing(db:Database,id:string,session:string,body:Cmd,now=Date.now(),roll:(n:number)=>number=randomInt){
   return transaction(db,()=>{
-    const p=streetPlayer(db,id,now);
+    const city=cityPlayer(db,id,now);
+    const p=city??streetPlayer(db,id,now);
     requireThat(p&&p.session===session&&p.mode==="foot"&&p.regionId===body.regionId,"Step outside on foot and wait for your street position to update.");
     const region=p.regionId;
-    requireThat(db.prepare("SELECT 1 FROM district_returns WHERE character_id=? AND kind='street' AND region_id=?")
-      .get(id,region)&&!db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id),"Leave the building first.");
+    requireThat((city||db.prepare("SELECT 1 FROM district_returns WHERE character_id=? AND kind='street' AND region_id=?")
+      .get(id,region))&&!db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id),"Leave the building first.");
     assertCanShop(db,id);
     const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)!.capacity);
-    const sites=fishingSites(db,region,capacity);
-    const shop=sites.length>0&&distance(p,location(sites[0]!))<4.9;
-    const water=atWater(db,region,capacity,sites,p);
+    const sites=city?[]:fishingSites(db,region,capacity);
+    const {shop,water}=city?cityFishing(getCity(region),city):{
+      shop:sites.length>0&&distance(p,location(sites[0]!))<4.9,
+      water:atWater(db,region,capacity,sites,p)};
     const row=db.prepare("SELECT version,gear FROM fishing_gear WHERE character_id=?").get(id);
     let version=Number(row?.version??0);
     const gear:Gear=row?JSON.parse(String(row.gear)):{owned:[],bait:{},equipped:{},experience:0,catch:{}};

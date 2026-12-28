@@ -1,12 +1,13 @@
 extends RefCounted
 ## Match street-parking.ts. Rear bays open onto the cross street. Neither
 ## the front door, existing garden, quay rails nor the public walk moves.
+const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const Letters=preload("res://scripts/dealer_lot.gd")
 const PITCH:=3.2
 const WHITE:="fff2d7"
 const BLUE:="206397"
-const INK:="263c46"
-const AMBER:="e3ac5b"
+const INK:="263c46"+Tag.METAL
+const AMBER:="e3ac5b"+Tag.METAL
 
 static func wide(place:Dictionary) -> bool:
 	return place.get("shopShape","single") in ["block","wide"]
@@ -43,6 +44,21 @@ static func on_site(place:Dictionary) -> int:
 
 static func count(place:Dictionary) -> int:
 	return on_site(place)+(6 if place.has("parkingLot") else 0)
+
+# Guest payloads name a real space. Refuse stale assignments when a block
+# changes size or a reservation arrives before the next roster refresh.
+static func guest_slot(place:Dictionary,i:int) -> Dictionary:
+	if place.get("kind") not in ["parking","restaurant"]:return {}
+	if i>=0:
+		if i>=on_site(place) or int(place.get("takenBays",0))&(1<<i):return {}
+		return slot(place,i)
+	if place.kind!="restaurant" or i< -2:return {}
+	var west:=i==-1
+	if not wide(place) and west!=(fposmod(place.x,40.)<20.):return {}
+	# Match parallel() in street-parking.ts and the curb paint. Every
+	# restaurant frontage is 5.2 m wide on this side of the centre line.
+	return {"x":floorf(place.x/40.)*40.+(12. if west else 28.),"z":place.z+6.*place.facing,
+		"yaw":-PI*.5 if place.facing<0 else PI*.5}
 
 # This record exists only inside its streamed block. Keep the venue's
 # public ID and numbering, with the six local gate bits starting at zero.
@@ -149,10 +165,10 @@ static func build(block,place:Dictionary) -> void:
 		row.side=Vector2(0.,-place.facing) if row.out.x else Vector2(1. if fposmod(place.x,40.)<20. else -1.,0.)
 		var row_start:=i%4==0 if place.kind=="parking" else i%(2 if place.kind=="restaurant" else 3)==0
 		var taken:=bool(int(place.get("takenBays",0))&(1<<i))
-		row.box(0.,.009,0.,5.95,.026,PITCH,"545d67")
+		row.box(0.,.009,0.,5.95,.026,PITCH,"545d67"+Tag.ASPHALT)
 		row.box(2.92,.025,0.,.08,.016,PITCH-.12,WHITE)
 		row.box(0.,.028,1.56,5.86,.014,.085,WHITE)
-		row.box(-2.83,.074,0.,.24,.148,1.74,"c7c4ad")
+		row.box(-2.83,.074,0.,.24,.148,1.74,"c7c4ad"+Tag.PAVING)
 		for s:float in [-1.,1.]:
 			row.box(-2.83,.152,s*.58,.2,.014,.32,AMBER)
 		# A red striped gate means reserved, even when the other driver's
@@ -170,7 +186,7 @@ static func build(block,place:Dictionary) -> void:
 		row.box(-2.65,1.96,-1.48,.116,.91,.77,WHITE)
 		row.box(-2.65,1.96,-1.48,.133,.84,.704,BLUE)
 		row.box(-2.65,2.48,-1.48,.27,.085,.86,INK)
-		row.box(-2.569,2.43,-1.48,.086,.028,.68,"ffda81")
+		row.box(-2.569,2.43,-1.48,.086,.028,.68,"ffda81"+Tag.LAMP)
 		var post:=row.at(-2.579,-1.48)
 		Letters.label_3d(block,Vector3(post.x,1.965,post.y),bay.yaw+PI,"P",WHITE,.62,.59)
 	if place.kind=="parking":court(block,place)
@@ -205,5 +221,5 @@ static func court(block,place:Dictionary) -> void:
 		block.solids.append(Rect2(post-.12,sign_z-.12,.24,.24))
 	block._box(x-sx*1.17,2.37,sign_z,3.99,.89,.12,BLUE)
 	block._box(x-sx*1.17,2.85,sign_z,4.1,.11,.39,INK)
-	block._box(x-sx*1.17,2.79,sign_z-sz*.14,3.92,.028,.065,"ffda81")
+	block._box(x-sx*1.17,2.79,sign_z-sz*.14,3.92,.028,.065,"ffda81"+Tag.LAMP)
 	Letters.label_3d(block,Vector3(x-sx*1.17,2.36,sign_z-sz*.071),PI if sz>0. else 0.,str(place.name).to_upper(),WHITE,.51,3.7)

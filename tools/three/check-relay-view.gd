@@ -6,7 +6,6 @@ const Kit=preload("res://scripts/relay_fittings.gd")
 func cross_district(b:Street) -> void:
 	# Sweep the approach in both directions. Compare the weight actually
 	# sent to the sky, including a trip into the ordinary neighborhood.
-	var previous:=0.
 	var intervals:=PackedInt64Array()
 	b.sunlight.sync(b,{"hour":14.25,"weather":{"cloud":.16,"rain":0.}})
 	b.sunlight.next_sample=Time.get_ticks_msec()+120000
@@ -17,10 +16,7 @@ func cross_district(b:Street) -> void:
 		b.lens.look_at(b.lens.position+Vector3(.045,.19,1.))
 		b.sunlight.update(b,false)
 		var weight:float=b.street_sky.sky.sky_material.get_shader_parameter("relay_sky")
-		check(absf(weight-previous)<.038 and (weight-previous)*i<=0.,"Discontinuous cloud cover on approach")
-		if i==0:check(weight==1.,"Under Relay clouds")
-		if absi(i)==70:check(weight==0.,"Ordinary district sky restored")
-		previous=weight
+		check(weight==1.,"Hold the same cloud atlas across all parcels")
 		var start:=Time.get_ticks_usec()
 		await process_frame
 		if absi(i)<65:intervals.append(Time.get_ticks_usec()-start)
@@ -73,7 +69,7 @@ func difference(before:Image,label:String,minimum:float=.004) -> void:
 func prepare_art() -> void:
 	var started:=Time.get_ticks_usec()
 	Kit.prepare()
-	preload("res://scripts/street_sun.gd").prepare_banks()
+	preload("res://scripts/room_weather.gd").prepare_banks()
 	print("Shared station prep ms ",(Time.get_ticks_usec()-started)*.001)
 
 func run() -> void:

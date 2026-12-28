@@ -63,6 +63,30 @@ func pier_traffic(b:Street) -> void:
 	for i in 90:advance_car(traffic,lead,queue)
 	check(lead.point.x>175.,"Cross traffic clears and the line moves")
 	for car in queue:car.node.free()
+	# Repro from the restaurant window. A right turn's tangent crosses
+	# the eastbound line, but the actual path stays in the westbound lane.
+	var turn:=fleet_car(Vector2(236.595,197.4),Vector2.DOWN)
+	var facing:=fleet_car(Vector2(232.15,201.7),Vector2.RIGHT)
+	var approach:Array[Dictionary]=[turn,facing]
+	var arc:=Curve2D.new()
+	arc.bake_interval=.45
+	arc.add_point(Vector2(238.3,193.8),Vector2.ZERO,Vector2(0.,2.61))
+	arc.add_point(Vector2(233.8,198.3),Vector2(2.61,0.))
+	arc.add_point(Vector2(201.,198.3))
+	turn.merge({"itinerary":arc,"progress":arc.get_closest_offset(turn.point),"junctions":[],"lateral":0.})
+	traffic.follow(turn,false,0.)
+	facing.speed=0.
+	turn.speed=0.
+	facing.point.y=198.3
+	check(not traffic.clears_queue(turn,facing,facing.point-turn.point),"Do not release toward a vehicle in the exit lane")
+	facing.point.y=201.7
+	var closest:=INF
+	for i in 70:
+		advance_car(traffic,turn,approach)
+		var clearance:float=facing.point.y-turn.point.y-(absf(turn.dir.x)*turn.width+absf(turn.dir.y)*turn.length+facing.width)*.5
+		closest=minf(closest,clearance)
+	check(turn.point.x<220. and closest>.1,"Turning traffic clears the opposing queue instead of appearing parked")
+	for car in approach:car.node.free()
 
 func check_spaces(b:Street) -> void:
 	b.car_width=2.38
@@ -94,6 +118,25 @@ func check_restaurant_blocks() -> void:
 				var cells:=Parking.lots(p)
 				var wide:bool=shape in ["wide","block"]
 				var deep:bool=shape in ["deep","block"]
+				# Check both sides of each building, even for a future expansion
+				# to its full footprint. Leave the sidewalk behind the grate.
+				var trunks:Array[Vector2]=[]
+				var grove:=Street.Block.Grove.Survey.new(func(pos,_size,_tint,_form):trunks.append(pos))
+				Street.Block.Grove.avenues(grove,Vector2(160.,160.),[p],"us-mid-atlantic",15,true,null)
+				for at in trunks:
+					var grate:=Rect2(at-Vector2(.459,.745),Vector2(.918,1.49))
+					check(not room.grow(.8).intersects(grate),"Tree grate blocks the sidewalk to the parking row "+str([p,at]))
+				if not wide:check(trunks.size()>=2,"Preserve the avenue trees on the far side of the block")
+				for i in [-1,-2]:
+					var spot:=Parking.guest_slot(p,i)
+					check((not spot.is_empty())==(wide or (x==170.)==(i==-1)),"Curb belongs to venue frontage")
+					if not spot:continue
+					var center:=Street.point(spot)
+					var along:=minf(fposmod(center.x,40.),40.-fposmod(center.x,40.))
+					check(is_equal_approx(along,12.) and is_equal_approx(absf(center.y-roundf(center.y/40.)*40.),4.),"Guest between the two end caps and clear of driving lanes")
+					check(is_equal_approx(absf(spot.yaw),PI*.5),"Parallel to curb")
+				check(not Parking.guest_slot(p,-3) and not Parking.guest_slot(p,Parking.count(p)),"Reject stale curb and rear spaces")
+				check(not Parking.guest_slot(p.merged({"takenBays":1}),0),"Reserved space cannot also host a customer")
 				check(cells.size()==(2 if wide else 1)*(2 if deep else 1),"Restaurant land "+shape)
 				var origin:=Vector2(166. if x==170. or wide else 180.,166. if z==170. or deep else 180.)
 				var bounds:=Rect2(origin,Vector2(28. if wide else 14.,28. if deep else 14.))
@@ -198,17 +241,27 @@ func run() -> void:
 	var before:=b.position_2d
 	b.position_2d=Street.point(cafe)
 	b.build_more(100)
-	var snapshot:=[[cafe.id,-1,3024],[cafe.id,0,146]]
+	var snapshot:=[[cafe.id,-1,3024],[cafe.id,0,146],[cafe.id,0,211],[cafe.id,-3,120],[cafe.id,6,96],[home.id,0,221]]
 	customers.sync(b,snapshot)
+	check(customers.wanted.size()==2,"Ignore stale, invalid and duplicate spaces")
 	var started:=Time.get_ticks_msec()
 	while customers.cars.size()<2 and Time.get_ticks_msec()-started<4000:
 		customers.advance(b.activity,.016)
 		await process_frame
 	check(customers.cars.size()==2 and Parking.first(cafe).bay==1,"Restaurant guests occupy the curb and the first bay")
+	var to_room:Transform3D=b.batches[Street.Preparation.cell(cafe)].shops[cafe.id].placement.affine_inverse()
+	b.align_district(to_room)
 	for guest in customers.cars:
+		var space:=Parking.guest_slot(cafe,guest.bay)
+		check(guest.node.global_position.is_equal_approx(to_room*Vector3(space.x,.027,space.z)),"Real restaurant window transform preserves the marked parking row")
 		check(guest.node.visible and customers.blocks(guest.point,.3),"A parked guest has a visible body and blocks walking")
 		check(b.contacts.contact(b,guest.point,guest.yaw,true)=="Parked car","Drivers cannot pass through parked customer vehicles")
-	customers.sync(b,[])
+	b.align_district(Transform3D.IDENTITY)
+	var threshold:=preload("res://scripts/restaurant_threshold.gd").new()
+	threshold.street=b
+	threshold.handed_off=true
+	threshold._window_parking([])
+	threshold.free()
 	customers.advance(b.activity,.26)
 	check(not customers.cars and Parking.first(cafe).bay==0,"Departing customers release their transport and space")
 	b.position_2d=before

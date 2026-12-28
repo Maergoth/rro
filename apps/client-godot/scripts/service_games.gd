@@ -121,9 +121,17 @@ func _button(bounds: Rect2, title: String) -> Button:
 func _start_pour(slot: int=-1) -> void:
 	if _done or _press_at >= 0:return
 	_bottle=slot
-	get_tree().call_group("rro_audio","play_effect","pour")
+	get_tree().call_group("rro_audio","play_effect","soda_pour" if _mix.is_empty() or _mix.slots.size()==1 else "bottle_pour")
 	_press_at = Time.get_ticks_msec()
 	queue_redraw()
+
+func _notification(what:int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_EXIT_TREE] and _kind=="pour" and _press_at>=0:
+		get_tree().call_group("rro_audio","end_pour")
+		_press_at=-1
+		_pour_ms=0
+		_bottle=-1
+		queue_redraw()
 
 func _end_pour(slot: int=-1) -> void:
 	if _done or _press_at < 0 or slot!=_bottle:return

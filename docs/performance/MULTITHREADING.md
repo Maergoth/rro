@@ -1,5 +1,31 @@
 # Multithreading plan
 
+## Restaurant arrivals
+
+On the street, one venue becomes eligible within 76 m of the nearest wall and stays resident to 100 m. The street client reports the venue within 127 m of its pin and the server checks 128 m. Walkers, cyclists, drivers and passengers use the same range. A passenger's view follows the server’s last accepted vehicle position while their ride and street session are active. It loses that permission on exit or expiry. A missed packet gets up to 20 seconds of grace. A confirmed empty room clears immediately. Going far enough away releases the room. The normal street response reuses crew and appearance data from the live shift and reads occupied seats and served items without starting a second shift simulation.
+
+Outfit preparation can happen on workers. The scene tree and final rig installation stay on the main thread. The shared street budget admits at most one new person per frame, even when an entire party changes in one update. The live service floor also spreads new NPC arrivals across frames. Headless Godot must decode some meshes synchronously. Headless timings cannot establish rendered frame times or GPU savings.
+
+Run `node tools/three/check-commute-live.mjs --walk-in` with the project's Godot console executable. It uses a temporary server and a second diner. The check keeps references to the same characters out to 64 m, through service and checkout, replaces two groups of 32, and then checks actual room eviction. The independent server check in `tests/street-dining-room.test.mjs` compares a joined table with four plates, drinks on seats one and three, and nearby parking from both sides of the glass. The street observer never receives a private party or character ID.
+
+### Working tree observations
+
+| Isolated headless check | Result | Limit |
+| --- | --- | --- |
+| `check-service-arrivals.gd` with `-- baseline` and `-- trace` | Installing 16 NPCs synchronously took about 344 ms. Deferring the missing people brought initial cast work down to about 1 ms. The later peak was 19 ms on one run. | This moves work into subsequent frames. An unprepared drink mesh or synchronous dummy-driver import can still be expensive. |
+| `check-commute-live.mjs --walk-in` | Two groups of 32 arrived in 64 frames. The roster stayed intact out to 64 m. After a 117 m excursion released the floor, the street reported all 16 people again, at most one added per frame. | On the return, 220 uncapped headless frames included waiting on the local server. Those frames cannot be converted into gameplay seconds. |
+| `check-property-walk.gd -- --profile` apartment block, 30 warm builds | At a 1,333 μs allowance the 95th percentile per call fell from 4.44 ms to 1.04 ms. Median total work rose from 4.19 to 4.43 ms per block, over a median 5.5 calls. | The split is for approaching blocks. Nearby collision and immediate entrances still take priority. The far silhouette stays until publication. |
+
+For a rendered session, measure cold arrival, walking away and back within the band, and approaching after eviction as separate samples. Record the largest frame, 1% lows, frame-time distribution and GPU work on each preset. Keep traffic, room occupancy, route and camera constant. Verify both players' views and time captures separately from play on the same GPU.
+
+### Prepared home entry
+
+A household can prepare clothing assets while the authorized door opens. The client installs one template per frame and cancels work when the visitor leaves. An unchanged room retains collision and furniture on return. Temporary people and blockers are cleared. The home controls are styled before attaching them to the scene.
+
+In headless commute samples, activation went from 39.3 ms to 20.5 ms in the townhouse and 95.5 ms to 17.7 ms in the family home. A separate full trip recorded 28.6 and 17.0 ms respectively. These are individual CPU samples. There is still more work at entry than fits in a frame at 240 FPS. The separate `check-home-staging.gd` test verifies interrupted visits, early admission, stale data, reuse, walls and shadow maps. A 1,000-piece fixture took 45 staging calls and 0.93 ms for the handoff itself. It excludes the rest of entry, including the HUD. Retest on the rendered route before judging smoothness.
+
+## Earlier server measurements
+
 Plan from December 18, 2026. Updated December 20 after the [server trials](DEC20-SOAK.md) and [street measurements](#street-loading-on-december-20).
 
 **Shipped in the December 20 playtest.** Movement can settle four times a second between world ticks. The host reuses static movement geometry and frequently prepared SQL. The client can prepare a returning driver's outfit alongside the district job. The world, payments and NPC simulation still run under one authority. Peak loop delay reached 60.29 ms in the final mixed-room trial, above the 40 ms target.

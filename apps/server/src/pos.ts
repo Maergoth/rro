@@ -1,3 +1,4 @@
+import {stairFootprint} from "./commercial-site-record.js";
 import {barSections} from "./dining-tables.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
@@ -109,7 +110,8 @@ function placeTerminal(layout:Layout,reg:ContentRegistry,anchor:string,occupied:
   const counter=fixtures.find(f=>f.id===anchor);
   if(!counter)return;
   const dock=amenities(layout,reg).janitorDock;
-  const clear=new Set<number>();
+  const clear=stairFootprint({site:layout.site},width);
+  const finished=layout.site?new Set((layout.cells as {x:number;y:number}[]).map(c=>index(c.x,c.y))):null;
   // Keep the included terminal out of the guest aisle and leave room to
   // extend either end by a two-stool section plus its aisles.
   for(const {def,x,y,w,h,turn} of fixtures){
@@ -129,6 +131,7 @@ function placeTerminal(layout:Layout,reg:ContentRegistry,anchor:string,occupied:
   const candidates:(Terminal & {score:number})[]=[];
   const id=newId("pos");
   for(const cell of reachable){
+    if(finished&&!finished.has(cell))continue;
     const x=cell%width,y=Math.floor(cell/width);
     if(clear.has(cell) || approaches.has(cell) || ["restroom","janitor"].includes(room[cell]!))continue;
     const cold=plan.walkIn;

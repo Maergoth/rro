@@ -67,7 +67,7 @@ export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffR
   const watching=state.tasks.some((t:any)=>t.claimedByCharacterId===id && t.challenge?.kind==="sear" &&
     (t.context.panAt==null || t.context.panAttended));
   const tasks = state.tasks.flatMap((t:any) => {
-    const {senseRoll,senseSalt,...context} = t.context;
+    const {senseRoll,senseSalt,grillCarry,...context} = t.context;
     if (context.reorderStage === "call" && !context.answeredAt) {
       const sense = tableCue(t.context,id,learned,now);
       if (!sense) return [];
@@ -96,8 +96,9 @@ export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffR
         if(watching)context.browning=Math.floor(heat/250);
         // Low-detail appearance for pans in the room. Do not publish the
         // guest's requested temperature, heat target or precise timing.
-        const {artId,family,action,tomato}=t.challenge.recipe??{};
+        const {artId,family,action,tomato,searedLevel,searedMarks}=t.challenge.recipe??{};
         context.panArt={artId,family,action,tomato,heat:Math.min(4,Math.floor(heat/1000)),
+          ...(searedLevel!=null?{searedLevel,searedMarks}:{}),
           grillMarks:t.challenge.grillMarks,flipped:!!(Number(context.flipCount??0)%2)};
       }
       if (t.claimedByCharacterId===id && t.challenge){

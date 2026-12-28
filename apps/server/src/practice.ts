@@ -16,7 +16,7 @@ import {hands} from "./hygiene.js";
 import {markWorkPoints,near,workStop} from "./floor-work.js";
 import {getLayout} from "./layout-service.js";
 import {restedXp,restedClaimed,rewardTraining} from "./rested-xp.js";
-import {cancelCooking,finishCooking,grillOffer,practiceCapacity,startCooking} from "./practice-grill.js";
+import {cancelCooking,finishCooking,grillOffer,practiceCapacity,startCooking,resumeBaste} from "./practice-grill.js";
 import {drinkDrill,practiceMenu,scoreFountain} from "./practice-drink.js";
 import {barIds,barRecipe,judgePour,type Recipe} from "./bar-stock.js";
 import {floorExample,gradeStation,practiceDishes,stationChoices,tableRun} from "./practice-floor.js";
@@ -304,6 +304,7 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
     changed();
   }
   const sear=challenge.kind==="sear";
+  if(sear)resumeBaste(db,String(held.id),stepKey(role.id,challenge,task.phase_index,count),challenge);
   if(!sear && task.phase_index===0)db.prepare("UPDATE training_tables SET next_step=? WHERE id=?")
     .run(stepKey(role.id,challenge,0,count),held.id!);
   const sample={example:task.id,kind:body.kind,started:now,challenge,...(run?{run}:{}),...(wash?{wash}:{}),phaseCount:count,tableLabel:held.table_label,

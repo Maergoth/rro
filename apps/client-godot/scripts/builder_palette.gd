@@ -9,8 +9,8 @@ const CHECKLIST:="Opening checklist"
 const ROTATION:="Rotation"
 const LEVELS:={"required":"Required to open","recommended":"Recommended","optional":"Optional"}
 const GROUPS=["Dining","Kitchen","Service","Decor","Storage","Utility","Office","Floors","Walls","Patio"]
-const OPENINGS={"door":"Door","service-door":"Service door","window":"Window","arch":"Dining arch"}
-const WALL_TOOLS={"wall":"Solid","door":"Door","service-door":"Service","window":"Window","arch":"Arch"}
+const OPENINGS={"door":"Door","service-door":"Service door","window":"Window","arch":"Dining arch","erase":"Remove a partition"}
+const WALL_TOOLS={"wall":"Solid","door":"Door","service-door":"Service","window":"Window","arch":"Arch","erase":"Erase"}
 const SPACES={"":"All","dining":"Dining","bar":"Bar","kitchen":"Kitchen","bathroom":"Bathroom","outdoor":"Outdoor"}
 var filters:=GridContainer.new()
 var wall_tool:="wall"
@@ -44,6 +44,12 @@ var ranks:Dictionary={}
 var section:String=""
 var at_rotation:float=0.
 var refreshed:=false
+var storeys:=HBoxContainer.new()
+var previous:Button
+var following:Button
+var storey:Label
+var add_storey:Button
+const UPPER_GROUPS:=["Lot","Floors","Walls","Decor"]
 
 func _ready() -> void:
 	add_theme_constant_override("separation",8)
@@ -93,6 +99,24 @@ func _ready() -> void:
 		b.custom_minimum_size=Vector2(59,32)
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		group_buttons[category]=b
+	add_child(storeys)
+	storeys.hide()
+	var land:=UI.button(storeys,Rect2(),"Lot tools",choose_group.bind("Lot"),15)
+	land.custom_minimum_size=Vector2(89,34)
+	group_buttons["Lot"]=land
+	previous=UI.button(storeys,Rect2(),"−",_change_floor.bind(-1),18)
+	previous.tooltip_text="View one floor below"
+	storey=Label.new()
+	storey.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	storey.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	storey.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	storeys.add_child(storey)
+	following=UI.button(storeys,Rect2(),"+",_change_floor.bind(1),18)
+	following.tooltip_text="View one floor above"
+	for arrow in [previous,following]:arrow.custom_minimum_size=Vector2(33,34)
+	add_storey=UI.button(storeys,Rect2(),"Add floor",_new_floor,14)
+	add_storey.custom_minimum_size=Vector2(83,34)
+	add_storey.tooltip_text="Start an empty floor over the top level"
 	add_child(filters)
 	summary.add_theme_font_size_override("font_size",14)
 	summary.add_theme_color_override("font_color",UI.MINT)
@@ -129,6 +153,51 @@ func _ready() -> void:
 	clear.custom_minimum_size=Vector2(128,44)
 	site.tool_changed.connect(highlight)
 	rebuild()
+
+func _change_floor(step:int) -> void:
+	if site.pending:return
+	if site.iso.eye_view:site.toggle_view()
+	site.go_level(site.draft.level+step)
+
+func _new_floor() -> void:
+	select_catalog("add-storey","")
+	choose_group("Floors")
+
+func _levels() -> void:
+	storeys.visible=layout.has("site")
+	if not storeys.visible:return
+	var level:int=layout.level
+	storey.text="Floor %d"%(level+1)
+	previous.disabled=level==0
+	following.disabled=level>=layout.site.upper.size()
+	add_storey.disabled=not following.disabled or level>=3
+	for key in group_buttons:
+		group_buttons[key].disabled=level>0 and key not in UPPER_GROUPS
+		group_buttons[key].tooltip_text="Available on the ground floor" if group_buttons[key].disabled else ""
+		group_buttons[key].add_theme_color_override("font_disabled_color",Color("7893a8"))
+	if level and group not in UPPER_GROUPS:group="Floors"
+
+func _lot_card(tool:String,id:String,title:String,detail:String) -> void:
+	var card:=UI.button(cards,Rect2(),"",select_catalog.bind(tool,id),15)
+	card.custom_minimum_size.y=58
+	card.tooltip_text=title+"\n"+detail
+	tiles[tool+"/"+id]=card
+	UI.skin(card,Color("173954"),Color("2b526b"),Color("245377"),12)
+	UI.text(card,Rect2(12,6,270,22),title,16,UI.PAPER,750)
+	UI.text(card,Rect2(12,29,270,21),detail,13,UI.GOLD,680)
+
+func _lot_cards() -> void:
+	var level:int=layout.level
+	summary.text="Lay floors and walls anywhere on the lot." if not level else "Build over the shaded floor below. Add stairs from the lower floor."
+	if level<3:_lot_card("stairs","","Build stairs","3 × 8 tiles   ·   $1,000 plus landing")
+	if layout.site.stairs:_lot_card("remove-stairs","","Remove stairs","Select the flight on either floor")
+	_lot_card("strip","","Remove flooring","Drag a rectangle   ·   No refund")
+	if level and level==layout.site.upper.size():_lot_card("remove-storey","","Remove this floor","Includes its stairs   ·   Undo available")
+	if not level:
+		for opt in layout.get("parkingOptions",[]):
+			if opt.slot!="space":continue
+			_lot_card("bay",opt.sku,opt.name,site.cash(opt.priceCents)+"   ·   4 × 8.5 m   ·   Q / E turns")
+	if selected:highlight(selected.tool,selected.id)
 
 func _view_changed(first:bool) -> void:
 	perspective.text="Plan view   ·   V" if first else "First person   ·   V"
@@ -178,7 +247,7 @@ func _filters(enabled:bool) -> void:
 	filters.visible=enabled and group in ["Floors","Walls"]
 	if not filters.visible:return
 	var wall:=group=="Walls"
-	filters.columns=5 if wall else 3
+	filters.columns=3
 	var labels:=WALL_TOOLS if wall else SPACES
 	for key:String in labels:
 		var b:=UI.button(filters,Rect2(),labels[key],_filter.bind(key),13)
@@ -188,7 +257,7 @@ func _filters(enabled:bool) -> void:
 		if key==(wall_tool if wall else space):UI.skin(b,Color("146f73"),UI.MINT,Color("23506a"),9)
 
 func _refresh_shop() -> void:
-	if site.pending:return
+	if site.pending or (site.plan and site.draft.dirty()):return
 	refreshed=true
 	refresh_shop.emit()
 
@@ -200,12 +269,13 @@ func _update_time() -> void:
 
 func set_layout(data: Dictionary) -> void:
 	var first:=layout.is_empty()
-	var previous:=at_rotation
+	var last_rotation:=at_rotation
 	layout=data
+	_levels()
 	site.fit.prepare(data)
 	limits.visible=data.has("objectLimit") and data.has("outdoorLimit")
 	if limits.visible:
-		limits.text="Indoor  %d / %d     ·     Patio  %d / %d"%[data.objects.size(),data.objectLimit,data.outside.size(),data.outdoorLimit]
+		limits.text="Decor  %d / %d"%[data.objects.size(),data.objectLimit] if data.get("level",0) else "Indoor  %d / %d     ·     Patio  %d / %d"%[data.objects.size(),data.objectLimit,data.outside.size(),data.outdoorLimit]
 		limits.add_theme_color_override("font_color",UI.GOLD if data.objects.size()>=data.objectLimit or data.outside.size()>=data.outdoorLimit else UI.PAPER)
 	var opening:Dictionary=data.get("openingChecklist",{})
 	var shop:Dictionary=data.get("equipmentShop",{})
@@ -213,7 +283,7 @@ func set_layout(data: Dictionary) -> void:
 	specials.visible=not shop.is_empty()
 	reload_shop.visible=not shop.is_empty()
 	at_rotation=float(shop.get("refreshAt",0))*.001
-	if at_rotation!=previous:refreshed=false
+	if at_rotation!=last_rotation:refreshed=false
 	_update_time()
 	if opening:
 		var required:Array=opening.items.filter(func(row):return row.level=="required")
@@ -222,6 +292,7 @@ func set_layout(data: Dictionary) -> void:
 		checklist.tooltip_text="Review required, recommended and optional purchases."
 		if first and not opening.ready:group=CHECKLIST
 	if first and not data.width and not opening:group="Patio"
+	if data.has("site") and not data.cells and (first or group==CHECKLIST):group="Floors"
 	offers.clear()
 	var rewards:=0
 	for offer in shop.get("offers",[]):
@@ -236,9 +307,13 @@ func set_layout(data: Dictionary) -> void:
 
 func _budget() -> void:
 	if not layout:return
+	var net_pricing:bool=layout.has("draftVersion") and site.draft.dirty()
 	for tile in cards.get_children():
 		if tile is Offer:tile.set_budget(layout.treasuryCents,layout.width>0)
-		elif tile.has_meta("price"):tile.disabled=tile.get_meta("price")>layout.treasuryCents or (not layout.width and tile.get_meta("interior",true))
+		elif tile.has_meta("price"):
+			# Repainting a pending finish can lower the total even with no cash left.
+			var revisit:bool=net_pricing and tile.get_meta("finish",false)
+			tile.disabled=(not revisit and tile.get_meta("price")>layout.treasuryCents) or (not layout.width and tile.get_meta("interior",true))
 
 func _open_need(row:Dictionary) -> void:
 	if site.pending:return
@@ -357,7 +432,11 @@ func refresh() -> void:
 		else:
 			UI.skin(b,Color("13334c"),Color("386481"),Color("225275"))
 			for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(state,UI.PAPER)
+			if b.disabled:b.add_theme_color_override("font_disabled_color",Color("7893a8"))
 	scroll.scroll_vertical=0
+	if query.is_empty() and group=="Lot":
+		_lot_cards()
+		return
 	var need:Dictionary={}
 	if query.is_empty() and group==CHECKLIST:
 		for row in layout.get("openingChecklist",{}).get("items",[]):
@@ -367,6 +446,7 @@ func refresh() -> void:
 			return
 	var rotating:=query.is_empty() and group==ROTATION
 	var subset:=choices.filter(func(entry):
+		if layout.get("level",0) and entry.category not in UPPER_GROUPS:return false
 		if query:
 			var terms:String=entry.caption+" "+entry.category+" "+entry.id+" "+str(entry.item.get("tier",""))
 			if entry.tool=="floor":terms+=" "+str(entry.item.get("spaceType",""))
@@ -374,7 +454,7 @@ func refresh() -> void:
 			return terms.to_lower().contains(query)
 		if need:return entry.tool=="object" and entry.id in need.definitionIds
 		if rotating:return entry.tool=="object" and offers.get(entry.id,[]).size()>1
-		if group=="Walls":return entry.tool=="wall"
+		if group=="Walls":return entry.tool==("erase" if wall_tool=="erase" else "wall")
 		if group=="Floors" and space:return entry.tool=="floor" and entry.item.get("spaceType")==space
 		return entry.category==group)
 	if rotating:
@@ -389,9 +469,12 @@ func refresh() -> void:
 		summary.text="%s   ·   %d / %d   ·   %s"%[need.label,need.have,need.need,LEVELS[need.level]]
 	elif rotating:
 		summary.text="New offers every 8 hours. One of each Epic per rotation. Legendary gear comes from shift rewards."
-	elif query=="" and group=="Walls":summary.text="Click a grid edge to add an opening" if wall_tool in OPENINGS else "Drag along a grid edge to draw a wall"
-	elif query=="" and group=="Floors":summary.text="Drag a rectangle to replace the tiles"
+	elif query=="" and group=="Walls":summary.text="Drag over a partition to erase it" if wall_tool=="erase" else "Click an edge for an opening" if wall_tool in OPENINGS else "Shift-click to paint a room"
+	elif query=="" and group=="Floors":
+		summary.text="Drag a rectangle or Shift-click a room"
+		if layout.has("site"):summary.text+=". New tiles add "+site.cash(layout.lot.buildRate)+" each."
 	elif query=="" and group=="Patio":summary.text="Click to choose a style" if site.iso.eye_view else "Click for styles or drag for the base style"
+	if query=="" and group=="Decor" and layout.get("level",0):summary.text="Upstairs decor   ·   Standard pieces only"
 	if selected:highlight(selected.tool,selected.id)
 	_budget()
 
@@ -453,9 +536,14 @@ func add_card(entry: Dictionary) -> void:
 	var upkeep: int=scores.get("upkeepCents",item.get("upkeepCents",0))
 	var detail: String=("From " if patio else "")+site.cash(price)+suffix
 	if upkeep>0:detail+="    ·    "+site.cash(upkeep)+" / month"
+	if entry.tool=="erase":
+		price=0
+		detail="Free removal"
+		stats="Drag along an interior wall"
 	var tile:=UI.button(cards,Rect2(),"",entry.callback)
 	tiles[entry.tool+"/"+entry.id]=tile
 	tile.set_meta("price",price)
+	tile.set_meta("finish",entry.category in ["Walls","Floors"])
 	tile.set_meta("interior",not patio)
 	tile.custom_minimum_size.y=98 if pit else 78
 	UI.skin(tile,Color("173954"),Color("2b526b"),Color("245377"),12)

@@ -3,6 +3,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Parcels=preload("res://scripts/parcel_picker.gd")
+const Realty=preload("res://scripts/street_realty.gd")
 const Builder=preload("res://scripts/home_builder.gd")
 const Finance=preload("res://scripts/home_finance.gd")
 const Visits=preload("res://scripts/home_visits.gd")
@@ -21,6 +22,8 @@ const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT=HORIZONTAL_ALIGNMENT_RIGHT
 
 signal closed(refresh:bool)
+signal route_requested(place:Dictionary,region:String)
+signal tour_requested(data:Dictionary)
 var ui
 var game
 var region_id:String
@@ -53,7 +56,9 @@ var spawning_at_bed:=false
 var show_directory:=false
 var remote_shop:=false
 var street_offer:Dictionary={}
-const AREAS:={"city":"City","suburb":"Suburbs","country":"Country"}
+var unit_floor:=0
+const PROPERTY_TYPES:={"all":"All","studio":"Flats","house":"Houses","plot":"Land"}
+var property_filter:="all"
 
 func setup(host,region:String,crossing:Dictionary={}) -> void:
 	ui=host
@@ -120,12 +125,35 @@ func refresh(message:="") -> void:
 func query() -> String:
 	var url:=PATH+"?regionId="+region_id.uri_encode()
 	if street_offer:return url+"&lot=%d&shape=%s"%[street_offer.lot,street_offer.shape]
-	return url+("&area="+area.uri_encode() if area else "")
+	return url+"&city=true"
 
-func choose_area(next:String) -> void:
-	if loading or busy or next==area:return
-	area=next
-	refresh()
+func city_market() -> bool:
+	return street_offer.is_empty()
+
+func listing_key(entry:Dictionary) -> String:
+	if state.has("cityListings") and not entry.has("listingId"):return entry.parcel.id
+	return entry.id
+
+func comparisons() -> Array:
+	if state.has("cityListings"):
+		var choices:Array=state.cityListings.duplicate()
+		if state.home and state.home.tenure!="family" and state.home.regionId==region_id:
+			choices.push_front(state.home)
+		if property_filter!="all":
+			choices=choices.filter(func(p):return property_kind(p)==property_filter)
+		return choices
+	return quoted if quoted else state.listings
+
+static func property_kind(listing:Dictionary) -> String:
+	var id:String=listing.get("listingId",listing.get("id",""))
+	if id in ["studio","loft"]:return "studio"
+	return "plot" if id=="plot" else "house"
+
+func choose_type(next:String) -> void:
+	if loading or busy or next==property_filter:return
+	property_filter=next
+	selected=""
+	show_page("market")
 
 func loaded(ok:bool,result:Dictionary,_code:int,message:String) -> void:
 	if not is_inside_tree() or busy:return
@@ -150,11 +178,19 @@ func loaded(ok:bool,result:Dictionary,_code:int,message:String) -> void:
 			status.text="This district needs a newer server to show street listings."
 			return
 		parcel=state.streetParcel
-		selected=street_offer.listingId
+		if street_offer.get("revision") and street_offer.revision!=parcel.get("revision"):
+			status.text="This street has changed. Check the sale sign for the latest listing."
+			return
+		selected=parcel.get("sharedModel",street_offer.listingId)
+		unit_floor=0
+		if parcel.get("availableUnits",[]):
+			unit_floor=int(parcel.availableUnits.front())
+			for floor_number in parcel.availableUnits:
+				if int(floor_number)==int(street_offer.get("apartmentFloor",0)):unit_floor=int(floor_number)
 	if address:
 		var owner_id:=address
 		address=""
-		enter(false,{},owner_id)
+		enter(false,owner_id)
 		return
 	if previous and not state.home:
 		return_to_listing()
@@ -195,19 +231,23 @@ func show_page(section:String) -> void:
 func comparison() -> void:
 	var pad:Panel=ui.panel(page,Rect2(39,115,810,704),WHITE,38,true)
 	ui.label(pad,Rect2(30,12,746,62),parcel.address if street_offer else "Compare homes",25,INK,860)
-	controls.areas={}
-	var start:=249
-	for id in ([] if street_offer else AREAS.keys()):
-		var width:=87 if id=="city" else 115
-		var button:Button=ui.button(pad,Rect2(start,19,width,47),AREAS[id],choose_area.bind(id),INK if area==id else PALE,WHITE if area==id else MID,17)
-		controls.areas[id]=button
+	controls.types={}
+	var start:=245
+	for id in ([] if street_offer else PROPERTY_TYPES.keys()):
+		var width:=92 if id=="house" else 75
+		var button:Button=ui.button(pad,Rect2(start,19,width,47),PROPERTY_TYPES[id],choose_type.bind(id),INK if property_filter==id else PALE,WHITE if property_filter==id else MID,17)
+		controls.types[id]=button
 		start+=7+width
 	if not street_offer and state.home and state.home.tenure!="family":
 		controls.mine=ui.button(pad,Rect2(595,19,187,47),"      My home",my_home,MINT,SEA,18,"home")
-		controls.mine.tooltip_text=state.home.name+"   ·   "+AREAS[state.home.get("area","suburb")]+"   ·   "+state.home.regionName
+		controls.mine.tooltip_text=state.home.name+"   ·   "+state.home.get("address",state.home.regionName)
 		if selected.is_empty() and state.home.regionId==region_id:selected=state.home.listingId
+	elif not street_offer and state.get("familyRate"):
+		controls.family=ui.button(pad,Rect2(595,19,187,47),"Live with family",review.bind("family",state.listings[0]),MINT,SEA,18)
 	if street_offer:
-		ui.label(pad,Rect2(28,75,748,56),"%s    ·    %.2f acres    ·    %s    ·    %s"%[parcel.name,parcel.acres,AREAS[area],street_offer.title],19,SEA,780)
+		ui.label(pad,Rect2(28,75,748,56),"%s    ·    %.2f acres    ·    %s"%[parcel.name,parcel.acres,street_offer.title],19,SEA,780)
+	elif state.has("cityListings"):
+		ui.label(pad,Rect2(28,75,748,56),"Nearest available addresses by size    ·    See all listings in Maps",17,SEA,780)
 	elif state.get("parcelSizes",[]):
 		var title:="Change lot    ·    "+Parcels.caption(parcel) if parcel else "Choose a vacant lot & size    ·    Standard lot prices shown"
 		controls.parcel=ui.button(pad,Rect2(22,80,766,50),title,open_lots,MINT if parcel else GOLD,INK,18)
@@ -220,15 +260,20 @@ func comparison() -> void:
 	var stack:=VBoxContainer.new()
 	stack.add_theme_constant_override("separation",8)
 	comparison_list.add_child(stack)
-	for entry in (quoted if quoted else state.listings):
+	var choices:=comparisons()
+	if not choices:
+		ui.label(pad,Rect2(30,234,746,64),"No matching addresses available in this region.",20,MID,700,CENTER)
+		return
+	for entry in choices:
 		var listing:Dictionary=state.home if is_home(entry) else entry
 		var row:Button=ui.button(stack,Rect2(),"",select.bind(listing),PALE,INK,17,"",20)
 		row.custom_minimum_size=Vector2(758,88)
-		rows[listing.id]=row
+		rows[listing_key(listing)]=row
 		Art.place(row,Rect2(4,5,115,78),listing)
 		ui.label(row,Rect2(122,9,211,36),listing.name,20,INK,850)
 		var detail:="%d × %d tiles"%[listing.width,listing.height]
 		if is_home(listing):detail+="   ·   "+("Owned" if state.home.tenure=="own" else "Renting")
+		elif state.has("cityListings"):detail=listing.parcel.name
 		elif listing.id=="plot":detail+="   ·   Land"
 		elif listing.get("floorCount",1)>1:detail+="   ·   %d floors"%listing.floorCount
 		ui.label(row,Rect2(122,44,220,32),detail,16,SEA,730)
@@ -236,12 +281,12 @@ func comparison() -> void:
 		ui.label(row,Rect2(456,0,143,88),cash(listing.priceCents),19,INK,800,CENTER)
 		ui.label(row,Rect2(607,0,118,88),"%d / type"%listing.bonusSlots,17,SEA,790,CENTER)
 		UI.mark(row,"check",726,32,24,SEA)
-	if selected not in rows:selected=state.listings[0].id
+	if selected not in rows:selected=listing_key(choices[0])
 	comparison_selection()
 	comparison_list.ensure_control_visible.call_deferred(rows[selected])
 
 func open_lots() -> void:
-	if busy or loading or is_instance_valid(picker):return
+	if busy or loading or street_offer or is_instance_valid(picker):return
 	page.hide()
 	controls.back.hide()
 	status.hide()
@@ -250,19 +295,24 @@ func open_lots() -> void:
 	picker.closed.connect(lot_chosen)
 	picker.setup(game.api,region_id,state.listings[0].regionName,area,state.parcelSizes,selected,"market",parcel)
 
-func lot_chosen(next:Dictionary,listings:Array) -> void:
+func lot_chosen(next:Dictionary,_listings:Array) -> void:
+	var columns:=int(picker.data.cols) if next else 0
 	picker=null
 	page.show()
 	status.show()
 	controls.back.show()
-	if next:
-		parcel=next
-		quoted=listings
-		show_page("market")
 	controls.parcel.grab_focus()
+	if not next:return
+	var place:=Realty.pin(next,selected,columns)
+	if remote_shop:
+		route_requested.emit(place,region_id)
+	else:
+		game.phone_services.plan(place,region_id)
+		game.step_outside("",region_id)
 
 func my_home() -> void:
-	var reset:=not parcel.is_empty()
+	var reset:=not parcel.is_empty() or property_filter!="all"
+	property_filter="all"
 	parcel={}
 	quoted=[]
 	if state.home.regionId!=region_id or state.home.get("area","suburb")!=area:
@@ -284,14 +334,15 @@ func return_to_listing() -> void:
 	refresh()
 
 func comparison_selection() -> void:
-	for listing in (quoted if quoted else state.listings):
-		if listing.id==selected:select(state.home if is_home(listing) else listing)
+	for listing in comparisons():
+		if listing_key(listing)==selected:select(state.home if is_home(listing) else listing)
 
 func is_home(listing:Dictionary) -> bool:
+	if state.has("cityListings"):return listing.has("listingId")
 	return not parcel and state.home and state.home.listingId==listing.id and state.home.regionId==listing.regionId and state.home.get("area","suburb")==area
 
 func select(listing:Dictionary) -> void:
-	selected=listing.id
+	selected=listing_key(listing)
 	for key in rows:
 		var on:bool=key==selected
 		UI.skin(rows[key],MINT if on else PALE,SEA if on else Color.TRANSPARENT,Color("c5f0ed"),20)
@@ -299,7 +350,7 @@ func select(listing:Dictionary) -> void:
 	if is_instance_valid(details):
 		details.hide()
 		details.queue_free()
-	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour"]:controls.erase(key)
+	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour","route","unit"]:controls.erase(key)
 	details=ui.panel(page,Rect2(872,115,689,704),WHITE,38,true)
 	var active:=is_home(listing)
 	if controls.has("mine"):controls.mine.visible=not active
@@ -307,10 +358,14 @@ func select(listing:Dictionary) -> void:
 	Art.place(scene,Rect2(347,12,286,194),listing)
 	var badge:String=listing.regionName.to_upper()
 	if active:badge="YOUR RENTAL" if state.home.tenure=="rent" else "YOUR HOME"
+	if active and state.home.has("apartmentFloor"):badge+="   ·   UNIT %d01"%(int(state.home.apartmentFloor)+1)
 	ui.label(scene,Rect2(23,17,335,31),badge,15,SEA,880)
 	ui.label(scene,Rect2(22,47,329,50),listing.name,30,INK,860)
 	var description:String=listing.description
-	if active and state.home.get("address",""):description=state.home.address+"\n"+listing.regionName+"  ·  "+AREAS[area]
+	if active and state.home.get("address",""):description=state.home.address+"\n"+listing.regionName
+	elif state.has("cityListings"):
+		description=listing.address+"\n"+listing.parcel.name
+		if listing.parcel.get("availableUnits"):description+="  ·  %d units open"%listing.parcel.availableUnits.size()
 	line(scene,Rect2(24,95,318,109),description,17)
 	var land:Dictionary=listing.get("parcel",parcel)
 	if not land and state.get("parcelSizes",[]):land=state.parcelSizes[0]
@@ -324,15 +379,31 @@ func select(listing:Dictionary) -> void:
 	if active:residence()
 	else:terms(listing)
 
+func current_unit() -> int:
+	return unit_floor if street_offer and selected in ["studio","loft"] else 0
+
+func next_unit(listing:Dictionary) -> void:
+	if busy or loading or is_instance_valid(prompt) or not current_unit():return
+	var available:=PackedInt32Array(parcel.availableUnits)
+	unit_floor=available[(available.find(unit_floor)+1)%available.size()]
+	select(listing)
+
 func terms(listing:Dictionary) -> void:
-	ui.label(details,Rect2(39,342,373,41),"Living here",24,INK,830)
-	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
-	controls.tour.tooltip_text="Walk through the empty home for free"
+	if current_unit() and parcel.availableUnits.size()>1:
+		controls.unit=ui.button(details,Rect2(39,341,373,45),"Unit %d01   ·   Next available  ›"%(current_unit()+1),next_unit.bind(listing),MINT,INK,18)
+		controls.unit.tooltip_text="Choose which apartment to tour, rent or buy."
+	else:
+		ui.label(details,Rect2(39,342,373,41),"Unit %d01"%(current_unit()+1) if current_unit() else "Living here",24,INK,830)
+	if street_offer and listing.id!="plot":
+		controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
+		controls.tour.tooltip_text="Walk in through the front door, then return to this sign to buy or rent."
 	var info:="Renters can place rugs and furniture. Owners can edit walls, floors and switches."
 	if not listing.rentCents:info="Empty lot. Lay floors ($1–$5 per tile) and draw walls in Build."
 	if state.get("construction",{}).has("stairsCents"):
 		var lead:="Renters can place rugs and furniture." if listing.rentCents else "Empty lot. Flooring costs $1–$5 per tile."
 		info="%s Owners can build up to %d floors. Stairs cost %s per flight."%[lead,state.construction.maxFloors,cash(state.construction.stairsCents)]
+	if property_kind(listing)=="studio":
+		info="Take the shared stairs to your flat. Furnish it as a renter or edit the interior as an owner."
 	line(details,Rect2(39,381,608,60),info)
 	if state.home and state.home.tenure!="family":
 		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
@@ -340,6 +411,13 @@ func terms(listing:Dictionary) -> void:
 		if not street_offer:controls.manage=ui.button(details,Rect2(442,457,213,48),"Current home",my_home,PALE,INK,17)
 	else:
 		line(details,Rect2(39,441,608,76),"Placed furniture improves your stats at work. Sell later for 90% of the purchase price, less any remaining loan.",17,SEA)
+	if not street_offer:
+		line(details,Rect2(39,530,608,78),"Walk up to the For Sale sign at the address to review terms and move in.",18,SEA)
+		if state.has("cityListings"):
+			controls.route=ui.button(details,Rect2(33,619,622,58),"Route to sale sign",city_route.bind(listing),LIME,INK,19)
+		elif state.get("parcelSizes",[]):
+			controls.route=ui.button(details,Rect2(33,619,622,58),"Find an address on the map",open_lots,LIME,INK,19)
+		return
 	var financed:bool=listing.has("terms")
 	var count:=1+int(financed)+int(bool(listing.rentCents))
 	var w:=floori(636./count)-12
@@ -384,7 +462,9 @@ func residence() -> void:
 	if residents>1:note="Each of %d residents gets the share shown above, even when the others are offline."%residents
 	if state.get("livesElsewhere",false):note="You live elsewhere. Sleep here to move back and use this home’s bonuses."
 	line(details,Rect2(37,435,615,59),note,17)
-	if not remote_shop:
+	if home.get("cityLot"):
+		controls.route=ui.button(details,Rect2(33,503,623,60),"Route to my home",city_route.bind(home),LIME,INK,19)
+	elif not remote_shop:
 		controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
 		controls.build=ui.button(details,Rect2(222,503,434,60),"Furniture, rugs & garden" if rental else "Build home & garden",enter.bind(true),LIME,INK,19)
 		if not rental and home.get("floorCount",1)<state.get("construction",{}).get("maxFloors",1):
@@ -416,19 +496,21 @@ func date(ms:float) -> String:
 	return "%s %d, %d"%[ui.MONTHS[day.month-1],day.day,day.year]
 
 func tour() -> void:
+	if not street_offer or busy or loading or selected=="plot":return
 	new_page()
 	loading=true
-	status.text="Opening tour…"
-	game.api.get_json(query()+"&preview="+selected.uri_encode()+("&shape="+parcel.shape if parcel and not street_offer else ""),tour_loaded)
+	status.text="Preparing the front door…"
+	var floor_query:="&apartmentFloor=%d"%current_unit() if current_unit() else ""
+	game.api.get_json(query()+"&preview="+selected.uri_encode()+floor_query,tour_loaded)
 
 func tour_loaded(ok:bool,result:Dictionary,_code:int) -> void:
 	if not is_inside_tree() or busy:return
 	loading=false
-	if not ok or not result.get("preview") or not result.get("home") or result.home.listingId!=selected:
+	if not ok or not result.get("preview") or not result.get("home") or result.home.listingId!=selected or not result.get("tourSite") or not tour_requested.has_connections():
 		show_page("market")
 		status.text=result.get("error",{}).get("message","This tour is unavailable right now.")
 		return
-	enter(false,result)
+	tour_requested.emit(result)
 
 func open_directory() -> void:
 	if loading:show_directory=true
@@ -469,6 +551,9 @@ func visit_friend(owner_id:String) -> void:
 			return
 
 func choose_route(home:Dictionary,owner_id:String,direct:Callable) -> void:
+	if home.get("cityLot"):
+		city_route(home)
+		return
 	var car=game.get("car_context")
 	if game.get("current_home_id")==owner_id:
 		direct.call()
@@ -478,17 +563,23 @@ func choose_route(home:Dictionary,owner_id:String,direct:Callable) -> void:
 		game.choose_trip({"kind":"home","regionId":home.regionId,"name":home.name,"id":home.siteId,"ownerId":owner_id},direct)
 	else:direct.call()
 
+func city_route(listing:Dictionary) -> void:
+	var place:Dictionary=listing.parcel
+	var target:={"id":place.id,"lot":place.lot,"name":place.address,"x":place.sign[0],"z":place.sign[1],"revision":place.revision}
+	if remote_shop:route_requested.emit(target,listing.regionId)
+	else:game.open_city(listing.regionId,{"lot":int(place.lot)})
+
 func enter_friend(owner_id:String) -> void:
 	close_visits()
 	returning_to_visits=true
-	enter(false,{},owner_id)
+	enter(false,owner_id)
 
 func enter_address(owner_id:String) -> void:
 	arrived_from_street=true
 	if loading:address=owner_id
-	else:enter(false,{},owner_id)
+	else:enter(false,owner_id)
 
-func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
+func enter(editing:bool,owner_id:="") -> void:
 	if busy or is_instance_valid(builder):return
 	if not Builder.Room.available():
 		if is_instance_valid(arriving_street):arriving_street.queue_free()
@@ -496,9 +587,6 @@ func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
 		status.text="The 3D home files are missing. Repair the installation before entering."
 		return
 	page.hide()
-	if preview:
-		open_room(editing,preview,{})
-		return
 	if owner_id.is_empty():owner_id=game.bootstrap.character.id
 	busy=true
 	status.text="Opening the door…"
@@ -543,9 +631,9 @@ func open_room(editing:bool,data:Dictionary,session:Dictionary,prepared=null) ->
 	controls.back.hide()
 	builder=Builder.new(prepared)
 	UI.place(self,builder,Rect2(0,0,1600,900))
-	builder.closed.connect(returned.bind(session.is_empty(),session.get("access","owner")!="owner"))
+	builder.closed.connect(returned.bind(session.get("access","owner")!="owner"))
 	builder.manage_visits.connect(open_visits)
-	builder.setup(game,data,editing,session.is_empty(),session)
+	builder.setup(game,data,editing,false,session)
 	if builder.view.live_address:
 		frontage=preload("res://scripts/home_frontage.gd").new()
 		builder.add_child(frontage)
@@ -553,7 +641,7 @@ func open_room(editing:bool,data:Dictionary,session:Dictionary,prepared=null) ->
 		frontage.setup(builder,arriving_street)
 		arriving_street=null
 
-func returned(latest:Dictionary,touring:bool,guest:bool) -> void:
+func returned(latest:Dictionary,guest:bool) -> void:
 	var street:bool=builder.to_street
 	var owner_id:String=builder.owner_id
 	var message:String=builder.end_message
@@ -574,9 +662,6 @@ func returned(latest:Dictionary,touring:bool,guest:bool) -> void:
 	controls.back.show()
 	status.show()
 	game.status_label=status
-	if touring:
-		show_page("market")
-		return
 	if not guest:
 		changed=changed or latest.version!=state.version or latest.cashCents!=state.cashCents
 		state=latest
@@ -610,7 +695,7 @@ func ledger() -> void:
 	if storage:
 		var placed:=Builder.Draft.pieces(Builder.Draft.split(state.home.layout)).size() if state.home and state.home.tenure!="family" else 0
 		heading="%d stored    ·    %d placed    ·    %d total limit"%[state.inventory.size(),placed,state.storageLimit]
-		subtitle="Place stored pieces to activate bonuses. Sell all but Legendary rewards for half price."
+		subtitle="Place pieces to activate bonuses. Included furnishings stay with the home. Personal purchases resell for half price."
 		var copies:={}
 		for item in state.inventory:
 			if not copies.has(item.definitionId):copies[item.definitionId]=[]
@@ -623,10 +708,11 @@ func ledger() -> void:
 			ui.label(row,Rect2(23,37,350,26),grade.grade(item),16,grade.tint(item),780)
 			ui.label(row,Rect2(384,0,245,70),"+%s %s"%[item.bonus,item.stat.capitalize()] if item.bonus else "Decorative",18,SEA,730)
 			ui.label(row,Rect2(633,0,189,70),"%d stored"%copies[item.id].size(),18,MID,700,RIGHT)
-			if item.get("rewardOnly",false):
-				ui.label(row,Rect2(856,0,274,70),"Shift reward",18,MID,780,RIGHT)
+			var personal:Array=copies[item.id].filter(func(id):return not id.begins_with("deed-"))
+			if item.get("rewardOnly",false) or not personal:
+				ui.label(row,Rect2(856,0,274,70),"Shift reward" if personal else "Included with home",18,MID,780,RIGHT)
 				continue
-			var sell:Button=ui.button(row,Rect2(856,10,274,50),"Sell one   ·   "+cash(floori(item.priceCents*.5)),review.bind("sell-item",item,copies[item.id][0]),WHITE,CORAL)
+			var sell:Button=ui.button(row,Rect2(856,10,274,50),"Sell one   ·   "+cash(floori(item.priceCents*.5)),review.bind("sell-item",item,personal[0]),WHITE,CORAL)
 			controls[item.id]=sell
 	else:
 		for event in state.get("history",[]):
@@ -649,17 +735,24 @@ func ledger_row(stack:VBoxContainer) -> Panel:
 func review(action:String,item:Dictionary,item_id:="") -> void:
 	if busy or is_instance_valid(prompt):return
 	var payload:={"action":action,"version":state.version,"regionId":region_id,"area":area}
-	if action in ["rent","buy","loan"] and state.get("parcelSizes",[]):
-		if not parcel and not is_home(item):
-			open_lots()
-			return
-		var choice:Dictionary=state.home.parcel if is_home(item) else parcel
+	if action in ["rent","buy","loan"]:
+		var tenant:bool=action!="rent" and is_home(item) and state.home.tenure=="rent"
+		if not tenant and (not street_offer or not parcel or parcel.lot!=street_offer.lot or parcel.shape!=street_offer.shape):return
+		var choice:Dictionary=state.home.parcel if tenant else parcel
 		payload.parcel={"lot":choice.lot,"shape":choice.shape}
+		if choice.has("revision"):payload.parcel.revision=choice.revision
+		if tenant and choice.has("revision") and state.home.get("apartmentFloor"):payload.apartmentFloor=state.home.apartmentFloor
+		if not tenant and current_unit():payload.apartmentFloor=current_unit()
 	var amount:=0
 	var note:=""
 	var title:=""
 	var confirm:=""
 	match action:
+		"family":
+			payload.area="suburb"
+			title="Move in with family?"
+			confirm="Move in"
+			note="Your parents have a furnished house. You’ll contribute %d%% of your shift income while living there. Personal furniture stays in storage. Find their address in Maps."%state.familyRate
 		"rent":
 			payload.listingId=item.id
 			title="Rent "+item.name+"?"
@@ -690,6 +783,7 @@ func review(action:String,item:Dictionary,item_id:="") -> void:
 			confirm="End lease" if action=="move-out" else "Sell home"
 			amount=int(item.saleCents)
 			note="Your layout will be lost. All furniture goes into storage and its bonuses stop until placed again."
+			if item.get("cityLot"):note="Your layout and keys will be lost. The original furnishings stay at this address. Personal furniture goes into storage."
 			if item.get("loan"):note+=" Proceeds shown include a deduction of "+cash(item.loan.balanceCents)+" to clear your loan."
 			if action=="move-out":note+=" Rent already paid won’t be refunded."
 		"sell-item":
@@ -704,15 +798,16 @@ func review(action:String,item:Dictionary,item_id:="") -> void:
 			payload.move=true
 			amount+=int(state.home.saleCents)
 			note+="\n"+("Sell your current home for "+cash(state.home.saleCents)+" net." if state.home.tenure=="own" else "Your current lease ends without a refund.")
-			note+=" Old layout and keys are lost. Pieces move with you or go into storage."
+			note+=" Old layout and keys are lost. Original furnishings stay there and personal pieces go to storage." if state.home.get("cityLot") else " Old layout and keys are lost. Pieces move with you or go into storage."
 	if int(state.cashCents)+amount<0:return
 	payload.expectedCents=amount
 	page.hide()
 	status.text=""
 	prompt=ui.panel(self,Rect2(408,83,784,732),WHITE,42,true)
 	ui.label(prompt,Rect2(46,31,692,57),title,34,INK,860)
-	var subtitle:String=item.regionName+"   ·   "+AREAS[area]+"   ·   Your work region stays the same." if action!="sell-item" else "Furniture storage"
+	var subtitle:String=item.regionName+"   ·   Your work region stays the same." if action!="sell-item" else "Furniture storage"
 	if payload.has("parcel"):subtitle=item.regionName+"   ·   "+Parcels.caption(state.home.parcel if is_home(item) else parcel)
+	if payload.has("apartmentFloor"):subtitle="Unit %d01   ·   %s"%[int(payload.apartmentFloor)+1,state.home.address if is_home(item) else parcel.address]
 	ui.label(prompt,Rect2(48,90,688,33),subtitle,18,SEA,740)
 	line(prompt,Rect2(48,130,688,270),note,18)
 	var bill:Panel=ui.panel(prompt,Rect2(38,424,708,185),PALE,26)
@@ -748,5 +843,6 @@ func submitted(ok:bool,result:Dictionary,code:int) -> void:
 		controls.back.disabled=true
 		status.text="Updating your address…"
 		closed.emit(true)
+	elif ok and city_market():refresh(result.get("notice",""))
 	elif ok:loaded(true,result,code,"")
 	else:refresh(result.get("error",{}).get("message","Couldn’t confirm the change. Check Activity."))

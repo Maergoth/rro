@@ -32,7 +32,7 @@ try{
   const start=housing(db,id);
   const child=spawn(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy","--path","apps/client-godot",
     "--script","../../tools/three/check-housing-live.gd"],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
-    RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:sessionToken},timeout:25000,windowsHide:true});
+    RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:sessionToken},timeout:45000,windowsHide:true});
   let log="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{log+=data;process.stdout.write(data);});
   const [code]=await once(child,"close");

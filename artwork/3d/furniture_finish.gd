@@ -82,7 +82,10 @@ void fragment(){
 	vec3 v=top?vec3(0.,0.,1.):vec3(0.,-1.,0.);
 	float distance_m=abs(PROJECTION_MATRIX[3].w)<.5?length(VERTEX):1800./(abs(PROJECTION_MATRIX[1].y)*VIEWPORT_SIZE.y);
 	float visibility=1.-smoothstep(2.4,6.0,distance_m);
-	float matte=finish;
+	// Keep the broad response after the small grain has faded out. Brass
+	// fittings and glazed accents retain a highlight across the dining room.
+	float matte=kind==1?.74:kind==2?(alloy?.36:.44):kind==3?.9:kind==4?.52:kind==5?.37:finish;
+	float cavity=0.;
 	float grain=0.;
 	if(visibility>.001){
 		// Only turn the timber on narrow upright pieces. A wide tabletop
@@ -103,10 +106,10 @@ void fragment(){
 			vec2 f=vec2(.72,.39);
 			float rings=textureGrad(timber,uv*f+.28,du*f,dv*f).b-.55;
 			base*=1.+rings*vec3(.31,.38,.42)*visibility;
-			strength=.36;tint=.46;matte=.69;
+			strength=.36;tint=.46;
 		}else if(kind==2){
 			data=textureGrad(steel,uv,du,dv).rgb;
-			strength=.21;tint=.34;matte=alloy?.36:.46;
+			strength=.21;tint=.34;
 			if(steel_grade>0){
 				// Keep the fine directional milling in the highlight without
 				// turning a broad panel's reflected image into rippled water.
@@ -116,13 +119,12 @@ void fragment(){
 			}
 		}else if(kind==3){
 			data=textureGrad(woven,uv,du,dv).rgb;
-			strength=.57;tint=.51;matte=.87;
+			strength=.57;tint=.51;
 		}else{
 			if(kind==4)data=textureGrad(honed,uv,du,dv).rgb;
 			else if(kind==0)data=textureGrad(resin,uv,du,dv).rgb;
 			else data=textureGrad(glazed,uv,du,dv).rgb;
 			strength=kind==4?.26:.12;tint=kind==0?.06:.13;
-			if(kind!=0)matte=.34;
 			if(kind==4){
 				// Veins are pigment below the polish, not etched grooves.
 				float vein=1.-smoothstep(.0,.038,abs(data.b-.49));
@@ -131,7 +133,8 @@ void fragment(){
 		}
 		float fleck=(data.b-.55)*visibility;
 		base*=1.+fleck*tint;
-		matte=mix(finish,matte,visibility)-fleck*.19;
+		matte-=fleck*.19;
+		if(kind==1 || kind==3)cavity=max(-fleck,0.)*.23;
 #ifdef NORMALS
 		vec2 grad=(data.rg-vec2(128./255.))*2.;
 		mat3 basis=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
@@ -140,12 +143,11 @@ void fragment(){
 #endif
 	}
 	ALBEDO=base;
-	METALLIC=metal;
-	// Cloth, timber and dining surfaces keep their grain without taking on
-	// the adjacent cutlery's highlight or entering the glossy material pass.
-	bool porous=kind==1 || kind==3 || (dining && !alloy && steel_grade==0);
+	AO=1.-cavity;
+	METALLIC=kind==2?max(.46,metal):metal;
+	bool porous=kind==1 || kind==3 || (kind==0 && dining && !alloy && steel_grade==0);
 	ROUGHNESS=clamp(matte,porous?.72:.25,1.);
-	SPECULAR=porous?.16:.5;
+	SPECULAR=porous?.16:kind==4?.27:.46;
 	polish_steel(steel_grade,grain,METALLIC,ROUGHNESS);
 	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }

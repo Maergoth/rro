@@ -148,16 +148,23 @@ func run() -> void:
 	lens.rotation=Vector3(-.28,.12,0.)
 	_refresh()
 	var home:=lens.global_transform
+	view.street_canopy=Node3D.new()
+	view.viewport_3d.add_child(view.street_canopy)
 	for n in range(1,9):
+		# A roof already hidden by another cutaway stays hidden afterwards.
+		var was_visible:=n!=3
+		view.street_canopy.visible=was_visible
 		_open(_task(n))
 		var board:Balance=activity_window.workspace
 		if not is_instance_valid(board) or board.bare or board.pieces.size()!=n:return fail("Wrong load %d"%n)
 		if activity_window.panel.visible or activity_window.shade.visible:return fail("Popup still covers physical tray")
 		board._process(.5)
 		if not lens.basis.z.is_equal_approx(Vector3.UP):return fail("Camera didn't pivot above tray")
+		if view.street_canopy.visible:return fail("Retained restaurant roof above tray")
 		for i in n:
 			if not board._valid(i):return fail("Invalid starting grid for %d"%n)
 		activity_window.close()
+		if view.street_canopy.visible!=was_visible:return fail("Roof state changed after tray")
 		if not lens.global_transform.is_equal_approx(home) or current_floor.has_meta("overhead_grill"):return fail("Camera not restored")
 		if not view.actors.worker.serving.visible:return fail("Normal carry not restored")
 	for plates in [1,2]:

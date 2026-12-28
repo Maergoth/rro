@@ -8,35 +8,22 @@ const FLEET := ["puddlejumper-city-car","courier-hatchback","vintage-station-wag
 const BRICK := ["b4765c","c79063","d4b993","b5c7bb","a6634c","dcb884"]
 const AWNING := ["b14946","327167","366987","de9746"]
 const LEAVES := ["699753","60956f","97aa54","588466","76a655"]
-const INK := "374953"
-const STONE := "c7c4ad"
-const CREAM := "fff0c4"
-const WOOD := "926244"
 const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const Tag=Surfaces.Tag
+const INK := "374953"+Tag.METAL
+const STONE := "c7c4ad"+Tag.PAVING
+const CREAM := "fff0c4"
+const WOOD := "926244"+Tag.WOOD
 const Radiance=preload("res://scripts/street_radiance.gd")
-const FINISHES:={"96b96c":0,"6e8e55":0,"6d9c56":0,"72a45b":0,"71894b":0,"658349":0,
-	"85a856":0,"96ae5c":0,"90aa4e":0,"c7c4ad":1,"b8bda7":1,"a8a38c":1,"c8bda4":1,
-	"545d67":2,"59616a":2,"926244":4,"d6c399":7,
-	"644638":14,"715543":14,"74523d":14,"57463b":14,"86523e":4,
-	"263c46":9,"e3ac5b":9,"374953":9,"bf6043":5,"405066":6,
-	"ad5c49":8,"b56c50":8,"40606c":-2,"4d7181":-2,"557987":-2,"4c626e":-2}
+const WINDOWS:=["4d7181","557987","4c626e"]
 
-static func surface_kind(tone:String,foliage:bool,index:int) -> int:
-	if tone=="ffda81" or (tone in ["4d7181","557987","4c626e"] and index%5<3):return Surfaces.CLEAR
-	if foliage:return 0 if tone=="698d5c" else Surfaces.LEAVES
-	if tone in BRICK:return Surfaces.FLOOR.brick
-	if tone in AWNING:return Surfaces.FABRIC
-	return FINISHES.get(tone,-1)
-
-# A block can use the same trim hundreds of times. Encode each colour
-# once per batch, preserving the two window lighting phases.
-static func instance_color(hex:String,foliage:bool,index:int,palettes:Array) -> Color:
-	var palette:Dictionary=palettes[int(index%5<3)]
+# An explicit finish is part of the cache key. A pane keeps its lighting
+# when a tree or another house changes the order of the instances.
+static func instance_color(hex:String,foliage:bool,palettes:Array) -> Color:
+	var palette:Dictionary=palettes[int(foliage)]
 	if not palette.has(hex):
 		var tone:=Color(hex).srgb_to_linear()
-		var kind:=surface_kind(hex,foliage,index)
-		if kind==Surfaces.CLEAR:tone.a=0.
-		elif kind!=-1:tone=Surfaces.tagged(tone,kind)
+		if foliage:tone=Surfaces.tagged(tone,Surfaces.LEAVES)
 		palette[hex]=tone
 	return palette[hex]
 
@@ -51,12 +38,15 @@ var _paving:Dictionary={}
 var _exterior_materials:Array[ShaderMaterial]=[]
 var _boxes:=[]
 var _foliage:=[]
+var branches:=[]
+var _grove:=false
 var _skyline: Node3D
 var _traffic:=[]
 var _walkers:=[]
 var _cows:=[]
 var _time:=0.
 var _preview:=false
+var _stairs:Array[Rect2]=[]
 
 func _ready() -> void:
 	if not _preview:set_process(false)
@@ -88,7 +78,7 @@ func illuminate(weather) -> void:
 	fill=fill.lerp(weather.horizon,.30).darkened(weather.rain*.2)
 	var key:=Color("fff1cc").lerp(weather.horizon,.52)
 	var beam:Color=key*(day*(1.-gray)*.45)
-	if _paint:
+	if _paint and _paint.shader==preload("res://scripts/streetscape.gdshader"):
 		_paint.set_shader_parameter("fill",fill)
 		_paint.set_shader_parameter("direct",beam)
 		_paint.set_shader_parameter("sun",weather.sun)
@@ -99,7 +89,13 @@ func illuminate(weather) -> void:
 	for paint in _exterior_materials:paint.set_shader_parameter("outdoor_tint",exposure)
 
 func rebuild(host,site: Dictionary,span: Vector2) -> void:
-	var key:=hash([site.get("id",""),site.get("area",""),span])
+	_stairs.clear()
+	_grove=host.commercial!=null
+	if _grove and host.commercial.level:
+		for flight:Dictionary in host.commercial.stairs:
+			if flight.level==host.commercial.level-1:
+				_stairs.append(Rect2(flight.x*.5,flight.y*.5+.5,1.5,3.))
+	var key:=hash([site.get("id",""),site.get("area",""),span,_grove,_stairs])
 	if key==_seed:return
 	_seed=key
 	for child in get_children():child.free()
@@ -158,8 +154,8 @@ func preview_street(host) -> void:
 	_paint.shader=preload("res://scripts/streetscape.gdshader")
 	illuminate(host.weather)
 	rotation.y=PI*.5
-	_box(1.,-.11,-5.,80.,.15,10.,"c8bda4")
-	_box(1.,-.01,-4.,80.,.04,3.2,"59616a")
+	_box(1.,-.11,-5.,80.,.15,10.,"c8bda4"+Tag.PAVING)
+	_box(1.,-.01,-4.,80.,.04,3.2,"59616a"+Tag.ASPHALT)
 	for i in range(-2,4):_building(i*9.4+1.,-10.,true)
 	_tree(-.3,-2.,.85)
 	_tree(3.8,-2.,1.1)
@@ -176,6 +172,7 @@ func _crown(x: float,y: float,z: float,w: float,h: float,d: float,tone: String) 
 	_foliage.append([Transform3D(Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z)),tone])
 
 func _foliage_mesh() -> Mesh:
+	if _grove:return preload("res://scripts/street_grove.gd").canopy()
 	return preload("res://scripts/street_grove.gd").cluster()
 
 # The colour, transform and finish live on each MultiMesh instance. Keep
@@ -188,6 +185,7 @@ static var _share_cube:=RenderingServer.get_current_rendering_method()=="forward
 # Each group costs at most two draw calls, regardless of street length.
 func _bake(root: Node3D) -> void:
 	Surfaces.bind(_paint)
+	var palettes:=[{},{}]
 	for rows in [_boxes,_foliage]:
 		if rows.is_empty():continue
 		var batch:=MultiMesh.new()
@@ -200,10 +198,9 @@ func _bake(root: Node3D) -> void:
 			if not _unit_cube:_unit_cube=BoxMesh.new()
 			batch.mesh=_unit_cube
 		batch.instance_count=rows.size()
-		var palettes:=[{},{}]
 		for i in rows.size():
 			batch.set_instance_transform(i,rows[i][0])
-			batch.set_instance_color(i,instance_color(rows[i][1],foliage,i,palettes))
+			batch.set_instance_color(i,instance_color(rows[i][1],foliage,palettes))
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
 		display.material_override=_paint
@@ -211,19 +208,40 @@ func _bake(root: Node3D) -> void:
 		else:display.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(display)
 		rows.clear()
+	if branches:preload("res://scripts/street_grove.gd").bake(root,_paint,branches)
 
 func _street() -> void:
 	var mid:=_width*.5
 	var road:=_depth+6.1
 	var urban:=_area==CITY
-	_box(mid,-.23,_depth*.5,420,.24,420,"b8bda7" if urban else "96b96c")
-	_box(mid,-.098,road,420,.06,7.4,"545d67")
+	var cover:=("b8bda7"+Tag.PAVING if urban else "96b96c"+Tag.LAWN)
+	if _stairs:
+		# The editing plane is always at zero. Preserve the view down the
+		# actual stairs through both its support diagram and the scenery.
+		var patches:=[Rect2(-210.,-210.,_width+420.,_depth+420.)]
+		for hole in _stairs:
+			var remaining:=[]
+			for patch:Rect2 in patches:
+				var cut:=patch.intersection(hole)
+				if not cut.has_area():
+					remaining.append(patch)
+					continue
+				remaining.append(Rect2(patch.position,Vector2(patch.size.x,cut.position.y-patch.position.y)))
+				remaining.append(Rect2(patch.position.x,cut.end.y,patch.size.x,patch.end.y-cut.end.y))
+				remaining.append(Rect2(patch.position.x,cut.position.y,cut.position.x-patch.position.x,cut.size.y))
+				remaining.append(Rect2(cut.end.x,cut.position.y,patch.end.x-cut.end.x,cut.size.y))
+			patches=remaining
+			_box(hole.get_center().x,-3.127,hole.get_center().y,1.5,.24,3.,WOOD)
+		for patch:Rect2 in patches:
+			if patch.has_area():_box(patch.get_center().x,-.23,patch.get_center().y,patch.size.x,.24,patch.size.y,cover)
+	else:_box(mid,-.23,_depth*.5,420,.24,420,cover)
+	_box(mid,-.098,road,420,.06,7.4,"545d67"+Tag.ASPHALT)
 	for side: int in [-1,1]:
 		_box(mid,-.06,road+side*3.4,420,.012,.09,CREAM)
 		_box(mid,-.056,road+side*.105,420,.012,.07,"e4b660")
 	for z in [-1.25,_depth+1.25,road+4.95]:
-		_box(mid,-.08,z,420,.1,2.5,STONE if _area!=RURAL else "d6c399")
-		for i in range(-54,56):_box(mid+i*2,-.027,z,.022,.008,2.44,"a49f92")
+		_box(mid,-.08,z,420,.1,2.5,STONE if _area!=RURAL else "d6c399"+Tag.SAND)
+		for i in range(-54,56):_box(mid+i*2,-.027,z,.022,.008,2.44,"a49f92"+Tag.PAVING)
 	# Continuous dark curb with mint survey dashes outside the legal lot.
 	for z in [-.075,_depth+.075]:
 		_box(mid,-.008,z,_width+.32,.056,.15,"285954")
@@ -241,11 +259,27 @@ func _street() -> void:
 		_box(x,.18,z,.27,.55,.27,INK)
 		_box(x,1.65,z,.092,3.4,.092,INK)
 		_box(x,3.38,z-.39,.13,.12,.9,INK)
-		_box(x,3.27,z-.8,.38,.12,.54,"ffda81")
+		_box(x,3.27,z-.8,.38,.12,.54,"ffda81"+Tag.LAMP)
+
+# The city already owns its sky and streets. In an isolated shift, rebuild()
+# supplies the same surface pages. One yard batch follows the whole parcel.
+func commercial_ground(parent:Node3D,span:Vector2,bays:Array) -> void:
+	if not _paint:
+		_paint=ShaderMaterial.new()
+		_paint.shader=preload("res://scripts/streetscape.gdshader")
+	_box(span.x*.5,-.098,span.y*.5,span.x,.114,span.y,"90ab71"+Tag.LAWN)
+	for bay:Dictionary in bays:
+		if not bay.space or bay.get("blocked",false):continue
+		var size:=Vector2(8.5,4.) if int(bay.rotation)%180 else Vector2(4.,8.5)
+		var mid:=(Vector2(bay.x,bay.y)+size)*.5
+		_box(mid.x,-.041,mid.y,size.x-.008,.066,size.y-.008,"636873"+Tag.ASPHALT)
+	_bake(parent)
 
 func _tree(x: float,z: float,s: float) -> void:
-	_crown(x+.32*s,-.087,z+.17*s,3.3*s,.02,2.2*s,"698d5c")
-	_box(x,.94*s,z,.31*s,2.15*s,.31*s,"644638")
+	if _grove and x>-16. and x<_width+16. and z>-16. and z<_depth+16.:
+		preload("res://scripts/street_grove.gd").tree(self,x,z,s*.845,_area)
+		return
+	_box(x,.94*s,z,.31*s,2.15*s,.31*s,"644638"+Tag.BARK)
 	_crown(x,2.32*s,z,2.72*s,2.5*s,2.54*s,_pick(LEAVES))
 	_crown(x-.42*s,3.19*s,z-.23*s,1.92*s,1.95*s,1.92*s,_pick(LEAVES))
 	_crown(x+.82*s,2.15*s,z+.47*s,1.71*s,1.87*s,1.71*s,_pick(LEAVES))
@@ -256,14 +290,14 @@ func _neighborhood() -> void:
 		var edge:=0. if side<0 else _width
 		var path:=edge+side*2.4
 		_box(path,-.08,_depth*.5,4.8,.1,_depth,STONE)
-		for i in ceili(_depth/2.):_box(path,-.025,i*2,4.8,.01,.03,"a49f92")
+		for i in ceili(_depth/2.):_box(path,-.025,i*2,4.8,.01,.03,"a49f92"+Tag.PAVING)
 		var other:=edge+side*9.2
-		_box(other,-.091,_depth*.5-78.,7.1,.06,_depth+160.,"64696e")
+		_box(other,-.091,_depth*.5-78.,7.1,.06,_depth+160.,"64696e"+Tag.ASPHALT)
 		for i in range(-28,5):_box(other,-.054,i*5.,.1,.012,2.6,CREAM)
 		for i in range(0,floori(_depth/6.)):
 			var z: float=3.+6.*i
-			_box(path,-.015,z,2.3,.25,2.4,"f4debe")
-			_box(path,.118,z,2.,.08,2.13,"677c49")
+			_box(path,-.015,z,2.3,.25,2.4,"f4debe"+Tag.PAVING)
+			_box(path,.118,z,2.,.08,2.13,"677c49"+Tag.LAWN)
 			_tree(path,z,_rng.randf_range(.62,.84))
 			# A slatted bench between sidewalk planters.
 			for plank in 3:_box(path-.24+plank*.21,.48,z+2.75,.17,.08,1.8,WOOD)
@@ -286,9 +320,13 @@ func _neighborhood() -> void:
 func _building(x: float,z: float,urban: bool) -> void:
 	var floors:=_rng.randi_range(2,4) if urban else 1
 	var height:=floors*2.82
-	var facade:=_pick(BRICK)
-	var fabric:=_pick(AWNING)
-	var glass:=_pick(["4d7181","557987","4c626e"])
+	var facade:=Surfaces.swatch(_pick(BRICK),Surfaces.FLOOR.brick)
+	var accent:=_pick(AWNING)
+	var fabric:=Surfaces.swatch(accent,Surfaces.FABRIC)
+	var tint:=_pick(WINDOWS)
+	var panes:=[Surfaces.swatch(tint,Surfaces.CLEAR),Surfaces.swatch(tint,Surfaces.LAMP)]
+	var phase:=posmod(roundi(x*10.)*3+roundi(z*10.)*7,5)
+	var painted_door:=Surfaces.swatch(accent,Surfaces.WOOD)
 	var width:=8.85 if urban else 7.15
 	_box(x,height*.5-.1,z,width,height,6.9,facade)
 	_box(x,.14,z,width+.1,.5,7.,INK)
@@ -298,8 +336,9 @@ func _building(x: float,z: float,urban: bool) -> void:
 		_box(x+1.9,height+.51,z-1.,1.8,.64,1.42,STONE)
 		_box(x+1.9,height+.84,z-1.,1.56,.05,1.18,INK)
 	else:
+		var roof:=Surfaces.swatch(accent,Surfaces.ROCK)
 		for side: int in [-1,1]:
-			_box(x+1.91*side,height+.72,z,4.18,.24,7.44,fabric,side*.37)
+			_box(x+1.91*side,height+.72,z,4.18,.24,7.44,roof,side*.37)
 		_box(x+1.9,height+.73,z-1.8,.65,2.,.71,facade)
 		_box(x+1.9,height+1.74,z-1.8,.85,.17,.88,CREAM)
 		for i in 8:
@@ -307,20 +346,23 @@ func _building(x: float,z: float,urban: bool) -> void:
 	for side: int in [-1,1]:
 		for row in floors:
 			var y:=1.51+row*2.8
+			var room:=phase+row*3+side*2
 			for column: int in [-1,0,1]:
 				var wx:=x+column*width*.30
 				var door:=row==0 and column==0
+				var glass:String=panes[int(posmod(room+column,5)<3)]
 				_box(wx,y-(.34 if door else 0.),z+side*3.475,1.51,2.41 if door else 1.65,.11,CREAM)
-				_box(wx,y-(.34 if door else 0.),z+side*3.54,1.32,2.24 if door else 1.46,.09,fabric if door else glass)
+				_box(wx,y-(.34 if door else 0.),z+side*3.54,1.32,2.24 if door else 1.46,.09,painted_door if door else glass)
 				_box(wx,y,z+side*3.6,.08,1.56,.08,CREAM)
 				_box(wx,y+.21,z+side*3.6,1.45,.07,.08,CREAM)
 				if not door:_box(wx,y-.83,z+side*3.6,1.67,.13,.25,CREAM)
 			for p in [-1,1]:
+				var glass:String=panes[int(posmod(room+p*2,5)<3)]
 				_box(x+width*.5*side,y,z+p*1.46,.11,1.61,1.47,CREAM)
 				_box(x+(width*.5+.06)*side,y,z+p*1.46,.09,1.41,1.28,glass)
 		if urban:
 			for i in 17:
-				_box(x+(i-8)*.48,2.48,z+side*3.99,.48,.3,1.21,fabric if i%2==0 else CREAM)
+				_box(x+(i-8)*.48,2.48,z+side*3.99,.48,.3,1.21,fabric if i%2==0 else CREAM+Tag.FABRIC)
 
 func _farmland() -> void:
 	for side: int in [-1,1]:
@@ -330,13 +372,13 @@ func _farmland() -> void:
 			_box(x,rail,_depth*.5,.14,.12,_depth,WOOD)
 			for z in [.8,_depth-1.]:
 				_box(x+side*7.,rail,z,14.,.12,.14,WOOD)
-		for i in floori(_depth/2.):_box(x,.53,i*2+.78,.24,1.29,.24,"b78751")
+		for i in floori(_depth/2.):_box(x,.53,i*2+.78,.24,1.29,.24,"b78751"+Tag.WOOD)
 		for z in [.8,_depth-1.]:
-			for i in range(1,8):_box(x+side*2.*i,.53,z,.24,1.29,.24,"b78751")
+			for i in range(1,8):_box(x+side*2.*i,.53,z,.24,1.29,.24,"b78751"+Tag.WOOD)
 		for i in 26:
 			var furrow:=edge+side*(18.+i*1.28)
-			_box(furrow,-.053,0.,1.31,.12,2*_depth-2.,"a27846")
-			_box(furrow,.047,0.,.92,.26,2*_depth-2.,_pick(["c6b45a","aaad4a","d2b052"]))
+			_box(furrow,-.053,0.,1.31,.12,2*_depth-2.,"a27846"+Tag.GRAVEL)
+			_box(furrow,.047,0.,.92,.26,2*_depth-2.,_pick(["c6b45a","aaad4a","d2b052"])+Tag.LAWN)
 		for i in 52:
 			var z:=_rng.randf_range(1.,_depth-1.)
 			var tx:=edge+side*_rng.randf_range(2.,14.)
@@ -347,7 +389,7 @@ func _farmland() -> void:
 		var x: float=i*7.
 		_tree(x,_depth+_rng.randf_range(14.,17.),_rng.randf_range(.74,1.35))
 		_tree(x,-_rng.randf_range(22.,33.),_rng.randf_range(.9,1.72))
-		_box(x,-.04,_depth+34.,6.98,.2,27.,_pick(["d3b459","bcac53","b7ab4d"]))
+		_box(x,-.04,_depth+34.,6.98,.2,27.,_pick(["d3b459","bcac53","b7ab4d"])+Tag.LAWN)
 		for j in 3:_box(x+j*2.,.09,_depth+34.,.31,.07,27.,"ab964d")
 	_bake(self)
 	_cow(-5.7,_depth*.36,.9)
@@ -356,13 +398,13 @@ func _farmland() -> void:
 
 func _barn() -> void:
 	var x:=_width*.49
-	_box(x,2.,-11.,10.,4.1,8.,"ac4937")
+	_box(x,2.,-11.,10.,4.1,8.,"ac4937"+Tag.WOOD)
 	for side: int in [-1,1]:
-		_box(x+side*2.59,5.06,-11.,5.8,.33,8.76,"405461",side*.41)
+		_box(x+side*2.59,5.06,-11.,5.8,.33,8.76,"405461"+Tag.METAL,side*.41)
 		_box(x+side*4.88,2.,-6.94,.28,4.19,.22,CREAM)
-		_box(x+side*1.1,1.52,-6.97,2.12,3.18,.2,"723937")
+		_box(x+side*1.1,1.52,-6.97,2.12,3.18,.2,"723937"+Tag.WOOD)
 		for slope in [-1,1]:_box(x+side*1.1,1.55,-6.83,.16,3.54,.1,CREAM,slope*.56)
-	for i in 9:_box(x,4.12+i*.22,-7.,9.68-i*1.12,.23,.24,"ac4937")
+	for i in 9:_box(x,4.12+i*.22,-7.,9.68-i*1.12,.23,.24,"ac4937"+Tag.WOOD)
 	_box(x,3.14,-6.74,4.53,.23,.18,CREAM)
 	for i in 5:
 		var level:=1.1 if i==4 else .34
@@ -390,7 +432,7 @@ func _cow(x: float,z: float,yaw: float) -> void:
 	for side: int in [-1,1]:
 		_box(.16,.22,side*.31,.23,.13,.25,"393537")
 		_box(.49,.12,side*.253,.092,.095,.03,"ffefc8")
-		_box(.81,-.14,side*.12,.024,.065,.075,INK)
+		_box(.81,-.14,side*.12,.024,.065,.075,"374953")
 	_bake(head)
 	head.rotation.z=-.87
 	if _preview:_cows.append(head)

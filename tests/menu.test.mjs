@@ -531,7 +531,7 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
   const order = () => live.snapshot(shiftId).parties.find(party => party.id === partyId).order;
   const saved = () => db.prepare("SELECT * FROM party_orders WHERE party_id = ?").get(partyId);
   // Isolate the fixed-price duo from optional purchases and paid add-ins.
-  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice'),
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice','$.npcDrinks'),
     '$.plan.refill','','$.plan.after','','$.plan.dessert','') WHERE party_id=?`).run(partyId);
   const atSeating = saved();
   assert.equal(JSON.parse(atSeating.guest_voice).plan.starter,"tomato");

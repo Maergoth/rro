@@ -45,7 +45,7 @@ function kitchen(t,hour=16){
   // Isolate the two-burger bill from optional courses and random paid toppings.
   // The maximum-standards diner in these cases sits in seat two and
   // receives plate two. The physical floor tests also cover reversed trays.
-  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.plan','$.npcChoice','$.varietyHappiness'),
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.plan','$.npcChoice','$.npcDrinks','$.varietyHappiness'),
     '$.positions.main',0,'$.positions.second',1,'$.positions.side',0) WHERE party_id=?`).run(party);
   assert.equal(snapshot().parties[0].order.quantity,2);
   db.prepare("UPDATE parties SET special_guest='regular',traits_json='[]' WHERE id=?").run(party);
@@ -375,13 +375,17 @@ for(const coolAgain of [false,true])test("a maximum-standards seat sends back on
   openTable(play);
   const original=fire();
   assert.equal(original.length,2);
+  assert.deepEqual(original.map(pan=>pan.cookFinish),["on-target","on-target"]);
   assert.equal(original[0].originalCookMs,original[1].originalCookMs);
   assert.equal(stock(),start-2);
   play(inspect);
+  assert.deepEqual(context(tasks().find(row=>row.activityId===serve).id).cookFinishes,["on-target","on-target"]);
   const available=free();
   t.mock.timers.tick(17000);
   const first=play(serve);
   assert.equal(first.returnedPlates,1);
+  assert.deepEqual(first.returnedSeats,[2]);
+  assert.match(first.outcome,/Sent back/);
   assert.equal(first.unavailablePlates,0);
   assert.ok(first.lampLoss>0);
   assert.equal(first.mealLateSeconds,0);
@@ -407,6 +411,11 @@ for(const coolAgain of [false,true])test("a maximum-standards seat sends back on
   const last=play(serve);
   assert.equal(last.returnedPlates,0);
   assert.equal(last.unavailablePlates,Number(coolAgain));
+  if(coolAgain){
+    assert.deepEqual(last.returnedSeats,[2]);
+    assert.match(last.handoff,/without a replacement/);
+    assert.equal(last.guestResult.served,false);
+  }
   assert.equal(last.lampLoss>0,coolAgain);
   assert.equal(last.mealLateSeconds,Math.max(0,Math.floor((Date.now()-repeat.orderedAt-repeat.targetSeconds*1000)/1000)));
   assert.deepEqual(pass(),[]);

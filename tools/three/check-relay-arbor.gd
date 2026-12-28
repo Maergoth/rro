@@ -77,25 +77,31 @@ func clearance(block:Block,crown_tris:int,limb_tris:int) -> void:
 				verify(bounds.position.y>=4.,"Overhanging branches keep the road clear")
 
 func _initialize() -> void:
+	for i in Grove.CROWN.size():
+		var tones:Array=Grove.STREET[i] if i<3 else Grove.PALETTES[i]
+		verify(Color.hex(Grove.CROWN[i])==Color(tones[2]),"Survey tint agrees with detailed tree palette %d"%i)
 	var crown_tris:=profile(false)
 	var limb_tris:=profile(true)
-	var legacy:=Block.new()
+	var markers:=[]
+	var survey:=Grove.Survey.new(func(pos,_span,_tint,_form):markers.append(pos))
 	var rich:=Block.new()
-	rich.relay_trees=true
 	var started:=Time.get_ticks_usec()
-	Grove.prepare_relay()
+	Grove.prepare()
 	print("Relay trees shared preparation ms ",(Time.get_ticks_usec()-started)*.001)
-	verify(rich._foliage_mesh()!=legacy._foliage_mesh(),"Keep richer vegetation local to Relay")
-	verify(rich._foliage_mesh()==Grove.canopy(true),"Reuse baked profile")
+	verify(rich._foliage_mesh()==Grove.canopy(),"Reuse baked profile")
 	for region in ["us-mid-atlantic","ca-west","jp-east"]:
-		for b:Block in [legacy,rich]:
+		markers.clear()
+		rich.solids.clear()
+		for b in [survey,rich]:
 			b._rng.seed=3767
 			for k in 8:
 				Grove.verge(b,Vector2(k*8,10),1.,region,k%2==0)
 				Grove.tree(b,-11.47,1.27,1.45,region,.5,Vector2(0,1),-1.)
-		verify(legacy.solids==rich.solids,region+" preserve tree collision")
-		verify(legacy._rng.state==rich._rng.state,region+" preserve lot randomization")
+		verify(markers.size()==16 and rich.solids.size()==8,region+" survey covers sign and verge trees")
+		for i in rich.solids.size():
+			verify(rich.solids[i].get_center().is_equal_approx(markers[i*2]),region+" preserve tree collision")
+			verify(markers[i*2+1].is_equal_approx(Vector2(-11.47,1.27)),region+" preserve station planter")
+		verify(survey._rng.state==rich._rng.state,region+" preserve lot randomization")
 	clearance(rich,crown_tris,limb_tris)
-	legacy.free()
 	rich.free()
 	quit(int(failed))

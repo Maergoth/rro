@@ -45,6 +45,7 @@ var extra_left:=false
 var meshes:Dictionary={}
 var pivot:=Transform3D.IDENTITY
 var yard:=false
+var pending_shell:Facade
 
 static func tile_color(id:String) -> Color:return Color(FLOORS.get(id,FLOORS.grass))
 static func swatch(id:String) -> Color:return Color(PALETTE.get(id,PALETTE.cream))
@@ -53,7 +54,14 @@ func setup(place:Dictionary) -> void:
 	address=place
 	show_layout(place.get("exterior",{}))
 
+func stage_property(place:Dictionary,jobs:Array[Callable]) -> void:
+	address=place
+	prepare_layout(place.get("exterior",{}),jobs)
+
 func show_layout(exterior:Dictionary) -> void:
+	prepare_layout(exterior,null)
+
+func prepare_layout(exterior:Dictionary,jobs) -> void:
 	address.exterior=exterior
 	for old in get_children():old.free()
 	panes.clear()
@@ -66,8 +74,30 @@ func show_layout(exterior:Dictionary) -> void:
 	var style:String=roof.get("styleId","gable" if house else "flat")
 	var cover:=swatch(roof.get("colorId","slate"))
 	if house and address.has("snapshot"):
-		Facade.new().build(self,address.snapshot,paint,style,cover)
+		# Keep the builder alive only until the last storey is assembled.
+		# Editor changes execute the exact same steps immediately.
+		var steps:Array[Callable]=[]
+		pending_shell=Facade.new()
+		pending_shell.schedule(self,address.snapshot,paint,style,cover,steps)
+		if jobs!=null:
+			jobs.append_array(steps)
+			jobs.append(finish_layout.bind(house,exterior))
+			return
+		for step in steps:step.call()
 	elif not address.get("yard_only",false):structure(house,paint,style,cover)
+	finish_layout(house,exterior)
+
+func finish_layout(house:bool,exterior:Dictionary) -> void:
+	pending_shell=null
+	if not address.get("flatOnly",false):build_yard(house,exterior)
+	bake(self)
+	var interior:=get_node_or_null("WindowInterior") as Facade.Contents
+	if interior:
+		interior.paint=surface
+		# Street blocks decide when to stream. The editor shows just this lot.
+		if not address.get("street",false):interior.set_near(true)
+
+func build_yard(house:bool,exterior:Dictionary) -> void:
 	yard=true
 	configure_lot()
 	var paving:={}
@@ -107,13 +137,6 @@ func show_layout(exterior:Dictionary) -> void:
 		if not visible_prop(item):continue
 		pivot=placed_prop(item)
 		detail(item.definitionId,swatch(item.colorId))
-	bake(self)
-	var interior:=get_node_or_null("WindowInterior") as Facade.Contents
-	if interior:
-		interior.paint=surface
-		# Street blocks decide when to stream. The editor shows just this lot.
-		if not address.get("street",false):interior.set_near(true)
-
 func configure_lot() -> void:
 	sections.clear()
 	if not address.has("snapshot"):

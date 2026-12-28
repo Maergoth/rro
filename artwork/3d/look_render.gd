@@ -400,8 +400,8 @@ uniform bool outside=false;
 #ifdef STREET_LIGHTS
 render_mode cull_disabled,specular_disabled,ambient_light_disabled;
 uniform float street_power=-1.;
-// Only the Relay neighborhood opts its pedestrians into the finish
-// table in relay_pedestrian.gd. Player dyes and previews stay intact.
+// Civilian tailoring and player-owned clothing share the same lighting.
+// Only the civilian profile can substitute garment dyes.
 uniform int relay_cut=0;
 uniform vec4 relay_swatch : source_color = vec4(0.);
 uniform bool relay_male=false;
@@ -858,19 +858,45 @@ vec3 slope(vec3 left,vec3 right){
 }
 // A plant, wire or bolt should not get the same stroke as the silhouette
 // of a building. Check the size of the foreground surface in metres.
-// Test only candidate contours, using the near side of a break even when
-// the centre pixel is open sky. Keep surviving strokes at full strength.
-bool broad_edge(sampler2D depths,vec2 uv,vec2 texel,vec2 axis,float z,float pitch,vec2 coeff,float value){
-	float width=clamp(.105/max(.0001,pitch),2.,10.);
-	vec2 inset=uv+axis*texel*width;
-	vec2 span=vec2(-axis.y,axis.x)*texel*width*.74;
-	float limit=.125+max(.10,pitch*width)*.96;
+// Measure support behind the boundary. A single missing sample at a
+// cuff or a turning silhouette must not punch a hole in the stroke.
+float contour_support(sampler2D depths,vec2 uv,vec2 texel,vec2 axis,float z,float pitch,vec2 coeff,float value,float radius){
+	float width=clamp(.064/max(.0001,pitch),1.5,7.);
+	vec2 inset=uv+axis*texel*(radius+width*.65);
+	vec2 span=vec2(-axis.y,axis.x)*texel*width*.65;
+	float limit=.135+pitch*width;
+	float support=0.;
 	for(int i=-1;i<=1;i++){
 		float d=textureLod(depths,inset+span*float(i),0.).r-value;
 		float sample_z=abs((-z+d*coeff.x)/max(.000001,1.+d*coeff.y));
-		if(abs(sample_z-z)>limit)return false;
+		support+=1.-smoothstep(limit*.66,limit*1.4,abs(sample_z-z));
 	}
-	return true;
+	return smoothstep(.42,2.1,support);
+}
+// Filter coverage, never depth. Sample two columns across the coverage
+// boundary and three rows along it. Axis-aligned contours keep a solid
+// core, while sloped edges can cover part of a pixel. No history buffer.
+float ink_coverage(sampler2D depths,vec2 uv,vec2 texel,vec2 axis,float radius,float rear,float span,float center){
+	bool horizontal=abs(axis.x)>=abs(axis.y);
+	vec2 across=horizontal?vec2(texel.x,0.):vec2(0.,texel.y);
+	vec2 along=horizontal?vec2(0.,texel.y):vec2(texel.x,0.);
+	vec2 offset=(horizontal?axis:axis.yx)*radius;
+	vec2 base=floor(offset+vec2(0.,.5));
+	vec2 f=offset-base;
+	vec2 p=uv+across*base.x+along*base.y;
+	vec3 weights=vec3(.5*(.5-f.y)*(.5-f.y),.75-f.y*f.y,.5*(.5+f.y)*(.5+f.y));
+	float coverage=0.;
+	for(int i=0;i<3;i++){
+		vec2 tap=p+along*float(i-1);
+		float a=clamp((textureLod(depths,tap,0.).r-rear)/span,0.,1.);
+		float b=clamp((textureLod(depths,tap+across,0.).r-rear)/span,0.,1.);
+		coverage+=weights[i]*mix(a,b,f.x);
+	}
+	// An MSAA-resolved pixel can contain both surfaces. Ink covers only
+	// the exposed portion of the expanded silhouette. Compensate for
+	// linear blending on Forward+ so a half-covered mark stays legible.
+	float alpha=clamp(coverage-center,0.,1.);
+	return OUTPUT_IS_SRGB?alpha:alpha*(2.-alpha);
 }
 vec3 surface_normal(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 cone){
 	vec2 x=vec2(1.,0.);
@@ -930,8 +956,15 @@ void vertex(){
 }
 void fragment(){
 	int look=choice<0 ? int(floor(3.0*SCREEN_UV.x)) : choice;
-	float px=max(.8,(look==0?.8:look==1?1.58:1.1)*ink_width*max(1.,VIEWPORT_SIZE.y/1050.));
-	vec2 d=px/VIEWPORT_SIZE;
+	// A 4K or supersampled viewport should not double the width of the ink.
+	float density=1.+.25*smoothstep(900.,2160.,VIEWPORT_SIZE.y);
+	// Keep the standard style's 1/2/3-pixel cores at reference resolution.
+	// Only the higher-resolution and perspective adjustments are fractional.
+	float weight=look==0?round(.8*ink_width):(look==1?1.58:1.1)*ink_width;
+	float px=max(1.,weight*density);
+	// Sample beyond a partially covered pixel to find both true depths.
+	// The drawn width is independent of this detection radius.
+	vec2 d=max(2.,ceil(px))/VIEWPORT_SIZE;
 	float here=textureLod(screen_depth,SCREEN_UV,0.).r;
 	// Inverse projection gives view z = h.x / h.y. Use its exact finite
 	// difference, avoiding a subtraction of two almost equal distances.
@@ -953,7 +986,9 @@ void fragment(){
 	}
 	float farther=0.;
 	float nearest_step=0.;
+	float back_step=0.;
 	vec2 frontier=vec2(0.);
+	vec2 gradient=vec2(0.);
 	if(enabled && ink_width>0.){
 		// Opposite raw depth changes cancel on a flat surface. In first
 		// person this keeps distant floors clear even at grazing angles.
@@ -961,37 +996,35 @@ void fragment(){
 			vec2 v=i==0?vec2(0.,1.):normalize(vec2(1.,float(i-2)));
 			float a=textureLod(screen_depth,SCREEN_UV+d*v,0.).r-here;
 			float b=textureLod(screen_depth,SCREEN_UV-d*v,0.).r-here;
-			float rise=max(a,b);
-			nearest_step=max(nearest_step,rise);
-			// This pixel may be sky. Size the stroke from the nearer
-			// silhouette, then test the narrower footprint at full strength.
-			// Only retap potential edges wider than one physical pixel.
-			if(perspective && px>1. && rise>0. && depth_delta(rise,curve)>.026){
-				float edge_z=abs((h.x/h.y+rise*coeff.x)/(1.+rise*coeff.y));
-				float width=max(1.,px*8./max(8.,edge_z));
-				if(width<px){
-					vec2 offset=texel*v*width;
-					a=textureLod(screen_depth,SCREEN_UV+offset,0.).r-here;
-					b=textureLod(screen_depth,SCREEN_UV-offset,0.).r-here;
-				}
-			}
 			float step_depth=max(a,b);
-			if(perspective)step_depth+=min(0.,min(a,b));
+			// A half-covered street silhouette also has opposing depth
+			// changes. Allow it through to the surface support test.
+			float back=min(0.,min(a,b));
+			if(perspective)step_depth+=back*(street_ink?.67:1.);
+			gradient+=v*(max(a,0.)-max(b,0.));
 			if(step_depth>farther){
 				farther=step_depth;
+				nearest_step=max(a,b);
+				back_step=back;
 				frontier=(a>b)?v:-v;
 			}
 		}
 	}
 	// Only the light rim fades. Distance changes ink width, never its opacity.
-	float front_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
-	float visibility=perspective?1.-smoothstep(18.,70.,front_z):1.;
+	float edge_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
+	float visibility=perspective?1.-smoothstep(18.,70.,edge_z):1.;
 	float line=smoothstep(.026,.114,depth_delta(farther,curve));
-	if(street_ink && perspective && line>0.){
-		float rise=depth_delta(farther,curve);
-		float pitch_m=front_z*cone.y*texel.y;
-		vec2 near_coeff=coeff/(1.+nearest_step*coeff.y);
-		if(rise<.22+pitch_m*3. || !broad_edge(screen_depth,SCREEN_UV,texel,frontier,front_z,pitch_m,near_coeff,here+nearest_step))line=0.;
+	if(line>0.){
+		float width=perspective?max(1.,px*8./max(8.,edge_z)):round(px);
+		if(dot(gradient,frontier)>.15*nearest_step)frontier=normalize(gradient);
+		if(street_ink && perspective){
+			float pitch_m=edge_z*cone.y*texel.y;
+			line*=smoothstep(.13,.24,depth_delta(farther,curve)-pitch_m*3.);
+			vec2 near_coeff=coeff/(1.+nearest_step*coeff.y);
+			if(line>0.)line*=contour_support(screen_depth,SCREEN_UV,texel,frontier,edge_z,pitch_m,near_coeff,here+nearest_step,width);
+		}
+		float span=max(.0000001,nearest_step-back_step);
+		if(line>0.)line*=ink_coverage(screen_depth,SCREEN_UV,texel,frontier,width,here+back_step,span,-back_step/span);
 	}
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.

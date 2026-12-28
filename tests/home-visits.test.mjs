@@ -20,7 +20,7 @@ import {returnLocation,STREET_STALE_MS,streetPlayer,streetPresence} from "../dis
 import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
-
+import {walkToFamily} from "./property-walk.mjs";
 const reg=loadContent(),regionId="us-mid-atlantic",password="Testgame123!";
 function fixture(t,file=":memory:"){
   const db=createDatabase(file,reg);
@@ -472,6 +472,42 @@ test("owner stairs update both floors and sync to visitors after validation and 
   finally { reopened.close(); }
 });
 
+test("inset doors on every side of a custom home open onto the covered tile only",t=>{
+  const {db,host,guest,visit,grant,act}=fixture(t);
+  act("move-out");
+  db.prepare("UPDATE characters SET cash_cents=25000000 WHERE id=?").run(host.id);
+  const layout=act("buy",{listingId:"plot"}).home.layout;
+  const add=(x,y,edge,door)=>layout.walls.push({x,y,edge,openingType:door?"door":"solid",wallStyleId:"painted-plaster"});
+  for(let i=2;i<10;i++){
+    add(i,1,"south",i===6);
+    add(9,i,"east",i===6);
+    add(i,9,"south",i===6);
+    add(1,i,"east",i===6);
+  }
+  add(4,4,"east",true);
+  act("save",{layout});
+  const doorAt=(side,x,y)=>[side,-1-x-y*layout.width];
+  const west=doorAt(3,2,6);
+  assert.throws(()=>visit(guest,"enter",{door:west}),{status:403});
+  grant("key");
+  for(const door of [doorAt(1,4,4),doorAt(1,1,6),doorAt(3,2,5),[0,-1.5],[4,-3],[3,-1e10]])
+    assert.throws(()=>visit(guest,"enter",{door}),{status:409});
+  for(const [side,[x,y]] of [[6,2],[9,6],[6,9],[2,6]].entries()){
+    const entry=visit(guest,"enter",{door:doorAt(side,x,y)});
+    const person=entry.people.find(p=>p.id===guest.id);
+    assert.deepEqual([person.x,person.y,person.yaw],[x+.5,y+.5,[Math.PI,Math.PI/2,0,-Math.PI/2][side]]);
+    const other=visit(host,"enter",{door:doorAt(side,x,y)});
+    const next=other.people.find(p=>p.id===host.id);
+    assert.ok(next.x>2&&next.x<10&&next.y>2&&next.y<10,"Second arrival must stay inside the building");
+    assert.ok(Math.hypot(next.x-person.x,next.y-person.y)>1);
+    visit(host,"leave",{visitId:other.visitId});
+    visit(guest,"leave",{visitId:entry.visitId});
+  }
+  layout.walls.find(w=>w.x===1&&w.y===6).openingType="solid";
+  act("save",{layout});
+  assert.throws(()=>visit(guest,"enter",{door:west}),{status:409});
+});
+
 test("ground-floor exits persist, protect their landing and admit invited visitors at the chosen opening",t=>{
   const {db,host,guest,visit,grant,act}=fixture(t);
   const layout=housing(db,host.id).home.layout;
@@ -584,7 +620,10 @@ test("wardrobes keep six persistent hangers each and protect clothing from visit
 
 test("roommates have private rails at the bed address and keep their own garments through moves and loss of access",t=>{
   const {db,host,guest,visit,grant,act}=fixture(t);
-  const ownVisit=(action,body={})=>homeVisit(db,guest.id,guest.sessionId,{action,ownerId:guest.id,...body});
+  const ownVisit=(action,body={})=>{
+    if(action==="enter")walkToFamily(db,guest);
+    return homeVisit(db,guest.id,guest.sessionId,{action,ownerId:guest.id,...body});
+  };
   const wardrobe=(player,room,cabinet,operation="open",itemId,revision)=>visit(player,"wardrobe",{
     visitId:room.visitId,version:room.version,wardrobeId:cabinet.id,x:cabinet.x+.5,y:cabinet.y+1.5,yaw:0,
     operation,itemId,revision});

@@ -1,0 +1,907 @@
+extends SceneTree
+## Launched by check-city-client.mjs. No system input, user data or saves.
+class Client:
+	extends "res://scripts/main.gd"
+	func _ready() -> void:
+		api=RroApiClient.new()
+		api.server_url=OS.get_environment("RRO_TEST_URL")
+		api.session_token=OS.get_environment("RRO_TEST_TOKEN")
+		api.request_failed.connect(func(reason:String):print("City request failed: ",reason))
+		add_child(api)
+		phone_services=preload("res://scripts/phone_services.gd").new()
+		api.add_child(phone_services)
+		phone_services.setup(self)
+		phone_comms=preload("res://scripts/phone_comms.gd").new()
+		api.add_child(phone_comms)
+		phone_comms.setup(self)
+		if OS.get_environment("RRO_TEST_SHIFT"):
+			var health:=preload("res://scripts/health_strip.gd").new()
+			api.add_child(health)
+			health.setup(self)
+			realtime=RroRealtimeClient.new()
+			add_child(realtime)
+			realtime.snapshot_received.connect(on_realtime_snapshot)
+		sound.library.clear()
+		theme=make_theme()
+
+# Guests can occupy the curb directly opposite the host. Choose a free
+# crossing along that curb. Every step still uses player and moving-car collision.
+func crossing_offset(city,door:Vector2) -> Vector2:
+	var front:Vector2=city.district.front
+	for d in 25:
+		var offset:=front.orthogonal()*(ceili(d*.5)*.6*(1. if d%2 else -1.))
+		var origin:=door+offset
+		var free:=true
+		for parked in city.parked.values():
+			var local:Transform3D=parked.transform.affine_inverse()
+			for i in range(3,ceili(door.distance_to(city.player)*2.)):
+				var point:Vector2=city.district.flat(local*city.district.world(origin+front*(i*.5)))
+				if parked.solids[0].grow(.55).has_point(point):
+					free=false
+					break
+			if not free:break
+		if free:return offset
+	return Vector2.ZERO
+
+var game:=Client.new()
+
+func _initialize() -> void:
+	if DisplayServer.get_name()!="headless" or not OS.get_environment("RRO_TEST_URL").begins_with("http://127.0.0.1:"):
+		quit(1)
+		return
+	create_timer(75.).timeout.connect(quit.bind(1))
+	run.call_deferred()
+
+func key(code:int) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=true
+	root.push_input(event,true)
+	event=event.duplicate()
+	event.pressed=false
+	root.push_input(event,true)
+
+func inspect(city,expected:Dictionary={}):
+	var sign:Dictionary=city.nearest_sign()
+	assert(sign and sign.id==expected.get("id",city.district.trip.unit.id),"The spawn should face the nearest apartment sign.")
+	key(KEY_E)
+	while city.pending or not game.directory_view or game.directory_view.market.loading:await process_frame
+	var market=game.directory_view.market
+	assert(market.parcel.lot==sign.lot and market.selected==sign.model)
+	return market
+
+func walk(city,goal:Vector2) -> bool:
+	var start:Vector2=city.player
+	var n:=ceili(start.distance_to(goal)/.065)
+	for step in range(1,n+1):
+		var p:=start.lerp(goal,float(step)/n)
+		var next:Vector2=city.district.walk(city.player,p-city.player)
+		if next.distance_to(p)>.002:
+			print("Walk blocked at ",p," toward ",goal," from ",start," height ",city.district.gallery)
+			return false
+		city.player=next
+	return true
+
+func enter_apartment(city,lot:Dictionary) -> Array:
+	var street=city.district
+	var stair=street.active[lot.id].apartments_by_id[lot.id]
+	var flat=street.tours[lot.id]
+	var turn:float=stair.TURN+.62
+	var porch:Vector2=stair.point(2.35,.85)
+	var path:=[city.player,Vector2(porch.x,city.player.y),porch,stair.point(-.78,.85),
+		stair.point(-.78,turn),stair.point(.78,turn),stair.point(.78,.85),stair.point(0.,.85)]
+	for p in path:
+		if not walk(city,p):return []
+	for i in 18:street.tick(city.player,.02,city.camera)
+	if not walk(city,flat.door-Vector2(0.,flat.side*.75)):return []
+	if not flat.bounds.has_point(city.player) or absf(street.gallery-flat.base)>.05:return []
+	path.reverse()
+	return path
+
+func walk_apartment(city,lot:Dictionary) -> bool:
+	var path:=enter_apartment(city,lot)
+	if not path:return false
+	for p in path:
+		if not walk(city,p):return false
+	return true
+
+func check_furniture(city) -> void:
+	var lot:Dictionary=city.district.trip.unit
+	assert(city.homes.size()==1 and city.homes[0].mine)
+	var room=city.district.tours[lot.id]
+	var layer=room.rooms[0]
+	var path:=enter_apartment(city,lot)
+	assert(path and city.visiting()==city.homes[0].siteId)
+	assert(walk(city,room.point(Vector2(5.5,4.5))))
+	await create_timer(.45).timeout
+	city.update_camera()
+	var pick=func(kind:String):
+		var item:Dictionary=layer.draft.plan.objects.filter(func(p):return p.definitionId==kind).front()
+		var target:Vector3=layer.room.to_global(layer.targets[item.id].get_center())
+		var v:Vector3=target-city.camera.global_position
+		city.aim=-Vector2.UP.angle_to(Vector2(v.x,v.z))
+		city.tilt=atan2(v.y,Vector2(v.x,v.z).length())
+		city.update_camera()
+		assert(city.furniture.target().get("kind")==kind,kind+" "+str(city.furniture.target()))
+		key(KEY_E)
+	# A second renderer consumes the presence payload without interfering
+	# with actual peer updates on the live client.
+	var viewers:=preload("res://scripts/street_players.gd").new()
+	city.add_child(viewers)
+	viewers.watch_frontage(city)
+	var peer:={"id":"walker","x":city.player.x,"z":city.player.y,"y":city.district.gallery,"yaw":0.,"look":{}}
+	pick.call("chair")
+	while city.pending:await process_frame
+	assert(city.furniture.seated,city.notice.text)
+	peer.homePose=city.pose("foot").homePose
+	assert(peer.homePose.kind=="sit" and peer.homePose.objectId==str(city.furniture.seat.name))
+	viewers.sync([peer])
+	while not viewers.others.walker.has("body"):
+		viewers.animate(.016)
+		await process_frame
+	var sitter:Node3D=viewers.others.walker.node
+	assert(sitter.global_position.distance_to(city.furniture.seat.global_position)<.35)
+	await create_timer(.4).timeout
+	assert(city.camera.global_position.distance_to(sitter.global_position)<1.48)
+	var before:Vector3=city.camera.rotation
+	var motion:=InputEventMouseMotion.new()
+	motion.relative=Vector2(150,0)
+	root.push_input(motion,true)
+	assert(not before.is_equal_approx(city.camera.rotation))
+	key(KEY_E)
+	assert(not city.furniture.active() and not city.pose("foot").has("homePose"))
+	pick.call("wardrobe")
+	var rail=city.furniture.closet
+	while city.pending or rail.pending:await process_frame
+	assert(rail.active and rail.items==["top-1"],city.notice.text)
+	key(KEY_R)
+	assert(rail.pending)
+	key(KEY_ESCAPE)
+	while rail.pending:await process_frame
+	assert(not rail.active and not game.directory_view)
+	pick.call("wardrobe")
+	while city.pending or rail.pending:await process_frame
+	assert(rail.active and rail.packed and rail.items==["top-1"])
+	key(KEY_E)
+	while rail.pending:await process_frame
+	assert(not rail.packed)
+	key(KEY_E)
+	while rail.pending:await process_frame
+	assert(rail.activity=="change")
+	peer.homePose=city.pose("foot").homePose
+	assert(peer.homePose.kind=="change")
+	viewers.sync([peer])
+	viewers.animate(.016)
+	assert(viewers.others.walker.fitting_time>0 and sitter.global_position.distance_to(rail.cabinet.global_position)<.7)
+	while rail.activity:await process_frame
+	assert(game.bootstrap.character.appearance.creator.top==1)
+	assert(not city.pose("foot").has("homePose"))
+	peer.erase("homePose")
+	var generation:int=viewers.others.walker.generation
+	peer.look=game.bootstrap.character.appearance
+	viewers.sync([peer])
+	viewers.sync([peer])
+	assert(viewers.others.walker.generation==generation+1 and viewers.others.walker.style.top==1)
+	key(KEY_ESCAPE)
+	assert(not rail.active and not game.directory_view)
+	print("Wardrobe hung, packed and wore a shirt")
+	var original:Vector2=city.player
+	pick.call("bed")
+	while city.pending or city.furniture.saving:await process_frame
+	assert(city.furniture.resting,city.notice.text)
+	peer.homePose=city.pose("foot").homePose
+	assert(peer.homePose.kind=="rest")
+	viewers.sync([peer])
+	while not viewers.others.walker.has("body"):
+		viewers.animate(.016)
+		await process_frame
+	var sleeper:Node3D=viewers.others.walker.node
+	assert(absf(sleeper.global_basis.y.y)<.01 and sleeper.global_position.distance_to(city.furniture.bed.global_position)<1.6)
+	await create_timer(.4).timeout
+	key(KEY_W)
+	assert(not city.furniture.resting and original==city.player)
+	peer.erase("homePose")
+	viewers.sync([peer])
+	viewers.animate(.03)
+	assert(sleeper.global_basis.y.y>.99 and not city.pose("foot").has("homePose"))
+	viewers.free()
+	print("Chair, fitting and rest poses reached the visiting avatar and cleared on standing")
+	var site:String=city.visiting()
+	while city.reporting:await city.received
+	game.clear_screen()
+	for i in 12:await process_frame
+	game.entering_career=true
+	game.load_bootstrap()
+	while not is_instance_valid(game.city) or game.city.pending:await process_frame
+	city=game.city
+	assert(city.connected and game.bootstrap.returnLocation.bed)
+	assert(city.visiting()==site and original.distance_to(city.player)>.1)
+	assert(city.furniture.target().get("kind")=="bed" or city.player.distance_to(city.district.tours[lot.id].point(Vector2(1.5,2.)))<1.9)
+	print("Bed and wardrobe complete")
+	await finish()
+
+func check_invite(city) -> void:
+	var lot:Dictionary=city.district.trip.unit
+	assert(city.homes.size()==1 and city.homes[0].accessible and not city.homes[0].mine)
+	while city.reporting:await process_frame
+	var before:String=city.homes_revision
+	var path:=enter_apartment(city,lot)
+	assert(path and city.visiting()==city.homes[0].siteId)
+	while city.homes_revision==before:await city.received
+	assert(city.homes[0].accessible and city.homes[0].layout.objects.size()>0)
+	await create_timer(.15).timeout
+	assert(walk(city,path.pop_front()))
+	while city.homes[0].accessible:await city.received
+	assert(not city.homes[0].has("layout"))
+	for p in path:assert(walk(city,p))
+	assert(not city.district.tours.has(lot.id))
+	print("City invitation round trip complete")
+	await finish()
+
+func cross_street(city,goal:Vector2) -> bool:
+	var deadline:=Time.get_ticks_msec()+16000
+	var reported:=false
+	while city.player.distance_to(goal)>.002:
+		var step:Vector2=city.player.move_toward(goal,.13)
+		var cars=city.district.traffic
+		# Wait at the curb for passing traffic without disabling collisions.
+		if cars and cars.blocks_walk(step,city.player,city.district.WALK_RADIUS+.12):
+			if Time.get_ticks_msec()>=deadline:return false
+			await create_timer(.04).timeout
+			continue
+		# A pedestrian can also be crossing the target pavement. Let the
+		# simulation advance while blocked and still require the exact goal.
+		var next:Vector2=city.player.move_toward(goal,.065)
+		var reached:Vector2=city.district.walk(city.player,next-city.player)
+		if reached.distance_to(next)<.002:city.player=reached
+		elif not reported:
+			reported=true
+			var street=city.district
+			print("Crossing obstacle ",next," clear ",street.clear_at(next,city.player)," car ",street.car and street.car.blocks(next)," height ",street.gallery," -> ",street.floor_at(next,street.gallery)," marked route ",street.plan.path)
+		if Time.get_ticks_msec()>=deadline:
+			print("Crossing blocked at ",city.player," toward ",goal)
+			return false
+		await create_timer(.012).timeout
+	return true
+
+func check_ride(driver) -> void:
+	var guest:=Client.new()
+	root.add_child(guest)
+	guest.api.session_token=OS.get_environment("RRO_TEST_RIDE")
+	guest.load_bootstrap()
+	while not is_instance_valid(guest.city) or guest.city.pending:await process_frame
+	var rider=guest.city
+	assert(rider.connected,rider.notice.text)
+	var own:Vector2=rider.car.center
+	assert(driver.car.near_door(driver.player))
+	driver.interact()
+	while driver.pending:await process_frame
+	assert(driver.driving(),driver.notice.text)
+	rider.tilt=-.36
+	while not rider.ride.target(rider):await process_frame
+	rider.interact()
+	while not driver.ride.applicant:await process_frame
+	assert(driver.ride.applicant=="AJones")
+	var yes:=InputEventKey.new()
+	yes.keycode=KEY_Y
+	yes.pressed=true
+	driver._unhandled_key_input(yes)
+	while not rider.ride.driver_id:await process_frame
+	assert(not rider.driving())
+	var initial:Vector2=driver.car.center
+	for i in 36:driver.car.drive(Vector2.UP,false,.016)
+	for i in 24:driver.car.drive(Vector2.ZERO,true,.016)
+	assert(initial.distance_to(driver.car.center)>.2)
+	while rider.player.distance_to(driver.car.center)>.1:await process_frame
+	assert(rider.camera.position.distance_to(driver.camera.position)<.3)
+	driver.interact()
+	while driver.pending:await process_frame
+	assert(not driver.driving(),driver.notice.text)
+	while rider.ride.driver_id:await process_frame
+	assert(rider.ride.ack and rider.car.center==own)
+	assert(rider.player.distance_to(driver.player)>.65)
+	print("Regional crew ride complete")
+	guest.clear_screen()
+	for i in 12:await process_frame
+	guest.free()
+	await finish()
+
+func check_studio(city,id:String) -> void:
+	var tile:Dictionary=JSON.parse_string(OS.get_environment("RRO_TEST_TILE"))
+	var address:=Vector2i(tile.x,tile.y)
+	assert(city.service.owned_site()==id,city.notice.text)
+	assert(city.district.trip.restaurantId==id)
+	var position_before:Vector2=city.player
+	var camera=city.camera
+	var survey=city.district
+	var old_room=survey.dining
+	var journey:String=city.journey
+	key(KEY_B)
+	while city.pending:await process_frame
+	assert(city.busy and city.studio_site==id and game.current_restaurant_id==id,city.notice.text)
+	var editor=game.current_site
+	while editor.pending:await process_frame
+	assert(editor.plan and editor.tiles[address]==tile.surfaceId)
+	editor.apply_edit("floor",{"surfaceId":"ink-checker","area":{"x":address.x,"y":address.y,"width":1,"height":1}})
+	assert(editor.draft.dirty() and editor.tiles[address]=="ink-checker")
+	game.navigate_back()
+	assert(game.current_site==editor and editor.draft.dirty())
+	editor.save_plan()
+	while editor.pending:await process_frame
+	assert(not editor.draft.dirty() and editor.tiles[address]=="ink-checker")
+	game.navigate_back()
+	while city.studio_site or city.service.refresh_id:await process_frame
+	assert(game.city==city and city.visible and city.district==survey and city.camera==camera)
+	assert(city.player==position_before and city.journey==journey and not city.busy)
+	assert(survey.dining!=old_room and survey.trip.restaurantId==id)
+	assert(survey.trip.room.layout.cells.any(func(c):return Vector2i(c.x,c.y)==address and c.surfaceId=="ink-checker"))
+	print("Restaurant studio round trip complete ",id," ",address)
+	await finish()
+
+func check_host(city) -> void:
+	var street=city.district
+	var restaurant:String=street.trip.restaurantId
+	var door:Vector2=street.service_door
+	var shift:=OS.get_environment("RRO_TEST_SHIFT")
+	var apply:=OS.get_environment("RRO_TEST_APPLY")
+	if apply:
+		key(KEY_P)
+		game.directory_view.launcher.open_app("jobs")
+		while game.directory_view.busy:await process_frame
+		var work_name:String=street.trip.room.restaurant.name
+		var routes=game.directory_view.page.find_children("*","Button",true,false).filter(func(button):return button.tooltip_text=="Directions to "+work_name)
+		assert(routes and not game.bootstrap.get("employment"))
+		routes[0].pressed.emit()
+		assert(not game.directory_view and city.service.visit.id==restaurant and city.destination.id==restaurant)
+	elif OS.get_environment("RRO_TEST_WORK"):
+		var job=game.bootstrap.employment
+		assert(job.restaurantId==restaurant)
+		var start:Vector2=city.player
+		game.clock_in_to_job(job)
+		assert(game.city==city and city.player==start and city.destination.id==restaurant)
+		assert(Vector2(city.destination.x,city.destination.z)==city.district.point(street.trip.access.path[-1]))
+		assert(not game.current_shift_id and not city.busy)
+	print("Observing ",restaurant," at ",door," from ",city.player)
+	var timeout:=Time.get_ticks_msec()+8000
+	var room=street.dining
+	while Time.get_ticks_msec()<timeout and (room.diners.guests.is_empty() or room.actors.is_empty()):await process_frame
+	if room.diners.guests.is_empty() or room.actors.is_empty():
+		print("Guest streaming failed ",city.notice.text," NPCs ",room.diners.guests.size()," visitors ",room.actors.keys()," public floor ",street.observer.occupants.get("frame",{}).get("presences",[]))
+		quit(1)
+		return
+	assert(street.observer.place.shiftId==shift)
+	assert(room.diners.guests.values().any(func(g):return g.actor.is_visible_in_tree() and g.actor.get_child_count()>0))
+	var guest_ids:Array=street.observer.occupants.frame.presences.filter(func(p):return p.kind=="guest").map(func(p):return p.characterId)
+	assert(guest_ids.any(func(id):return room.actors.has(id) and room.actors[id].actor.is_visible_in_tree() and room.actors[id].actor.get_child_count()>0))
+	print("Live diners visible from the opposite sidewalk")
+	var offset:=crossing_offset(city,door)
+	assert(await cross_street(city,Vector2(door.x,city.player.y)+offset))
+	if offset!=Vector2.ZERO:
+		assert(await cross_street(city,door+street.front*2.+offset))
+		assert(await cross_street(city,door+street.front*2.))
+	assert(await cross_street(city,door+street.front*.86))
+	await create_timer(.45).timeout
+	assert(await cross_street(city,door-street.front*.42))
+	city.aim=-Vector2.UP.angle_to(street.host.origin-city.player)
+	city.tilt=-.08
+	city.update_camera()
+	assert(street.at_host(city.player,city.aim,city.tilt))
+	if city.reporting:await city.received
+	city.report()
+	await city.received
+	key(KEY_E)
+	if apply:
+		assert(game.directory_view and game.directory_view.employer.id==restaurant and not game.current_shift_id)
+		while game.directory_view.busy:await process_frame
+		var offers=game.directory_view.page.find_children("*","Button",true,false).filter(func(button):return button.text.begins_with("Apply for "))
+		assert(offers)
+		offers[0].pressed.emit()
+		while game.directory_view.busy:await process_frame
+		assert(game.bootstrap.employment.restaurantId==restaurant)
+		game.directory_view.close()
+		await process_frame
+		key(KEY_E)
+	if OS.get_environment("RRO_TEST_WORK"):
+		await process_frame
+		var team=game.career_view.team_room
+		assert(team.at_door and team.arrived==restaurant and not game.current_shift_id)
+		team.close()
+		while not is_instance_valid(game.city) or game.city.pending:await process_frame
+		assert(game.city.connected and game.city.district.trip.restaurantId==restaurant)
+		assert(game.city.player.distance_to(door)<5. and not game.current_shift_id)
+		print("Work trip and cancellation complete")
+		await finish()
+		return
+	while game.joining_shift:await process_frame
+	if game.current_shift_id!=shift:
+		print("Join failed ",city.notice.text)
+		quit(1)
+		return
+	assert(game.presence_kind=="guest" and game.current_restaurant_id==restaurant)
+	while not game.realtime.authenticated or game.realtime.awaiting_baseline:await process_frame
+	print("Seated as a guest")
+	game.open_game_menu()
+	game.directory_view.launcher.open_app("maps")
+	var atlas=game.directory_view.launcher.body
+	while not atlas.extent:await process_frame
+	assert(not game.city and not game.travel and game.current_shift_id==shift)
+	var shore=atlas.places.filter(func(p):return p.kind=="shore").front()
+	atlas._select(shore)
+	assert(not atlas.route.disabled)
+	atlas.route.pressed.emit()
+	assert(game.phone_services.pending.place.id=="shore" and game.current_shift_id==shift)
+	game.directory_view.close()
+	game.request_leave_shift()
+	while game.leaving_shift:await process_frame
+	assert(not game.current_shift_id)
+	while not is_instance_valid(game.city) or game.city.pending:await process_frame
+	assert(game.city.connected and game.city.region=="us-gulf-coast")
+	assert(game.city.district.trip.restaurantId==restaurant and game.city.player.distance_to(door)<5.)
+	assert(game.city.destination.id=="shore" and not game.phone_services.pending)
+	print("City host round trip complete")
+	await finish()
+
+func check_navigation(city,atlas) -> void:
+	var nav=city.directions
+	var ground=city.district.ground
+	for site:Dictionary in city.district.project.lots:
+		var sign:=Vector2(site.sign[0],site.sign[1])
+		var item:Dictionary=atlas.places.filter(func(p):return p.id==site.id)[0]
+		assert(Vector2(item.x,item.z)==sign,"Prospective buyers route to the roadside sale sign.")
+		if site.model=="manor":
+			var residence:Dictionary=atlas.places.filter(func(p):return p.id==site.id+"/gate")[0]
+			var door:=Vector2(residence.x,residence.z)
+			assert(door.distance_to(sign)>230. and door.distance_to(Vector2(site.centerX,site.centerZ))<16.)
+			atlas._select(residence)
+			assert(atlas.preview and atlas.preview[-1]==door and not atlas.route.disabled)
+			assert(nav.path(sign,door)[-1]==door and nav.path(door,sign)[-1]==sign)
+		else:
+			var foundation:={"x":site.centerX+145.,"z":site.centerZ-75.}
+			var building:Dictionary=nav.property_stop(city.district,site,{"mine":true,"foundation":foundation})
+			var gate:=Vector2(building.x,building.z)
+			assert(gate==Vector2(foundation.x,foundation.z) and nav.path(sign,gate)[-1]==gate)
+			var saved:={"mine":true,"foundation":{"x":site.centerX,"z":site.centerZ},
+				"snapshot":{"width":1000,"height":1000,"levels":[{"cover":[[992,0,8,10],[4,980,72,12]],
+				"shell":[[995,10,1,0,"door"],[7,992,1,0,"door"],[500,999,1,0,"door"]]}]}}
+			var front:Dictionary=nav.property_stop(city.district,site,saved)
+			var actual:=Vector2(site.centerX,site.centerZ)+Vector2(-246.25,246.)*float(site.facing)
+			assert(Vector2(front.x,front.z)==actual,"Route to the nearest house door, skipping yard gates.")
+			assert(nav.path(sign,actual)[-1]==actual)
+	var shore:Dictionary=atlas.places.filter(func(p):return p.kind=="shore")[0]
+	atlas._select(shore)
+	var path:PackedVector2Array=atlas.preview
+	assert(path.size()>3 and path[-1]==ground.beach and path[0]==city.player)
+	assert(path[-2].distance_to(ground.turn)<.02 and not atlas.route.disabled)
+	for i in range(1,path.size()):
+		var a:=path[i-1]
+		var b:=path[i]
+		var n:=ceili(a.distance_to(b)/8.)
+		for j in n:
+			var p:=a.lerp(b,float(j)/n)
+			assert(not ground.water_at(p),"Navigation through open water")
+			if i>1:assert(ground.road_distance(p)<.02,"Navigation left the surveyed street")
+	var goal:Vector2=ground.beach
+	assert(nav.guide(city.player,city.aim,shore).contains(shore.name))
+	var corner:int=nav.offset
+	assert(corner<path.size()-1)
+	nav.advance(path[corner],goal)
+	assert(nav.offset>corner,"Advance the directions at each corner.")
+	nav.advance(city.player,goal)
+	assert(nav.offset<=corner,"Replan after missing a turn.")
+	var wet:=Vector2(-ground.belt-30.,0.)
+	assert(nav.path(city.player,wet).is_empty())
+	atlas._select({"kind":"pin","name":"Dropped pin","x":wet.x,"z":wet.y})
+	assert(atlas.route.disabled)
+	atlas._select(shore)
+	atlas.route.pressed.emit()
+	assert(city.destination.id=="shore" and not game.directory_view)
+	key(KEY_M)
+	atlas=game.directory_view.launcher.body
+	assert(atlas.cancel_route and not atlas.route.disabled and atlas.chosen.id=="shore")
+	atlas.route.pressed.emit()
+	assert(not city.destination and not game.directory_view)
+	print("Connected shore path ",path.size()," points, ",nav.distance(nav.length(path)))
+
+func point_at(city,target:Vector3) -> void:
+	var v:=target-Vector3(city.player.x,city.district.EYE,city.player.y)
+	var along:=Vector2(v.x,v.z)
+	city.aim=-Vector2.UP.angle_to(along)
+	city.tilt=atan2(v.y,along.length())
+	city.update_camera()
+	city.stops.refresh()
+
+func check_dealer(city) -> void:
+	var dealer=city.stops.dealer
+	var site:Dictionary=dealer.shop
+	var door:Vector2=dealer.entrance
+	key(KEY_M)
+	var atlas=game.directory_view.launcher.body
+	atlas._results("dealership")
+	assert(atlas.rows.get_child_count()==5)
+	atlas._select(site)
+	assert(not atlas.route.disabled and atlas.preview)
+	atlas.route.pressed.emit()
+	assert(not game.directory_view and city.destination.id==site.id)
+	assert(walk(city,door+Vector2(3.55,5.6)))
+	city.aim=PI
+	assert(dealer.kiosk())
+	key(KEY_E)
+	while dealer.pending:await process_frame
+	assert(dealer.menu_open() and dealer.ledger.offers.size()==12)
+	dealer.sheet.buttons.garage.pressed.emit()
+	assert(dealer.sheet.garage and dealer.parked_here())
+	dealer.sheet.buttons.done.pressed.emit()
+	dealer.sheet.buttons.bay0.pressed.emit()
+	dealer.sheet.buttons.locate.pressed.emit()
+	assert(not dealer.menu_open())
+	assert(walk(city,door+Vector2(2.,5.6)))
+	assert(walk(city,door+Vector2(2.,9.32)))
+	assert(walk(city,door+Vector2(3.8,9.32)))
+	city.aim=-PI*.5
+	while not dealer.yard_view.built.has(0):await process_frame
+	assert(dealer.near()==0)
+	var cash:int=dealer.ledger.cash
+	var sku:String=dealer.offer(0).key
+	var price:int=dealer.offers[sku].priceCents
+	key(KEY_E)
+	assert(dealer.sheet.inspecting and city.camera.position.y>site.level)
+	var owned_car=city.car
+	var owned_energy=city.stops.energy
+	assert(owned_energy.empty())
+	var parked:Vector2=owned_car.center
+	dealer.sheet.buttons.seat.pressed.emit()
+	while dealer.pending:await process_frame
+	assert(city.trial() and city.driving() and dealer.cabin and not dealer.testing,dealer.error)
+	assert(not city.car.exterior.visible and city.camera.position.y>site.level)
+	assert(not dealer.yard_view.bodies[0].visible and city.stops.energy!=owned_energy)
+	key(KEY_E)
+	while dealer.pending:await process_frame
+	assert(not city.trial() and not city.driving() and city.car==owned_car and city.stops.energy==owned_energy)
+	assert(dealer.yard_view.bodies[0].visible and dealer.near()==0)
+	key(KEY_E)
+	dealer.sheet.buttons.test.pressed.emit()
+	while dealer.pending:await process_frame
+	assert(city.trial() and dealer.testing and city.car.exterior.visible,dealer.error)
+	assert(not city.stops.energy.empty() and not city.stops.energy.owned)
+	var start:Vector2=city.car.center
+	for i in 30:city.car.drive(Vector2.UP,false,.016)
+	city.player=city.car.center
+	assert(city.car.center.distance_to(start)>.1)
+	key(KEY_E)
+	assert(city.trial() and not dealer.pending)
+	city.car.speed=0.
+	key(KEY_E)
+	while dealer.pending:await process_frame
+	assert(not city.trial() and city.car==owned_car and city.car.center==parked)
+	assert(city.stops.energy==owned_energy and game.bootstrap.character.cashCents==cash)
+	key(KEY_E)
+	dealer.sheet.buttons.buy.pressed.emit()
+	dealer.sheet.buttons.cancel.pressed.emit()
+	assert(not dealer.sheet.confirming and game.bootstrap.character.cashCents==cash)
+	dealer.sheet.buttons.buy.pressed.emit()
+	dealer.sheet.buttons.confirm.pressed.emit()
+	while dealer.pending:await process_frame
+	assert(not dealer.menu_open(),dealer.error)
+	assert(city.vehicle.vehicle==sku and city.stops.energy.sku==sku)
+	assert(city.car.center.distance_to(Vector2(site.x-18.,site.z-3.))<.02)
+	assert(game.bootstrap.character.cashCents==cash-price)
+	print("Street service complete dealer ",site.name)
+	await finish()
+
+func check_pier(city) -> void:
+	var box=city.stops.angling
+	var site:Dictionary=city.district.ground.piers[0]
+	var at:=Vector2(site.x,site.z)
+	var sea:=Vector2(site.dx,site.dz)
+	key(KEY_M)
+	var atlas=game.directory_view.launcher.body
+	atlas._results("fishing")
+	assert(atlas.rows.get_child_count()==3)
+	atlas._select(site)
+	assert(not atlas.route.disabled and atlas.preview)
+	atlas.route.pressed.emit()
+	assert(not game.directory_view and city.destination.id==site.id)
+	assert(walk(city,at))
+	assert(walk(city,at-Vector2(site.dz,-site.dx)*4.6))
+	city.aim=-Vector2.UP.angle_to(sea)
+	assert(box.shop())
+	key(KEY_E)
+	while box.busy:await process_frame
+	assert(box.data.shop and box.visible)
+	var rod:Dictionary=box.data.catalog[0]
+	box.send("buy",{"item":rod.id,"cents":rod.cents})
+	while box.busy:await process_frame
+	assert(box.data.equipped.rod==rod.id)
+	box.close()
+	assert(walk(city,at))
+	for i in range(0,31,5):
+		assert(walk(city,at+sea*i))
+		assert(not box.water())
+		await create_timer(.68).timeout
+	assert(walk(city,at+sea*31.42))
+	assert(city.district.ground.water_at(city.player))
+	city.aim+=PI
+	assert(not box.water())
+	city.aim-=PI
+	assert(box.prompt()=="Fish at the railing")
+	key(KEY_E)
+	while box.busy:await process_frame
+	assert(is_instance_valid(box.round_view) and box.visible)
+	box.cancel_cast()
+	while box.busy:await process_frame
+	assert(not box.data.has("cast"))
+	box.close()
+	print("Street service complete fishing at ",site.name)
+	await finish()
+
+func check_stop(city,kind:String) -> void:
+	if kind=="flood":
+		assert(city.car.near_door(city.player))
+		key(KEY_E)
+		while city.pending:await process_frame
+		assert(city.driving(),city.notice.text)
+		city.car.speed=12.
+		for i in 120:
+			city.car.drive(Vector2.UP,false,1./120.)
+			if city.car.incident:break
+		assert(city.car.incident.get("flood",false))
+		city.report_impact()
+		while city.pending:await process_frame
+		assert(not city.driving() and city.vehicle.damage==100,city.notice.text)
+		assert(city.player.distance_to(city.car.center)<15. and not city.district.ground.water_at(city.player))
+		assert(city.notice.text.contains("Towed"))
+		print("Street service complete flood at ",city.car.center)
+		await finish()
+		return
+	if kind=="dealer":
+		await check_dealer(city)
+		return
+	if kind=="fishing":
+		await check_pier(city)
+		return
+	var stops=city.stops
+	var stop:Dictionary=stops.places.filter(func(s):return s.kind==kind)[0]
+	assert(not stops.counter)
+	var block=stops.batches[stops.Preparation.cell(stop)]
+	assert(block._paint.get_shader_parameter("service_level")==stop.level)
+	var start:Vector2=city.player
+	key(KEY_M)
+	var atlas=game.directory_view.launcher.body
+	atlas._results("doctor" if kind=="clinic" else "charging")
+	assert(atlas.rows.get_child_count()==(3 if kind=="clinic" else 5))
+	atlas._select(stop)
+	assert(not atlas.route.disabled and atlas.preview)
+	atlas.route.pressed.emit()
+	assert(not game.directory_view and city.destination.id==stop.id and start.is_equal_approx(city.player))
+	var cash:int=game.bootstrap.character.cashCents
+	var location:=Vector2(stop.x,stop.z)
+	if kind=="clinic":
+		assert(walk(city,location-Vector2(0,3.4)))
+		assert(not stops.at_counter(stop))
+		assert(walk(city,location))
+		assert(stops.at_counter(stop))
+		key(KEY_E)
+		while city.pending:await process_frame
+		assert(stops.quote.physical<stops.quote.physicalMax and game.bootstrap.character.cashCents==cash)
+		city.aim=0.
+		stops.refresh()
+		assert(not stops.counter and not stops.quote)
+		city.aim=PI
+		key(KEY_E)
+		while city.pending:await process_frame
+		key(KEY_E)
+		while city.pending:await process_frame
+		assert(stops.quote.physical==stops.quote.physicalMax and cash-game.bootstrap.character.cashCents==stops.quote.doctorCents)
+		assert(walk(city,start))
+	else:
+		var pump=stops.refuel
+		assert(walk(city,location+Vector2(1.6,1.486)))
+		point_at(city,Vector3(stop.x+.536,1.193,stop.z+1.486))
+		assert(pump.target and pump.target==pump.available)
+		city.interact(true)
+		while pump.busy:await process_frame
+		assert(pump.lease and pump.active)
+		point_at(city,pump.active.socket.origin)
+		assert(pump.port_hit)
+		city.interact(true)
+		assert(pump.connected)
+		point_at(city,pump.active.socket*Vector3(0,-.07,.207))
+		city.interact(true)
+		while pump.busy:await process_frame
+		assert(pump.started>=0)
+		await create_timer(.24).timeout
+		pump.release_trigger()
+		while pump.busy:await process_frame
+		assert(pump.paid>0 and stops.energy.meters<1900 and cash-game.bootstrap.character.cashCents==pump.paid)
+		key(KEY_E)
+		assert(not pump.connected)
+		point_at(city,pump.active.holster*Vector3(0,-.09,.224))
+		city.interact(true)
+		assert(not pump.busy_hands())
+		assert(walk(city,location+Vector2(1.6,6.)))
+		assert(walk(city,location+Vector2(0.,12.7)))
+		point_at(city,Vector3(stop.x,1.3,stop.z+13.5))
+		key(KEY_E)
+		while city.pending:await process_frame
+		assert(stops.cycle(1))
+		key(KEY_E)
+		while city.pending:await process_frame
+		assert(stops.quote.snack.id=="citrus-cup")
+	while not block.station.actor or block.station.outfit:await process_frame
+	assert(block.station.actor.visible)
+	print("Street service complete ",kind," at level ",stop.level)
+	await finish()
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.add_child(game)
+	# Exercise the same entry as Play, with no phone detour.
+	game.load_bootstrap()
+	var first:=OS.get_environment("RRO_TEST_FIRST")
+	var selected:Dictionary={}
+	if first:
+		while not is_instance_valid(game.car_picker) or not game.car_picker.street:await process_frame
+		game.car_picker.board()
+		var chooser=game.home_picker
+		chooser.controls[first].pressed.emit()
+		while chooser.controls.confirm.disabled:await process_frame
+		assert(chooser.selected,chooser.controls.status.text)
+		selected=chooser.selected.parcel
+		assert(selected.get("revision") and selected.get("sign"))
+		chooser.controls.confirm.pressed.emit()
+		while is_instance_valid(chooser) and chooser.busy:await process_frame
+		if is_instance_valid(chooser):
+			push_error(chooser.controls.status.text)
+			quit(1)
+			return
+	while not is_instance_valid(game.city):await process_frame
+	assert(not game.directory_view and not game.travel)
+	var atlas
+	while game.city.pending:await process_frame
+	var city=game.city
+	assert(city.connected,city.notice.text)
+	if OS.get_environment("RRO_TEST_RIDE"):
+		await check_ride(city)
+		return
+	if OS.get_environment("RRO_TEST_STUDIO"):
+		await check_studio(city,OS.get_environment("RRO_TEST_STUDIO"))
+		return
+	if first:
+		var sign:=Vector2(selected.sign[0],selected.sign[1])
+		assert(city.player.distance_to(sign)<3.)
+		if first=="family":
+			assert(city.owned.id==selected.id and game.bootstrap.housing.tenure=="family")
+			assert(city.homes.any(func(h):return h.mine and h.layout.objects and not h.canBuild))
+		else:
+			assert(not city.owned and not game.bootstrap.housing and city.nearest_sign().id==selected.id)
+			var market=await inspect(city,selected)
+			assert(market.parcel.id==selected.id)
+			market.back()
+			while game.directory_view:await process_frame
+		while city.reporting:await city.received
+		game.clear_screen()
+		for i in 12:await process_frame
+		game.entering_career=true
+		game.load_bootstrap()
+		while not is_instance_valid(game.city) or game.city.pending:await process_frame
+		assert(game.city.connected and game.city.player.distance_to(sign)<3.)
+		print("First address complete ",first," ",selected.address)
+		await finish()
+		return
+	if OS.get_environment("RRO_TEST_STOP"):
+		await check_stop(city,OS.get_environment("RRO_TEST_STOP"))
+		return
+	if OS.get_environment("RRO_TEST_FURNISH"):
+		await check_furniture(city)
+		return
+	if OS.get_environment("RRO_TEST_INVITE"):
+		await check_invite(city)
+		return
+	if OS.get_environment("RRO_TEST_SHIFT"):
+		await check_host(city)
+		return
+	assert(city.car and city.peers.others.size()>=1)
+	var street=city.district
+	var lot:Dictionary=street.trip.unit
+	print("City loaded ",city.region," ",lot.address)
+	var walkers=city.walkers
+	while not walkers.people.others.values().any(func(p):return p.has("body") and p.pace>.45):
+		await process_frame
+	assert(walkers.paths.has("court") and walkers.paths.has(lot.id))
+	assert(walkers.obstacles().size()==walkers.people.others.size())
+	print("Walking pedestrians ",walkers.obstacles().size())
+	key(KEY_M)
+	atlas=game.directory_view.launcher.body
+	assert(atlas.city==city and atlas.places.size()>=city.parcels.size())
+	check_navigation(city,atlas)
+	key(KEY_M)
+	atlas=game.directory_view.launcher.body
+	atlas._results(lot.address)
+	assert(atlas.rows.get_child_count()>=1)
+	atlas.rows.get_child(0).pressed.emit()
+	atlas.route.pressed.emit()
+	assert(not game.directory_view and city.destination.id==lot.id)
+	# The phone compares nearby survey lots and can only set a route.
+	# A compressed-map parcel picker would silently choose a different address.
+	city.destination={}
+	key(KEY_P)
+	game.directory_view.launcher.open_app("homes")
+	var homes=game.directory_view.market
+	while homes.loading:await process_frame
+	assert(homes.state.has("cityListings") and not homes.controls.has("parcel"))
+	assert(homes.comparisons().any(func(c):return c.id=="plot") and homes.comparisons().any(func(c):return c.id=="house"))
+	homes.controls.types.plot.pressed.emit()
+	assert(homes.comparisons().all(func(c):return c.id=="plot"))
+	homes.controls.types.studio.pressed.emit()
+	assert(homes.comparisons().all(func(c):return c.id=="studio"))
+	assert(homes.controls.has("route") and not homes.controls.has("buy"))
+	homes.controls.route.pressed.emit()
+	assert(not game.directory_view and city.destination.id==lot.id)
+	assert(city.destination.x==lot.sign[0] and city.destination.z==lot.sign[1])
+	var market=await inspect(city)
+	market.controls.tour.pressed.emit()
+	while game.directory_view:await process_frame
+	assert(city.district==street and street.tours.has(lot.id))
+	assert(walk_apartment(city,lot),"Walk up to the unit, cross the front door and return without changing scenes.")
+	print("Surveyed ",lot.address)
+	market=await inspect(city)
+	market.controls.buy.pressed.emit()
+	market.controls.confirm.pressed.emit()
+	while game.directory_view or not city.owned:await process_frame
+	assert(game.bootstrap.housing.parcel.lot==lot.lot and city.owned.id==lot.id)
+	assert(not city.on_property(),"An account must walk onto the deed before editing.")
+	for i in 35:
+		city.player=street.walk(city.player,Vector2(0.,-lot.facing*.07))
+	assert(city.on_property())
+	key(KEY_B)
+	while city.pending:await process_frame
+	var editor=city.builder
+	assert(editor and editor.building and editor.draft.state.home.parcel.lot==lot.lot)
+	editor.draft.repaint(Rect2i(0,0,1,1),"ink-checker")
+	editor.refresh()
+	editor.save()
+	while is_instance_valid(city.builder) and city.builder.pending:await process_frame
+	assert(not is_instance_valid(city.builder),"Save should return to the same street.")
+	assert(city.district==street and city.canvas.visible)
+	while city.reporting:await process_frame
+	print("Bought and edited ",lot.address)
+	key(KEY_ESCAPE)
+	await process_frame
+	assert(game.city==city and game.directory_view and city.connected)
+	game.directory_view.close()
+	assert(game.city==city and not game.directory_view)
+	game.clear_screen()
+	for i in 12:await process_frame
+	game.enter_residence()
+	while game.city.pending:await process_frame
+	city=game.city
+	assert(city.connected and city.owned.id==lot.id)
+	assert(city.homes.any(func(home):return home.mine and home.layout.cells[0].surfaceId=="ink-checker"))
+	key(KEY_M)
+	atlas=game.directory_view.launcher.body
+	atlas._results("My car")
+	atlas.rows.get_child(0).pressed.emit()
+	assert(atlas.preview[-1]==city.car.center and not atlas.route.disabled)
+	atlas.route.pressed.emit()
+	assert(city.destination.kind=="car")
+	assert(walk_apartment(city,lot),"Walk into the saved home from the street.")
+	assert(walk(city,Vector2(city.car.center.x,city.player.y)))
+	assert(city.car.near_door(city.player))
+	key(KEY_E)
+	while city.pending:await process_frame
+	assert(city.driving(),city.notice.text)
+	for i in 60:city.car.drive(Vector2.UP,false,1./120.)
+	for i in 28:city.car.drive(Vector2.ZERO,true,1./120.)
+	key(KEY_E)
+	while city.pending:await process_frame
+	assert(not city.driving(),city.notice.text)
+	print("City client round trip complete")
+	await finish()
+
+func finish() -> void:
+	game.clear_screen()
+	for i in 12:await process_frame
+	game.free()
+	await process_frame
+	quit()

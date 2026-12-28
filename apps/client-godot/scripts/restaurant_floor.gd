@@ -100,12 +100,18 @@ func set_snapshot(value: Dictionary) -> void:
 			var collision:Dictionary=layout.collision.duplicate()
 			if layout.get("walkToWork"):
 				collision.people=[]
+				if collision.has("stairs"):collision.personHeights=[]
 				for p in value.presences:
-					if p.characterId!=local_id and (p.get("kind")!="guest" or p.get("awayFromTable",false)):collision.people.append(Vector2(p.x,p.y))
-				for p in layout.get("crewPositions",[]):collision.people.append(Vector2(p.x,p.y))
+					if p.characterId==local_id or (p.get("kind")=="guest" and not p.get("awayFromTable",false)):continue
+					collision.people.append(Vector2(p.x,p.y))
+					if collision.has("stairs"):collision.personHeights.append(p.get("elevation",0.))
+				for p in layout.get("crewPositions",[]):
+					collision.people.append(Vector2(p.x,p.y))
+					if collision.has("stairs"):collision.personHeights.append(0.)
 				for hit in layout.get("impacts",[]):
 					if hit.id==local_id:down_until=maxi(down_until,Time.get_ticks_msec()+int(hit.until-value.serverTime))
 			motion.reconcile(collision,local_actor)
+			if collision.has("stairs"):local_actor.elevation=motion.elevation
 			local_actor.x=motion.position.x
 			local_actor.y=motion.position.y
 			break
@@ -158,7 +164,7 @@ func request_visit(spot_id: String) -> void:
 	visit_requested.emit(spot_id)
 
 func refresh_3d() -> void:
-	iso.update_snapshot(snapshot,local_id)
+	iso.update_snapshot(snapshot,local_id,false,not local_id.is_empty())
 	iso.foley.sync(iso,snapshot,local_id)
 	if is_instance_valid(guest_view):guest_view.refresh(snapshot)
 	if is_instance_valid(guest_sip):guest_sip.refresh(snapshot)
@@ -303,12 +309,13 @@ func show_prediction(direction: Vector2) -> void:
 	if not local_actor:return
 	local_actor.x=motion.position.x
 	local_actor.y=motion.position.y
+	if motion.map.has("stairs"):local_actor.elevation=motion.elevation
 	local_actor.directionX=direction.x
 	local_actor.directionY=direction.y
 	snapshot.walkingTo=""
 	if is_instance_valid(visits):visits.update_state(snapshot)
 	if is_instance_valid(iso) and iso.visible:
-		iso.predict(local_id,motion.position,direction)
+		iso.predict(local_id,motion.position,direction,motion.elevation)
 	else:queue_redraw()
 
 func stop_walking() -> void:

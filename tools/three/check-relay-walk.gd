@@ -1,5 +1,5 @@
 extends "check-relay.gd"
-## Exercise the same posed street actors at both edges of the study area.
+## Exercise identical street actors on a regular block and at the forecourt.
 const Radiance=preload("res://scripts/street_radiance.gd")
 
 func outfit_ready(people) -> bool:
@@ -39,18 +39,18 @@ func run() -> void:
 		people.next_parts=people.Actor.outfit(outfit)
 		people.outfit=people.Import.new(people.next_parts)
 		if not await outfit_ready(people):return
+		var started:=Time.get_ticks_usec()
 		var actor:=people.make_walker()
+		arrivals.append(Time.get_ticks_usec()-started)
 		actor.position=outside
 		people.pose_walker(actor,.28,1.)
-		check(not actor.has_meta(&"relay_tailoring"),"Distant walkers avoid detail setup")
-		check(not actor.has_meta(&"street_light"),"No uniform registration outside Relay")
+		check(actor.has_meta(&"relay_tailoring"),"Walkers on regular blocks receive shared clothing finishes")
+		check(actor.has_meta(&"street_light"),"Daylight follows the actor outside Relay")
 		var skin:ShaderMaterial=actor.surfaces.person[1][0][0]
 		var old_tint=skin.get_shader_parameter("outdoor_tint")
 		plain+=sample_pose(people,actor)
 		actor.position=inside
-		var started:=Time.get_ticks_usec()
 		people.pose_walker(actor,.28,1.)
-		arrivals.append(Time.get_ticks_usec()-started)
 		dressed+=sample_pose(people,actor)
 		var look=actor.get_meta(&"relay_tailoring")
 		check(look.enabled and not look.paints.is_empty(),"Local pedestrian finishes enabled")
@@ -89,23 +89,25 @@ func run() -> void:
 		check(look.enabled,"An actor keeps the same clothes while crossing in front of us")
 		actor.hide()
 		people.pose_walker(actor,.28,1.)
-		check(not look.enabled,"Restore the normal street profile")
-		check(b.sunlight.uniforms.is_empty(),"No uniform registrations left behind")
-		check(skin.get_shader_parameter("street_power")==-1. and skin.get_shader_parameter("outdoor_tint")==old_tint,"Restore street shading")
-		for paint in look.paints:check(paint.get_shader_parameter("relay_cut")==0,"No leaking finish")
-		for node in look.extra:check(not node.visible,"No distant accessories")
+		check(look.enabled and actor.get_meta(&"relay_tailoring")==look,"Reuse finishes when a pooled actor returns")
+		check(skin.get_shader_parameter("street_power")>=0. and skin.get_shader_parameter("outdoor_tint")==old_tint,"Keep consistent daylight on other blocks")
+		for paint in look.paints:check(paint.get_shader_parameter("relay_cut")>0,"Keep the surface finish")
+		for node in look.extra:check(node.visibility_range_end<=24.,"Bound accent draw distance")
 		for mesh in actor.find_children("*","MeshInstance3D",true,false):
-			check(mesh.layers&(Radiance.LAYER|Radiance.CAST_ONLY)==0,"Release shadow layers "+mesh.name)
+			check(mesh.layers&Radiance.LAYER!=0,"Keep the street shadow layer "+mesh.name)
 		if i==0:
 			actor.show()
 			b.lens.position=outside
 			b.sunlight.ground_walkers(b)
-			check(b.sunlight.shoe_marks.visible_instance_count==0,"Distant profile keeps original contact")
+			check(b.sunlight.shoe_marks.visible_instance_count==2,"Ground both feet on regular blocks too")
+			b.lens.position=inside
+			b.sunlight.ground_walkers(b)
+			check(b.sunlight.shoe_marks.visible_instance_count==0,"Skip distant foot shadows")
 			people.walkers.pop_back()
 			actor.hide()
 		actor.position=inside
 		people.pose_walker(actor,.28,1.)
-		check(b.sunlight.uniforms.size()==uniforms,"Reuse registered paints")
+		check(b.sunlight.uniforms.filter(func(item):return item.get_ref()!=null).size()==uniforms,"Reuse registered paints")
 		check(actor.find_children("*","MeshInstance3D",true,false).size()==count,"Reuse attached details")
 		var retained:WeakRef=weakref(actor)
 		actor.free()
@@ -113,8 +115,10 @@ func run() -> void:
 	# A player model keeps the equipped choices. It can inherit local color
 	# and lighting, but no staff pin or extra garments.
 	if not await outfit_ready(people):return
-	var peer:=people.make_walker()
-	var colors:Dictionary=peer.get_meta(&"street_look")
+	var peer:=people.next_walker
+	var colors:Dictionary=people.next_look
+	peer.style(colors)
+	people.tint_new_meshes()
 	var counts:=peer.find_children("*","MeshInstance3D",true,false).size()
 	var paint_before:={}
 	for part in peer.surfaces:
@@ -130,6 +134,6 @@ func run() -> void:
 	check(not peer.get_meta(&"relay_profile").enabled,"Peer returns to default profile")
 	b.free()
 	await process_frame
-	print("Headless CPU microseconds per pose for base/Relay ",plain/720.," / ",dressed/720.,". First poses ",arrivals)
+	print("Headless CPU microseconds per pose for regular/Relay ",plain/720.," / ",dressed/720.,". Walker setup ",arrivals)
 	print("Relay walk checks ",errors)
 	quit(int(not errors.is_empty()))

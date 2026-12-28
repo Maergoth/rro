@@ -56,10 +56,19 @@ func setup(owner_street,hour_local:float) -> void:
 	signal_clock=rng.randf_range(0.,18.)
 	tint=Color("747f9e").lerp(Color.WHITE,street.paint.get_shader_parameter("day"))
 	street.add_child(self)
+	add_to_group("room_lights")
 	refresh_density()
 
+func refresh_lighting() -> void:
+	# Pausing on the phone suspends advance(), including its lighting update.
+	# Refresh the current view without advancing vehicles or pedestrians.
+	if street.is_visible_in_tree() or window_mode:
+		street.sunlight.update(street,window_mode)
+
 static func density(area:String,time:float) -> Vector2i:
-	var population:float={"city":1.,"suburb":.64,"country":.32}[area]
+	return local_density({"city":1.,"suburb":.64,"country":.32}[area],time)
+
+static func local_density(population:float,time:float) -> Vector2i:
 	var day:=smoothstep(4.,8.,time)*(1.-smoothstep(18.,23.8,time))
 	var rush:=maxf(1.-absf(time-8.)/1.5,1.-absf(time-17.)/2.)
 	var traffic:=population*clampf(.19+.61*day+maxf(0.,rush)*.24,0.,1.)
@@ -176,7 +185,7 @@ func wardrobe_ready(reserving:=false) -> bool:
 	var started:=Time.get_ticks_usec()
 	if not outfit:
 		var index:=walkers.size()+ready_walkers.size()
-		if index==0 and street.near_relay(street.position_2d):RelayPedestrian.prepare()
+		if index==0:RelayPedestrian.prepare()
 		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(index),index)
 		next_parts=Actor.outfit(next_look)
 		outfit=Import.new(next_parts)
@@ -200,25 +209,17 @@ func make_walker() -> Node3D:
 	next_look={}
 	actor.pose(1,0.)
 	tint_new_meshes()
+	# Fit once while the rig is still hidden. A recycled walker keeps the
+	# same dye, pose and shadow materials anywhere on the street network.
+	var detail:=RelayPedestrian.new(actor,actor.get_meta(&"street_look"))
+	actor.set_meta(&"relay_tailoring",detail)
+	detail.set_area(actor,true,street.sunlight)
 	return actor
 
-func pose_walker(body:Actor,phase:float,weight:float,fresh:=false) -> void:
+func pose_walker(body:Actor,phase:float,weight:float) -> void:
 	body.pose(1,phase,weight)
-	if street.relay_blocks.is_empty() and not body.has_meta(&"relay_tailoring"):return
-	var point:=Vector2(body.position.x,body.position.z)
-	var detail:RelayPedestrian=body.get_meta(&"relay_tailoring") if body.has_meta(&"relay_tailoring") else null
-	var enhanced:bool=detail!=null and detail.enabled
-	# Keep the same clothing and cut throughout a visible crossing. Pick
-	# the local finish on spawn, or update while beyond the last detail LOD.
-	var inside:=enhanced
-	if fresh or not body.visible or point.distance_squared_to(street.position_2d)>34.*34.:
-		inside=street.near_relay(point)
-	if not detail:
-		if not inside:return
-		detail=RelayPedestrian.new(body,body.get_meta(&"street_look"))
-		body.set_meta(&"relay_tailoring",detail)
-	detail.set_area(body,inside,street.sunlight)
-	if inside:detail.walk(body,phase,weight)
+	var detail:RelayPedestrian=body.get_meta(&"relay_tailoring")
+	detail.walk(body,phase,weight)
 
 # Only prebuild the current local density. Work that misses the loading
 # window continues at the same indices even as spawns consume the reserve.
@@ -457,6 +458,27 @@ func blocked_exit(person:Dictionary,group:Array[Dictionary]) -> bool:
 		if p.distance_squared_to(exit)<10. or p.distance_squared_to(ahead)<10.:return true
 	return false
 
+# A turn's tangent can run through a queue waiting on the opposite side.
+# Only release the turning car if its whole body stays on the same, clear
+# side of that lane throughout the remaining bend. Straight routes and
+# ordinary moving traffic keep the inexpensive bumper test.
+func clears_queue(person:Dictionary,other:Dictionary,offset:Vector2) -> bool:
+	if not person.has("itinerary") or absf(person.lateral)>.02:return false
+	var lane:Vector2=other.dir
+	var side:=signf(offset.cross(lane))
+	var path:Curve2D=person.itinerary
+	var start:float=person.progress
+	var width:=float(other.width)*.5+.13
+	var front:=float(person.length)*.5
+	var flank:=float(person.width)*.5
+	for n in 9:
+		var at:=start+float(n)
+		var p:=path.sample_baked(at)
+		var dir:=(path.sample_baked(at+.48)-p).normalized()
+		var gap:float=(other.point-p).cross(lane)*side
+		if gap<width+front*absf(dir.cross(lane))+flank*absf(dir.dot(lane)):return false
+	return true
+
 # Give each crossing a green phase with clearance for the last car.
 # Pedestrians wait at zebra crossings for parallel traffic.
 func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> float:
@@ -516,6 +538,7 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 		var across:=.5*(float(other.width)*absf(alignment)+float(other.length)*cross)
 		if absf(offset.cross(dir))>=side+across+.09:continue
 		var nose:=.5*(float(other.length)*absf(alignment)+float(other.width)*cross)
+		if alignment<-.25 and other.speed<.4 and lead<10. and clears_queue(person,other,offset):continue
 		target=minf(target,maxf(0.,lead-front-nose-1.02)*1.4)
 	return target
 
@@ -563,7 +586,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			if spawned or person.tick>=cadence:
 				person.phase+=person.speed*person.tick*TAU/(Actor.STRIDE*person.normal_scale.y)
 				person.tick=fmod(person.tick,cadence)
-				pose_walker(body,person.phase,clampf(person.speed/.96,0.,1.),spawned)
+				pose_walker(body,person.phase,clampf(person.speed/.96,0.,1.))
 		else:
 			roll(person,braking,dist<42.*42.,dt)
 

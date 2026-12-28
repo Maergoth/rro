@@ -4,6 +4,7 @@ import { BASE_ATTRIBUTE } from "./attributes.js";
 import { newId,STARTER_SKILL_POINTS,transaction } from "./database.js";
 import { midnight,worldDate } from "./calendar.js";
 import { BANKRUPTCY_WEEKS,hardship } from "./hardship.js";
+import {quitJob} from "./job-market.js";
 import {personalCosts,settlePersonal} from "./personal-upkeep.js";
 import type { ContentRegistry } from "./content.js";
 import {ApiError,type Database} from "./types.js";
@@ -45,7 +46,8 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number) {
   if(house)retireHouse(db,String(house.id),now);
   db.prepare("DELETE FROM crews WHERE leader_id=?").run(id);
   db.prepare("DELETE FROM crew_members WHERE character_id=?").run(id);
-  db.prepare("UPDATE employments SET status='quit',quit_at=? WHERE character_id=? AND status='active'").run(now,id);
+  quitJob(db,reg,id,now);
+  db.prepare("DELETE FROM hiring_scores WHERE character_id=?").run(id);
   // Retain reviews without carrying the previous career's closure notice over.
   db.prepare(`UPDATE employments SET status='archived' WHERE character_id=? AND status='closed'
     AND restaurant_id IN (SELECT id FROM restaurants WHERE is_npc=1 AND status='failed')`).run(id);

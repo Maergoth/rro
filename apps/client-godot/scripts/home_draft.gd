@@ -2,8 +2,9 @@ extends RefCounted
 ## Unsaved changes stay in this floor plan. Existing item IDs follow the
 ## piece between storage and the room. Only the server can issue owned IDs.
 const UI=preload("res://scripts/atlas_ui.gd")
-const SIDES:=[Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
-const EDGES:=["north","east","south","west"]
+const Brush=preload("res://scripts/construction_brush.gd")
+const SIDES:Array=Brush.SIDES
+const EDGES:Array=Brush.EDGES
 var state:Dictionary
 var yard:Dictionary={}
 var floors:Array=[]
@@ -39,8 +40,7 @@ var purchases:=0
 var serial:=0
 var last_check:=[]
 var last_issue:=""
-var undo_stack:Array[Dictionary]=[]
-var redo_stack:Array[Dictionary]=[]
+var changes:=preload("res://scripts/construction_history.gd").new()
 
 static func split(layout:Dictionary) -> Array:
 	var ground:=layout.duplicate()
@@ -61,7 +61,7 @@ static func default_switches(storey:Dictionary,stair:Dictionary={},upper:=false)
 	if stair:
 		cutout=Rect2i(stair.x,stair.y,stair.width,stair.height-1)
 		if upper:start=Vector2i(stair.x,cutout.end.y)
-	var entrance:String=storey.cells[start.y*int(storey.width)+start.x].surfaceId
+	var entrance:String=cell_at(storey,start.x,start.y).surfaceId
 	var nearest:={}
 	var distances:={}
 	var farthest:Dictionary={}
@@ -70,7 +70,7 @@ static func default_switches(storey:Dictionary,stair:Dictionary={},upper:=false)
 		if wall.openingType!="solid":continue
 		var tile:=Vector2i(wall.x,wall.y)
 		if cutout.has_point(tile):continue
-		var finish:String=storey.cells[tile.y*int(storey.width)+tile.x].surfaceId
+		var finish:String=cell_at(storey,tile.x,tile.y).surfaceId
 		var delta:Vector2i=(tile-start)*2+SIDES[EDGES.find(wall.edge)]
 		var distance:=delta.length_squared()
 		var pos:={"x":wall.x,"y":wall.y,"edge":wall.edge}
@@ -117,7 +117,7 @@ func stair_issue(at:Vector2i) -> String:
 
 func check_stairs(area:Rect2i) -> String:
 	var cutout:=Rect2i(area.position,area.size-Vector2i.DOWN)
-	if area.has_point(Vector2i(floori(limit.size.x*.5),limit.size.y-1)):return "Keep the front entrance clear."
+	if not plan.get("sparse",false) and area.has_point(Vector2i(floori(limit.size.x*.5),limit.size.y-1)):return "Keep the front entrance clear."
 	for index in floors.size():
 		var prefix:="Floor %d   ·   "%(index+1)
 		for obj in floors[index].objects:
@@ -135,8 +135,11 @@ func check_stairs(area:Rect2i) -> String:
 	set_stairwell(prior)
 	return problem
 
+func apartment() -> bool:
+	return state.home.has("apartmentStories")
+
 func can_add_level() -> bool:
-	return state.home.tenure=="own" and floors.size()<clampi(int(rates.get("maxFloors",20)),1,20)
+	return state.home.tenure=="own" and not apartment() and floors.size()<clampi(int(rates.get("maxFloors",20)),1,20)
 
 func flight_price() -> int:
 	return int(rates.get("stairsCents",25000))
@@ -146,8 +149,15 @@ func first_flight(people:Array,local_id:String) -> Rect2i:
 	# after a partial build. The usual Move stairs tool can then position it.
 	var area:=Rect2i(entry+Vector2i(1,-4),Vector2i(2,3))
 	var candidates:Array[Vector2i]=[]
-	for y in limit.size.y-2:
-		for x in limit.size.x-1:candidates.append(Vector2i(x,y))
+	if plan.get("sparse",false):
+		if plan.cells:area.position=Vector2i(plan.cells.front().x,plan.cells.front().y)
+		for tile in plan.cells:
+			var at:=Vector2i(tile.x,tile.y)
+			if limit.encloses(Rect2i(at,area.size)):candidates.append(at)
+		if not candidates:candidates.append(entry+Vector2i(1,-4))
+	else:
+		for y in limit.size.y-2:
+			for x in limit.size.x-1:candidates.append(Vector2i(x,y))
 	candidates.sort_custom(func(a,b):return a.distance_squared_to(area.position)<b.distance_squared_to(area.position))
 	for point in candidates:
 		area.position=point
@@ -167,9 +177,10 @@ func add_level(people:Array=[],local_id:="") -> String:
 	if not area.has_area():return "Clear a two by three tile space for the stairs and landing."
 	if not blank_floor:
 		var cells:=[]
-		for cell in plan.cells:
+		for cell in ([] if plan.get("sparse",false) else plan.cells):
 			cells.append({"x":cell.x,"y":cell.y,"surfaceId":"pattern-cement","roomTag":"home","walkable":true,"unfinished":true})
 		blank_floor={"width":limit.size.x,"height":limit.size.y,"cells":cells,"objects":[],"walls":[],"switches":[],"buildSite":true}
+		if plan.get("sparse",false):blank_floor.sparse=true
 	remember()
 	floors=floors.duplicate()
 	if floors.size()==1:
@@ -205,8 +216,7 @@ func setup(data:Dictionary) -> void:
 	sales={}
 	catalog.clear()
 	owned.clear()
-	undo_stack.clear()
-	redo_stack.clear()
+	changes.clear()
 	for item in data.furniture:catalog[item.id]=item
 	for item in data.inventory+pieces(floors):owned[item.id]=item.definitionId
 	account()
@@ -246,7 +256,7 @@ func account() -> void:
 			costs+=int(catalog[obj.definitionId].priceCents)
 
 static func wall_key(w:Dictionary) -> int:
-	return 4*(int(w.x)+256*int(w.y))+EDGES.find(w.edge)
+	return 4*(int(w.x)+2048*int(w.y))+EDGES.find(w.edge)
 
 static func index_walls(rows:Array) -> Dictionary:
 	var result:={}
@@ -256,7 +266,7 @@ static func index_walls(rows:Array) -> Dictionary:
 func tile_price(index:int,tile:Dictionary) -> int:
 	if tile.get("unfinished",false):return 0
 	if index>=old_floors.size():return 0 if tile.get("unfinished",false) else int(rates.floors[tile.surfaceId])
-	var old:Dictionary=old_floors[index].cells[int(tile.y)*limit.size.x+int(tile.x)]
+	var old:Dictionary=cell_at(old_floors[index],int(tile.x),int(tile.y))
 	if old.surfaceId==tile.surfaceId and old.get("unfinished")==tile.get("unfinished"):return 0
 	return int(rates.floors[tile.surfaceId])+(int(rates.framingCents) if old.get("unfinished",false) else 0)
 
@@ -277,7 +287,19 @@ func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	if key==preview_key:return preview_cents
 	preview_key=key
 	preview_cents=costs
-	if stroke.get("key")=="cells":
+	if plan.get("sparse",false) and (stroke.get("key")=="cells" or stroke.has("area")):
+		var price:=0 if finish=="bare" else int(rates.floors[finish])
+		preview_cents+=price*(stroke.members.size() if stroke.has("members") else stroke.area.get_area())
+		for tile in plan.cells:
+			var pos:=Vector2i(tile.x,tile.y)
+			if (stroke.members.has(pos.x+pos.y*limit.size.x) if stroke.has("members") else stroke.area.has_point(pos)):
+				preview_cents-=tile_price(level,tile)
+		if level<old_floors.size():
+			for tile in old_floors[level].cells:
+				var pos:=Vector2i(tile.x,tile.y)
+				if tile.surfaceId==finish and (stroke.members.has(pos.x+pos.y*limit.size.x) if stroke.has("members") else stroke.area.has_point(pos)):
+					preview_cents-=price
+	elif stroke.get("key")=="cells":
 		for i in stroke.members:
 			preview_cents+=tile_price(level,stroke.rows[i])-tile_price(level,plan.cells[i])
 	elif stroke.has("area"):
@@ -301,6 +323,21 @@ func set_yard(design:Dictionary) -> void:
 	remember()
 	yard=design
 
+static func pack_paving(storey:Dictionary) -> Dictionary:
+	if not storey.get("sparse") or storey.cells.size()<1024:return storey
+	var packed:=storey.duplicate()
+	var runs:=[]
+	var width:=int(storey.width)
+	var end:=-1
+	for tile in storey.cells:
+		var start:=int(tile.y)*width+int(tile.x)
+		if start==end and runs[-1][2]==tile.surfaceId:runs[-1][1]+=1
+		else:runs.append([start,1,tile.surfaceId])
+		end=start+1
+	packed.erase("cells")
+	packed.tileRuns=runs
+	return packed
+
 func payload(compact:=false) -> Dictionary:
 	var layout:Dictionary=floors[0].duplicate()
 	if old_floors[0].get("garage") and not layout.has("garage"):layout.garage=null
@@ -314,6 +351,8 @@ func payload(compact:=false) -> Dictionary:
 				var base:Dictionary=old_floors[i] if i<old_floors.size() else blank_floor
 				if floor_plan.cells==base.cells and floor_plan.walls==base.walls and floor_plan.switches==base.switches:
 					layout.upperFloors[i-1]={} if floor_plan.objects==base.objects else {"objects":floor_plan.objects}
+				else:layout.upperFloors[i-1]=pack_paving(floor_plan)
+	if compact:layout=pack_paving(layout)
 	var data:={"action":"save","regionId":state.regionId,"area":state.get("area","suburb"),"version":state.version,
 		"expectedCents":-costs,"layout":layout}
 	if sales:
@@ -396,9 +435,7 @@ func snapshot() -> Dictionary:
 	return {"floors":floors,"level":level,"sales":sales,"yard":yard}
 
 func remember() -> void:
-	undo_stack.append(snapshot())
-	if undo_stack.size()>64:undo_stack.pop_front()
-	redo_stack.clear()
+	changes.remember(snapshot())
 
 func commit(key:String,rows:Array,transferred_id:="",sold_id:="") -> void:
 	if key!="objects" and state.home.tenure!="own":return
@@ -428,11 +465,8 @@ func commit(key:String,rows:Array,transferred_id:="",sold_id:="") -> void:
 	account()
 
 func history(forward:bool) -> void:
-	var source:=redo_stack if forward else undo_stack
-	if source.is_empty():return
-	var target:=undo_stack if forward else redo_stack
-	target.append(snapshot())
-	var previous:Dictionary=source.pop_back()
+	if not (changes.can_redo() if forward else changes.can_undo()):return
+	var previous:=changes.redo(snapshot()) if forward else changes.undo(snapshot())
 	floors=previous.floors
 	sales=previous.sales
 	yard=previous.yard
@@ -456,7 +490,7 @@ func candidate(definition:String,id:="") -> Dictionary:
 	return {"id":id,"definitionId":definition,"x":0,"y":0,"rotation":0}
 
 func sale_value(id:String) -> int:
-	if state.home.tenure not in ["own","rent"] or not owned.has(id) or sales.has(id):return 0
+	if id.begins_with("deed-") or state.home.tenure not in ["own","rent"] or not owned.has(id) or sales.has(id):return 0
 	var def:Dictionary=catalog[owned[id]]
 	return 0 if def.get("rewardOnly",false) else floori(float(def.priceCents)*.5)
 
@@ -513,14 +547,14 @@ func placement_issue(obj:Dictionary,eye:=Vector2.INF) -> String:
 
 func _check_piece(obj:Dictionary,bounds:Rect2) -> String:
 	if plan.get("garage") and garage_lane(plan.garage).intersects(bounds):return "Keep the garage and driveway clear."
-	if plan.get("buildSite",false) and not level and bounds.intersects(Rect2(Vector2(entry),Vector2.ONE)):return "Keep the entrance clear."
+	if plan.get("buildSite",false) and not plan.get("sparse",false) and not level and bounds.intersects(Rect2(Vector2(entry),Vector2.ONE)):return "Keep the entrance clear."
 	var moving:=false
 	for other in plan.objects:
 		if other.id==obj.id:moving=true
 		elif carpet(obj)==carpet(other) and footprint(other).intersects(bounds):return "That space is occupied."
 	for y in range(floori(bounds.position.y),ceili(bounds.end.y)):
 		for x in range(floori(bounds.position.x),ceili(bounds.end.x)):
-			if plan.cells[x+y*limit.size.x].get("unfinished",false):return "Finish the floor in Build before furnishing."
+			if cell_at(plan,x,y).get("unfinished",false):return "Finish the floor in Build before furnishing."
 	if not moving and not on_other_floor(obj.id):
 		var issue:=purchase_issue(obj.definitionId,owned.has(obj.id))
 		if issue:return issue
@@ -544,8 +578,47 @@ static func finished(tile:Dictionary,finish:String) -> Dictionary:
 	painted.erase("unfinished")
 	return painted
 
+# Sparse floors are immutable sorted rows, shared by quote, preview, undo
+# and the live room. Unbuilt soil never consumes a per-tile dictionary.
+static func cell_at(storey:Dictionary,x:int,y:int) -> Dictionary:
+	var cells:Array=storey.cells
+	var width:=int(storey.width)
+	var index:=y*width+x
+	if not storey.get("sparse",false):return cells[index]
+	var low:=0
+	var high:=cells.size()
+	while low<high:
+		var mid:=(low+high)>>1
+		var tile:Dictionary=cells[mid]
+		var key:=int(tile.y)*width+int(tile.x)
+		if key==index:return tile
+		if key<index:low=mid+1
+		else:high=mid
+	return {"x":x,"y":y,"surfaceId":"pattern-cement","unfinished":true}
+
+func paint_sparse(area:Rect2i,finish:String,members:Dictionary={},only_bare:=false) -> Array:
+	var cells:={}
+	var width:=limit.size.x
+	for tile in plan.cells:
+		cells[int(tile.x)+int(tile.y)*width]=tile
+	if members:
+		for i:int in members:
+			if finish=="bare":cells.erase(i)
+			else:cells[i]={"x":i%width,"y":floori(float(i)/width),"surfaceId":finish}
+	else:
+		for y in range(area.position.y,area.end.y):
+			for x in range(area.position.x,area.end.x):
+				var i:int=y*width+x
+				if finish=="bare":cells.erase(i)
+				elif not only_bare or not cells.has(i):cells[i]={"x":x,"y":y,"surfaceId":finish}
+	cells.sort()
+	return cells.values()
+
 func repaint(area:Rect2i,finish:String) -> void:
 	if state.home.tenure!="own":return
+	if plan.get("sparse",false):
+		commit("cells",paint_sparse(area.intersection(limit),finish))
+		return
 	var rows:Array=plan.cells.duplicate()
 	for i in rows.size():
 		var cell:Dictionary=rows[i]
@@ -562,39 +635,17 @@ func room_stroke(point:Vector2,kind:String,finish:String) -> Dictionary:
 	var start_index:=start.x+start.y*limit.size.x
 	var key:="cells" if kind=="floor" else "walls"
 	if room_brush.get("key")==key and room_brush.finish==finish and room_brush.members.has(start_index):return room_brush
-	var edges:={}
-	for i in plan.walls.size():
-		var w:Dictionary=plan.walls[i]
-		var cell:=Vector2i(w.x,w.y)
-		var side:Vector2i=SIDES[EDGES.find(w.edge)]
-		# A doubled tile coordinate plus a normal identifies the same
-		# segment when approached from either side.
-		edges[cell*2+side]=i
-	var members:={start_index:true}
-	var queue:Array[Vector2i]=[start]
-	var boundary:={}
-	while queue:
-		var here:Vector2i=queue.pop_back()
-		for side in SIDES:
-			var segment:Vector2i=here*2+side
-			if edges.has(segment):
-				boundary[edges[segment]]=true
-				continue
-			var next:Vector2i=here+side
-			if not limit.has_point(next):return {"issue":"Enclose the room first."}
-			var index:=next.x+next.y*limit.size.x
-			if not members.has(index):
-				members[index]=true
-				queue.append(next)
+	var selection:=Brush.room(start,plan.walls,limit,false,finish if key=="walls" else "")
+	if selection.issue:return selection
+	var members:Dictionary=selection.members
+	var boundary:Dictionary=selection.boundary
 	var rows:Array=plan[key].duplicate()
-	if key=="cells":
+	if key=="cells" and plan.get("sparse",false):
+		rows=paint_sparse(Rect2i(),finish,members)
+	elif key=="cells":
 		for i in members:rows[i]=finished(rows[i],finish)
 	else:
-		# Leave installed doors and windows intact, including their prices.
-		for i in boundary.keys():
-			if rows[i].openingType!="solid":boundary.erase(i)
-			else:rows[i]=rows[i].merged({"wallStyleId":finish},true)
-		if not boundary:return {"issue":"No solid walls to paint here."}
+		for i in boundary:rows[i]=boundary[i]
 	room_brush={"seed":start_index,"members":members,"boundary":boundary,"key":key,
 		"finish":finish,"rows":rows,"issue":""}
 	return room_brush
@@ -639,35 +690,22 @@ func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
 # Walls always anchor to the tile north or west of the shared grid line.
 # A door replaces the panel at that edge. Clearing never removes the shell.
 func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Dictionary:
-	var across:=absf(start.y-roundf(start.y))<=absf(start.x-roundf(start.x))
-	# At a junction the drag disambiguates the edge. A click still picks
-	# one segment. Openings always snap to the original wall.
-	var delta:=end-start
-	var junction:=kind in ["solid","erase"] and start.distance_to(start.round())<.38 and delta.length()>.22
-	if junction:across=absf(delta.x)>=absf(delta.y)
-	var line:=roundi(start.y if across else start.x)
-	var outer:=line<=0 or line>=(limit.size.y if across else limit.size.x)
-	var edge:=("north" if line==0 else "south") if across else ("west" if line==0 else "east")
-	var tile:=maxi(0,line-1)
-	var last:=(limit.size.x if across else limit.size.y)-1
-	var anchor:=clampi(floori(start.x if across else start.y),0,last)
-	var stop:=anchor if kind=="door" else clampi(floori(end.x if across else end.y),0,last)
-	var low:=mini(anchor,stop)
-	var high:=maxi(anchor,stop)
-	if junction:
-		var vertex:=clampi(roundi(start.x if across else start.y),0,last+1)
-		var direction:=1 if (delta.x if across else delta.y)>0. else -1
-		var target:=clampi(vertex+direction*maxi(1,roundi(absf((end.x if across else end.y)-vertex))),0,last+1)
-		low=mini(vertex,target)
-		high=maxi(vertex,target)-1
-	var result:={"a":Vector2(low,line) if across else Vector2(line,low),
-		"b":Vector2(high+1,line) if across else Vector2(line,high+1),"issue":"","rows":[]}
+	var section:=Brush.wall(start,end,kind,limit.size)
+	var across:bool=section.across
+	var outer:bool=section.outer
+	var edge:String=section.edge
+	var tile:int=section.tile
+	var line:int=section.line
+	var low:int=section.low
+	var high:int=section.high
+	var result:={"a":section.a,"b":section.b,"issue":"","rows":[]}
 	if state.home.tenure!="own":result.issue="Rental walls are fixed."
 	elif high<low or line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
 	elif outer and kind=="door" and level:result.issue="Exterior doors must be on the ground floor."
+	elif outer and kind=="door" and apartment():result.issue="Use the apartment door on the landing."
 	elif outer and not plan.get("buildSite",false) and kind not in ["solid","window","door"]:result.issue="Replace the opening with a wall to close it."
 	elif not outer and kind=="window" and not plan.get("buildSite",false):result.issue="Choose an exterior wall for a window."
-	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:
+	elif not plan.get("sparse",false) and not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:
 		if not plan.get("buildSite",false) or kind=="window":result.issue="Keep the front door clear."
 	if result.issue:return result
 	result.exterior_door=outer and kind=="door"
@@ -682,7 +720,7 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	for pos in range(low,high+1):
 		var wall:={"x":pos if across else tile,"y":tile if across else pos,
 			"edge":edge,"openingType":kind,"wallStyleId":finish}
-		if not level and across and line==limit.size.y and pos==entry.x:
+		if not plan.get("sparse",false) and not level and across and line==limit.size.y and pos==entry.x:
 			wall.openingType="door"
 			result.exterior_door=true
 		if stairwell.has_area():
@@ -702,19 +740,22 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 
 func garage_lane(g:Dictionary) -> Rect2:
 	var depth:=int(g.get("depth",14))
-	return Rect2(g.x,g.y-depth,g.get("width",8),limit.size.y-g.y+depth)
+	var apron:=mini(limit.size.y,int(g.y)+int(depth)) if plan.get("sparse",false) else limit.size.y
+	return Rect2(g.x,g.y-depth,g.get("width",8),apron-g.y+depth)
 
 func crosses_drive(g:Dictionary,w:Dictionary) -> bool:
 	var horizontal:bool=w.edge in ["south","north"]
 	var x:int=int(w.x)+int(w.edge=="east")
 	var y:int=int(w.y)+int(w.edge=="south")
 	var lane:=garage_lane(g)
+	if y>=lane.end.y and lane.end.y<limit.size.y:return false
 	if horizontal:return x>=lane.position.x and x<lane.end.x and y>lane.position.y
 	return x>lane.position.x and x<lane.end.x and y>=lane.position.y
 
 func garage_stroke(point:Vector2) -> Dictionary:
 	var shape:String=state.home.parcel.shape if state.home.get("parcel") else state.get("outside",{}).get("parcelShape","single")
 	var fit:=minf(1.,minf((56. if shape in ["wide","block"] else 28.)/limit.size.x,(54. if shape in ["deep","corner","block"] else 26.)/limit.size.y))
+	if state.home.get("cityLot"):fit=1.
 	var span:=ceili(8./fit-.00001)
 	var depth:=ceili(14./fit-.00001)
 	var x:=roundi(point.x-span*.5)
@@ -743,14 +784,16 @@ func garage_stroke(point:Vector2) -> Dictionary:
 			result.issue="A wall crosses the bay or driveway."
 			return result
 		walls.append(w)
-	var cells:Array=plan.cells.duplicate()
+	var sparse:bool=plan.get("sparse",false)
+	var cells:Array=paint_sparse(Rect2i(x,y-depth,span,depth),"pattern-cement",{},true) if sparse else plan.cells.duplicate()
 	for j in range(y-depth,y):
 		for i in range(x,x+span):
 			var index:int=j*limit.size.x+i
-			var tile:Dictionary=cells[index]
+			var tile:=cell_at(plan,i,j)
 			if tile.get("unfinished",false):
-				cells[index]=finished(tile,"pattern-cement")
-				if rates:result.quote+=tile_price(0,cells[index])-tile_price(0,tile)
+				var poured:=finished(tile,"pattern-cement")
+				if not sparse:cells[index]=poured
+				if rates:result.quote+=tile_price(0,poured)-tile_price(0,tile)
 	if rates:result.quote+=wall_price(0,walls)-wall_price(0,plan.walls)
 	result.cells=cells
 	result.walls=walls
@@ -795,14 +838,17 @@ func collision() -> Dictionary:
 static func center_index(point:Vector2i,stride:int) -> int:
 	return point.x*2+1+(point.y*2+1)*stride
 
-func flood(blocked:PackedByteArray,stride:int) -> PackedByteArray:
+func flood(blocked:PackedByteArray,stride:int,start_cell:Vector2i,exterior:Array[int]) -> PackedByteArray:
 	var result:=blocked.duplicate()
-	var start:=center_index(entry,stride)
+	var start:=center_index(start_cell,stride)
 	var todo:=PackedInt32Array()
 	todo.resize(result.size())
-	todo[0]=start
-	result[start]=2
-	var n:=1
+	var n:=0
+	for source_cell:int in ([start] if level or not plan.get("sparse",false) else exterior):
+		if result[source_cell]:continue
+		todo[n]=source_cell
+		n+=1
+		result[source_cell]=2
 	var i:=0
 	var directions:=[-1,1,-stride,stride]
 	while i<n:
@@ -837,55 +883,71 @@ func access_issue(preview:Dictionary={}) -> String:
 		if stairwell.has_area() and lane.intersects(Rect2(stairwell)):return "Move the stairs clear of the driveway."
 		for y in range(int(lane.position.y),int(plan.garage.y)):
 			for x in range(int(lane.position.x),int(lane.end.x)):
-				if plan.cells[y*limit.size.x+x].get("unfinished",false):return "Finish the garage floor or remove the door."
+				if cell_at(plan,x,y).get("unfinished",false):return "Finish the garage floor or remove the door."
 	for obj in plan.objects:
 		var bounds:=footprint(obj)
 		for y in range(floori(bounds.position.y),ceili(bounds.end.y)):
 			for x in range(floori(bounds.position.x),ceili(bounds.end.x)):
-				if plan.cells[y*limit.size.x+x].get("unfinished",false):return "Move furniture off bare ground."
+				if cell_at(plan,x,y).get("unfinished",false):return "Move furniture off bare ground."
 	if not preview and not plan.walls and not plan.objects and limit.size.x>steps.size.x and limit.size.y>steps.size.y:return ""
-	var stride:=2*limit.size.x+1
-	var height:=2*limit.size.y
-	var blocked:=PackedByteArray()
-	blocked.resize(stride*(height+1))
-	for x in stride:
-		blocked[x]=1
-		blocked[height*stride+x]=1
-	for y in height:
-		blocked[y*stride]=1
-		blocked[(y+1)*stride-1]=1
-	for wall in plan.walls:
-		if wall.openingType=="door":continue
-		var i:=2*((int(wall.y)+int(wall.edge=="south"))*stride+int(wall.x)+int(wall.edge=="east"))
-		var step:=stride if wall.edge in ["east","west"] else 1
-		for j in 3:blocked[i+step*j]=1
-	if not preview:
-		var empty:=flood(blocked,stride)
-		for tile in plan.cells:
-			if level and tile.get("unfinished",false):continue
-			if empty[center_index(Vector2i(tile.x,tile.y),stride)]!=2:return "Add a door to each enclosed room."
-	if steps.has_area():
-		for x in range(steps.position.x*2,steps.end.x*2+1):
-			for y in range(steps.position.y*2,steps.end.y*2+1):blocked[x+y*stride]=1
-		if not preview:
-			var standing:=flood(blocked,stride)
-			for tile in plan.cells:
-				if level and tile.get("unfinished",false):continue
-				var at:=Vector2i(tile.x,tile.y)
-				if not steps.has_point(at) and standing[center_index(at,stride)]!=2:return "Keep a path around the stairs."
 	var obstacles:Array[Rect2]=[]
 	for obj in plan.objects+[preview]:
 		if not obj or carpet(obj) or (preview and obj.id==preview.id and not is_same(obj,preview)):continue
 		obstacles.append(footprint(obj))
+	var grid:=preload("res://scripts/home_envelope.gd").Grid.new(limit.size,plan.walls,obstacles+[Rect2(stairwell),Rect2(Vector2(entry),Vector2.ONE)])
+	var size:=grid.span()
+	var origin:=grid.point(entry)
+	var shaft:=Rect2i(grid.point(steps.position),steps.size)
+	var stride:=2*size.x+1
+	var height:=2*size.y
+	var blocked:=PackedByteArray()
+	blocked.resize(stride*(height+1))
+	for item in plan.walls:
+		if item.openingType=="door":continue
+		var wall:=grid.wall(item)
+		var i:=2*((int(wall.y)+int(wall.edge=="south"))*stride+int(wall.x)+int(wall.edge=="east"))
+		var step:=stride if wall.edge in ["east","west"] else 1
+		for j in 3:blocked[i+step*j]=1
+	var exterior:Array[int]=[]
+	for x in stride:
+		if x%2 and not blocked[x]:exterior.append(x+stride)
+		if x%2 and not blocked[height*stride+x]:exterior.append((height-1)*stride+x)
+		blocked[x]=1
+		blocked[height*stride+x]=1
+	for y in height:
+		if y%2 and not blocked[y*stride]:exterior.append(y*stride+1)
+		if y%2 and not blocked[(y+1)*stride-1]:exterior.append((y+1)*stride-2)
+		blocked[y*stride]=1
+		blocked[(y+1)*stride-1]=1
+	var required:Array[Vector2i]=[]
+	if not preview:
+		if level:
+			for tile in plan.cells:
+				if not tile.get("unfinished",false):required.append(grid.point(Vector2i(tile.x,tile.y)))
+		else:
+			for y in size.y:
+				for x in size.x:required.append(Vector2i(x,y))
+		var empty:=flood(blocked,stride,origin,exterior)
+		for at in required:
+			if empty[center_index(at,stride)]!=2:return "Add a door to each enclosed room."
+	if shaft.has_area():
+		for x in range(shaft.position.x*2,shaft.end.x*2+1):
+			for y in range(shaft.position.y*2,shaft.end.y*2+1):blocked[x+y*stride]=1
+		if not preview:
+			var standing:=flood(blocked,stride,origin,exterior)
+			for at in required:
+				if not shaft.has_point(at) and standing[center_index(at,stride)]!=2:return "Keep a path around the stairs."
 	for rect in obstacles:
+		var tile:=Vector2i(rect.position.floor())
+		rect.position+=Vector2(grid.point(tile)-tile)
 		for x in range(int(rect.position.x*2),int(rect.end.x*2)+1):
 			for y in range(int(rect.position.y*2),int(rect.end.y*2)+1):blocked[x+y*stride]=1
-	var open:=flood(blocked,stride)
-	for x in range(steps.position.x,steps.end.x):
-		if open[center_index(Vector2i(x,steps.end.y),stride)]!=2:return "Leave a path to the stairs."
+	var open:=flood(blocked,stride,origin,exterior)
+	for x in range(shaft.position.x,shaft.end.x):
+		if open[center_index(Vector2i(x,shaft.end.y),stride)]!=2:return "Leave a path to the stairs."
 	for wall in plan.walls:
 		if wall.openingType!="door":continue
 		var a:=Vector2i(wall.x,wall.y)
 		var b:Vector2i=a+SIDES[EDGES.find(wall.edge)]
-		if open[center_index(a,stride)]!=2 or (limit.has_point(b) and open[center_index(b,stride)]!=2):return "Leave a path to every doorway."
+		if open[center_index(grid.point(a),stride)]!=2 or (limit.has_point(b) and open[center_index(grid.point(b),stride)]!=2):return "Leave a path to every doorway."
 	return ""

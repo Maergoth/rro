@@ -191,6 +191,7 @@ An occupied home has [client-driven sync](../apps/client-godot/scripts/home_sess
 Build the server, then run `node --test tests/housing.test.mjs tests/home-visits.test.mjs tests/commute.test.mjs tests/finishes.test.mjs`. Set `GODOT` to the Godot console binary. Each integration test runs against a temporary local HTTP server and in-memory database.
 
 * `node tools/three/check-housing-live.mjs` exercises rent, purchase, landscaping, indoor finishes, furniture storage and a separate restaurant treasury.
+* `node tools/three/check-house-route.mjs` starts at a for-sale sign, tours and buys a cottage, moves an exterior wall and garage door, backs a wagon into the garage and reconnects. It checks that the saved door still opens into the same room and that walking out preserves the street and parking.
 * `node tools/three/check-home-visits.mjs` connects two clients to check entry, presence, furniture rights and revocation.
 * `node tools/three/check-commute-live.mjs` exercises travel choices, parking, a restaurant exterior and a guest round trip from the street to an NPC restaurant and home. It checks that the old scene and subscription are released. Append `--capture` for OpenGL images.
 * `node tools/three/check-shared-ride.mjs` exercises the crew ride path. Use `--directory` for a street request and the phone. With no capture directory both checks run headlessly.

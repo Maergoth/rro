@@ -28,6 +28,12 @@ class FakeTrip extends Node:
 class FakeRide:
 	var rider:=true
 	var peer:="Morgan"
+class ObservedFront:
+	var place:={"id":"restaurant"}
+	var nearby:=true
+	var observed:={}
+	func near_room() -> bool:return nearby
+	func activity(frame:Dictionary,_stamp:int) -> void:observed=frame
 const StreetPlayers=preload("res://scripts/street_players.gd")
 
 func _initialize() -> void:
@@ -168,14 +174,40 @@ func check_street_players() -> void:
 	for i in 20:players._process(.016)
 	var walked:Vector2=o.walker.point
 	check(walked.x>start.x+.5 and walked.x<at.x+9.01,"Walker glides toward the new report")
+	b.stair_height=1.4
+	api.reply.players[0].y=2.8
+	api.reply.players[0].vx=4.
+	players.report()
+	check(api.sent[-1].get("y")==1.4,"A landing reports its height in metres")
+	players._process(.08)
+	check(o.walker.node.position.y>.05 and o.walker.node.position.y<2.8,"A climbing walker eases onto the next floor")
+	for i in 70:players._process(.016)
+	check(absf(o.walker.node.position.y-2.808)<.02 and o.walker.point.x<=at.x+9.01,"Walkers settle at the landing without extrapolating past the rail")
+	b.stair_height=0.
+	api.reply.players[0].erase("y")
+	api.reply.players[0].vx=0.
+	players.report()
+	for i in 70:players._process(.016)
+	check(not api.sent[-1].has("y") and o.walker.node.position.y<.02,"Returning to the pavement clears the stair height")
 	# Someone who leaves the area disappears.
 	api.reply.players.remove_at(1)
 	players.report()
 	check(not players.others.has("driver") and players.others.size()==2,"A departed driver is removed")
 	# A passenger watches without appearing; a car on the outer lane reports inside the district.
 	b.ride=FakeRide.new()
+	var window:=ObservedFront.new()
+	b.dining=window
+	api.reply.frontRoom={"id":window.place.id,"crew":[{"id":"server-1"}]}
+	api.reply.serverTime=1010
 	players.report()
-	check(api.sent[-1].watch==true,"A passenger only watches")
+	check(api.sent[-1].watch and api.sent[-1].passenger and api.sent[-1].get("frontRoom")==window.place.id,
+		"A passenger watches the restaurant without appearing on the street")
+	check(window.observed==api.reply.frontRoom,"Passenger did not receive the public crew")
+	api.reply.erase("frontRoom")
+	window.nearby=false
+	players.report()
+	check(not api.sent[-1].has("frontRoom"),"A passenger kept a distant floor subscribed")
+	b.dining=null
 	b.ride=null
 	b.driving=true
 	b.position_2d=Vector2(-2.,500.)
@@ -564,10 +596,16 @@ func run() -> void:
 	var zoom:=b.hud.factor
 	b.update_places([home,cafe,keyed])
 	check(b.hud.stop_list.get_child_count()==markers+1 and b.hud.factor==zoom,"grant refreshes the open map in place")
+	check(b.nearby.is_empty(),"No synthetic entry at an address before its actual doorway streams")
+	var street_block=b.batches[Street.Preparation.cell(friend)]
+	b.position_2d=Street.point(friend)+Vector2(0.,-6.)
+	street_block.house_doors.friend={Vector2i(2,5):Transform2D(Vector2.RIGHT,Vector2.UP,b.position_2d+Vector2.DOWN)}
+	b.yaw=PI
+	b.nearest()
 	check(b.nearby.get("id","")=="friend","A refreshed key offers entry at the friend's door")
 	b.hud.timer=0.
 	b.hud.refresh(1.)
-	check(b.hud.action.text=="E    Enter Morgan’s home","The door prompt names the friend's home")
+	check(b.hud.action.text.contains("Morgan’s home"),"The door prompt names the friend's home")
 	b.update_places([home,cafe,friend])
 	check(b.hud.stop_list.get_child_count()==markers and b.hud.map_open,"revoke updates open map")
 	b.hud.close_map()

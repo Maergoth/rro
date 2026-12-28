@@ -9,9 +9,10 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {train,training} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
-import {changeHousing,chooseStartingHome,housing,housingParcels,housingSummary,settleHousing} from "../dist/server/housing.js";
+import {changeHousing,housing,housingParcels,housingSummary,settleHousing} from "../dist/server/housing.js";
 import {buildingAt,businessLots,dealerLots,listedToday,location,parcelLots,streetAddress} from "../dist/server/district-lots.js";
 import {homeVisit} from "../dist/server/home-visits.js";
+import {atSign} from "./property-walk.mjs";
 import {household} from "../dist/server/household.js";
 import {commute} from "../dist/server/commute.js";
 import {exterior} from "../dist/server/exterior.js";
@@ -124,12 +125,12 @@ test("first move reserves all four corners, rejects stale offers and keeps the l
   const area="suburb",page=housingParcels(db,regionId,area,"block");
   const lot=page.vacant.find(l=>l%2&&Math.floor(l/page.cols)%2),parcel={lot,shape:"block"};
   const plot=page.listings.find(m=>m.id==="plot");
-  const purchase={action:"build",regionId,area,parcel,listingId:"plot",expectedCents:plot.priceCents};
-  assert.throws(()=>chooseStartingHome(db,id,{...purchase,expectedCents:1}),{status:409});
+  const purchase={action:"buy",version:0,regionId,area,parcel,listingId:"plot",expectedCents:-plot.priceCents};
+  assert.throws(()=>changeHousing(db,id,{...purchase,expectedCents:1}),{status:409});
   for(const bad of [null,-1,1.5,page.cols*page.rows,String(lot)])
-    assert.throws(()=>chooseStartingHome(db,id,{...purchase,parcel:{...parcel,lot:bad}}),{status:400});
+    assert.throws(()=>changeHousing(db,id,{...purchase,parcel:{...parcel,lot:bad}}),{status:400});
   assert.equal(housing(db,id).home,null);
-  chooseStartingHome(db,id,purchase);
+  changeHousing(db,id,purchase);
   const state=housing(db,id);
   assert.equal(state.home.address,streetAddress(lot,regionId));
   assert.equal(state.home.parcel.acres,3.1);
@@ -536,8 +537,8 @@ test("a rural build saves 1,000 pieces across 20 floors, rejects the next piece 
   funds(50000000);
   const page=housingParcels(db,regionId,"country","block");
   const quote=page.listings.find(p=>p.id==="plot");
-  chooseStartingHome(db,id,{action:"build",regionId,area:"country",parcel:{shape:"block",lot:page.vacant[0]},
-    listingId:"plot",expectedCents:quote.priceCents});
+  changeHousing(db,id,{action:"buy",version:0,regionId,area:"country",parcel:{shape:"block",lot:page.vacant[0]},
+    listingId:"plot",expectedCents:-quote.priceCents});
   const live=new LiveService(db,reg,10,5),server=createHttpServer(db,reg,live);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -654,6 +655,18 @@ test("world map listings, private tours, authenticated purchases and conflicting
   assert.equal(db.prepare("SELECT count(*) n FROM player_housing").get().n,0);
   const other=addCharacter(db,reg,account,"Juniper").characterId;
   const order={action:"buy",version:0,regionId,listingId:"studio",characterId:other,priceCents:0};
+  assert.equal((await call("housing",order)).status,409);
+  const page=housingParcels(db,regionId,market.area,"single");
+  const lot=page.vacant[0];
+  Object.assign(order,{parcel:{lot,shape:"single"},expectedCents:-market.listings[0].priceCents});
+  assert.equal((await call("housing",order)).status,409);
+  const sign=atSign(regionId,lot);
+  for(const away of [{...sign,x:sign.x+20},{...sign,mode:"bike"},{...sign,regionId:region}]){
+    assert.equal((await call("commute",away)).status,200);
+    assert.equal((await call("housing",order)).status,409);
+    assert.equal(housingSummary(db,id),null);
+  }
+  assert.equal((await call("commute",sign)).status,200);
   const results=await Promise.all([call("housing",order),call("housing",order)]);
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
   assert.equal(housing(db,id).cashCents,market.cashCents-market.listings[0].priceCents);

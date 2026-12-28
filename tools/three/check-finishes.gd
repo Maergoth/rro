@@ -6,6 +6,52 @@ const BuilderPalette=preload("res://scripts/builder_palette.gd")
 const Tiles=preload("res://scripts/floor_tiles.gd")
 const Walls=preload("res://scripts/wall_tiles.gd")
 const Venue=preload("res://scripts/venue_finishes.gd")
+const Relief=preload("res://runtime3d/surface_relief.gd")
+const HomeFinish=preload("res://scripts/home_finish.gd")
+
+func check_contacts(view:Room,base:ShaderMaterial) -> void:
+	# Two touching walls, a half-metre door and a translucent partition.
+	var solid:={"axis":Vector2i(2,0),"open":false,"glass":false}
+	var spans:={Vector2i(1,0):solid, Vector2i(0,1):{"axis":Vector2i(0,2),"open":false,"glass":false},
+		Vector2i(3,0):{"open":true}, Vector2i(5,0):solid, Vector2i(4,3):{"axis":Vector2i(0,2),"open":false,"glass":true}}
+	var image:=Relief.footprint(Vector2(2,2),spans)
+	assert(image.get_pixel(1,1).r==1. and image.get_pixel(1,1).g==1.)
+	assert(image.get_pixel(1,2).r==0. and image.get_pixel(1,2).g==1.)
+	assert(image.get_pixel(4,1).r==0. and image.get_pixel(0,2).g==0.)
+	assert(image.get_pixel(5,4).g>0. and image.get_pixel(5,4).g<.5)
+	var accent:ShaderMaterial=view.finishes._paint["sage-plaster"]
+	for shader:Shader in [base.shader,accent.shader,view.library.relief._shaders[true]]:
+		var fields:={}
+		for field in shader.get_shader_uniform_list():fields[field.name]=true
+		assert(fields.has_all(["room_from_world","wall_footprint"]))
+	var mask:Texture2D=base.get_shader_parameter("wall_footprint")
+	assert(mask!=null and mask==accent.get_shader_parameter("wall_footprint"))
+	var frame:=Transform3D(Basis(Vector3.UP,PI*.5).scaled(Vector3(.87,1.,.87)),Vector3(-72.,8.,24.))
+	view.room.transform=frame
+	view.room.force_update_transform()
+	for material:ShaderMaterial in [base,accent]:
+		var inverse:Transform3D=material.get_shader_parameter("room_from_world")
+		assert((inverse*frame).is_equal_approx(Transform3D.IDENTITY))
+	view.room.transform=Transform3D.IDENTITY
+	view.room.force_update_transform()
+	assert(base.get_shader_parameter("room_from_world")==Transform3D.IDENTITY)
+	var other:=Relief.new()
+	other.place_walls(Vector2(1,1),{})
+	assert(other._footprint!=mask)
+	view.library.relief.place_walls(Vector2(1,2),{})
+	assert(mask.get_size()==Vector2(7,11) and mask==base.get_shader_parameter("wall_footprint"))
+
+func check_catalog_switch() -> void:
+	var preferences:Dictionary=Engine.get_meta("rro_video",{})
+	var changed:=preferences.duplicate()
+	Engine.set_meta("rro_video",changed)
+	var catalog:ShaderMaterial
+	for level in [0,2,3,1,0]:
+		changed.surfaces=level
+		catalog=HomeFinish.bind_pages(catalog)
+		assert(catalog.get_shader_parameter("quality")==level)
+		assert((catalog.get_shader_parameter("steel")!=null)==(level>0))
+	Engine.set_meta("rro_video",preferences)
 
 func check_venues() -> void:
 	var plan:={"cells":[{"x":1,"y":0,"surfaceId":"oak-plank","roomTag":"dining"},
@@ -100,7 +146,8 @@ func run() -> void:
 	panels.build(view)
 	Tiles.build(view,cells)
 	var donor:Node3D=view.library.instantiate(view.ids["oak-plank"])
-	assert(donor.find_children("*","MeshInstance3D",true,false)[0].mesh.surface_get_material(0).resource_name.begins_with("Tile_"))
+	var original_floor:ShaderMaterial=donor.find_children("*","MeshInstance3D",true,false)[0].mesh.surface_get_material(0)
+	assert(original_floor.resource_name.begins_with("Tile_"))
 	donor.free()
 	view.lens.projection=Camera3D.PROJECTION_PERSPECTIVE
 	view.lens.fov=84
@@ -110,6 +157,8 @@ func run() -> void:
 	view.sunlight.rotation_degrees=Vector3(-37,35,0)
 	view.sunlight.shadow_enabled=false
 	await shot("room")
+	check_contacts(view,original_floor)
+	check_catalog_switch()
 	view.free()
 	var site:=preload("res://scripts/site_editor.gd").new()
 	root.add_child(site)

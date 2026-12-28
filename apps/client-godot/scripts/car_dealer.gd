@@ -159,6 +159,9 @@ func stream() -> void:
 		if not pending and not seated and not menu_open() and Time.get_ticks_msec()>=stock_due and street.garage_request.has_connections():
 			request("view")
 		if not offers:return
+	stream_displays(yard,p)
+
+func stream_displays(yard:Lot,p:Vector2) -> void:
 	# Discard work that lost a race with a stock change or an inspection.
 	if yard.task>=0:
 		var ready:=yard.ready_bay()

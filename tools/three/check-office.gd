@@ -181,15 +181,14 @@ func forecast(job: String) -> void:
 	if not await ready_for(func():return hud.looking,"mouse look after guide"):return
 	var shift_id: String=game.current_shift_id
 	press(KEY_ESCAPE)
-	assert(is_instance_valid(game.game_menu) and game.current_floor.visits_blocked and not hud.looking)
-	game.game_menu.card.get_node("Resume").pressed.emit()
+	assert(is_instance_valid(game.directory_view) and game.current_floor.visits_blocked and not hud.looking)
+	game.directory_view.close()
 	if not await ready_for(func():return hud.looking and not game.current_floor.visits_blocked,"resume shift"):return
-	press(KEY_TAB)
-	var settings=game.find_child("ShiftSettings",true,false)
-	assert(settings.is_visible_in_tree() and not hud.looking)
-	settings.pressed.emit()
+	assert(not game.find_child("ShiftSettings",true,false))
+	press(KEY_ESCAPE)
+	game.directory_view.launcher.open_app("options")
 	assert(game.video_panel.visible and not is_instance_valid(game.video_panel.scene))
-	assert(game.current_floor.visits_blocked and not settings.is_visible_in_tree())
+	assert(game.current_floor.visits_blocked and not game.directory_view.visible)
 	var fps=game.video_panel.rows.show_fps.value
 	assert(fps.text=="Off" and not game.fps_counter.visible)
 	fps.pressed.emit()
@@ -200,10 +199,7 @@ func forecast(job: String) -> void:
 	game.refresh_fps()
 	assert(fps.text=="Advanced" and game.fps_details)
 	assert(prefs.load("user://display.cfg")==OK and prefs.get_value("display","show_fps")=="advanced")
-	await process_frame
-	await process_frame
-	game.refresh_fps()
-	assert(game.fps_counter.text.contains("CPU") and game.fps_counter.text.contains("GPU"))
+	if not await ready_for(func():return game.fps_counter.text.contains("CPU") and game.fps_counter.text.contains("GPU"),"Advanced frame samples"):return
 	fps.pressed.emit()
 	game.refresh_fps()
 	assert(fps.text=="Off" and not game.fps_counter.visible and not game.fps_details)
@@ -218,6 +214,8 @@ func forecast(job: String) -> void:
 	assert(is_instance_valid(game.video_panel) and not is_instance_valid(game.video_panel.mixer))
 	if employee:press(KEY_ESCAPE)
 	else:game.video_panel.done.pressed.emit()
+	assert(game.directory_view.visible)
+	game.directory_view.close()
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	if not await ready_for(func():return hud.looking and not is_instance_valid(game.video_panel),"return to shift from settings"):return
 	assert(game.current_shift_id==shift_id and not game.current_floor.visits_blocked and game.fps_counter.visible)

@@ -108,24 +108,26 @@ func run() -> void:
 	var was_open:bool=panel.raised and panel.available
 	if was_open:
 		await escape()
-		if panel.raised or is_instance_valid(screen.game_menu):return fail("Esc should first lower the book")
+		if panel.raised or is_instance_valid(screen.directory_view):return fail("Esc should first lower the book")
 	await escape()
-	if not is_instance_valid(screen.game_menu) or not room.visits_blocked:return fail("Esc should open the game menu")
+	if not is_instance_valid(screen.directory_view) or not room.visits_blocked:return fail("Esc should open the phone")
+	var modal=screen.directory_view
+	while modal.busy:await process_frame
 	await capture("dining-game-menu.png")
-	var modal=screen.game_menu
-	click_at(modal.buttons[1].get_global_rect().get_center())
+	modal.launcher.open_app("options")
 	await process_frame
 	if not is_instance_valid(screen.video_panel):return fail("Options didn't open")
 	await escape()
-	if not modal.visible or not room.visits_blocked:return fail("Options must return to game menu")
-	for i in [2,3]:
-		click_at(modal.buttons[i].get_global_rect().get_center())
+	if not modal.visible or not room.visits_blocked:return fail("Options must return to the phone")
+	for app in ["main","quit"]:
+		modal.launcher.open_app(app)
 		await process_frame
-		if not modal.confirm:return fail("Missing leave confirmation")
+		if not is_instance_valid(screen.game_menu) or not screen.game_menu.confirm:return fail("Missing leave confirmation")
 		await escape()
-		if modal.confirm or not room.visits_blocked:return fail("Cancel didn't return to game menu")
-	await escape()
-	if is_instance_valid(screen.game_menu) or room.visits_blocked:return fail("Esc should resume")
+		if not modal.visible or is_instance_valid(screen.game_menu) or not room.visits_blocked:return fail("Cancel didn't return to the phone")
+	modal.close()
+	await process_frame
+	if is_instance_valid(screen.directory_view) or room.visits_blocked:return fail("Closing the phone should resume dining")
 	for button in [options.bar.inventory_button,options.bar.character_button]:
 		click_at(button.get_global_rect().get_center())
 		await process_frame
@@ -318,17 +320,18 @@ func run() -> void:
 	guest.key_input(KEY_F)
 	while not guest.seated:await process_frame
 	if room.guest_bite.state.bites!=1:return fail("Portion changed on return")
-	stage="leaving from the game menu"
+	stage="leaving from the phone"
 	var file:=OS.get_environment("RRO_GUEST_MARKER")
 	FileAccess.open(file+".leave",FileAccess.WRITE).close()
 	while not FileAccess.file_exists(file+".saved"):await process_frame
 	if panel.raised and panel.available:await escape()
 	await escape()
-	if not is_instance_valid(screen.game_menu):return fail("Missing game menu")
-	var leaving=screen.game_menu
-	click_at(leaving.buttons[3 if "automatic" in OS.get_cmdline_user_args() else 2].get_global_rect().get_center())
+	if not is_instance_valid(screen.directory_view):return fail("Missing phone")
+	while screen.directory_view.busy:await process_frame
+	screen.directory_view.launcher.open_app("quit" if "automatic" in OS.get_cmdline_user_args() else "main")
 	await process_frame
-	if not leaving.confirm:return fail("Leaving requires confirmation")
+	var leaving=screen.game_menu
+	if not is_instance_valid(leaving) or not leaving.confirm:return fail("Leaving requires confirmation")
 	print("Verified delivered drink, starter skip, steak, bite, stand, return and check")
 	click_at(leaving.buttons[1].get_global_rect().get_center())
 	if "automatic" in OS.get_cmdline_user_args():return

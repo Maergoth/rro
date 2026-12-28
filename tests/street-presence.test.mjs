@@ -6,6 +6,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {signup} from "../dist/server/auth.js";
 import {leaveStreet,streetPresence,STREET_BLOCK,STREET_STALE_MS} from "../dist/server/street-presence.js";
 import {width} from "../dist/server/district-lots.js";
+import {commute} from "../dist/server/commute.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 
@@ -56,6 +57,24 @@ test("saved damage follows a car without denting the dealer preview or trusting 
   assert.equal(seen({previewPaint:99}),undefined);
   assert.equal(seen(),36);
   assert.equal(seen({mode:"foot",vehicle:""}),undefined);
+});
+
+test("walking height follows public stairs, survives a disconnect and clears on the street",t=>{
+  const {people,db,report,tick}=world(t);
+  const height=()=>report("Blake",20,20).players.find(p=>p.id===people.Avery)?.y;
+  const resume=()=>commute(db,people.Avery,{action:"start",regionId,resume:true}).resume;
+  report("Avery",22,22,{outside:true,y:1.35});
+  assert.equal(height(),1.35);
+  tick(1000);
+  report("Avery",22,22,{y:4.05});
+  leaveStreet(db,people.Avery);
+  assert.equal(resume().y,4.05);
+  report("Avery",22,22);
+  assert.equal(height(),undefined);
+  leaveStreet(db,people.Avery);
+  assert.equal(resume().y,undefined);
+  report("Avery",22,22,{mode:"bike",vehicle:"bike",y:2});
+  assert.equal(height(),undefined);
 });
 
 test("players see others in their block and the eight around it, never further",t=>{

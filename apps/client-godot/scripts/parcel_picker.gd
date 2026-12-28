@@ -77,7 +77,8 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	current=selected.get("lot",-1)
 	UI.block(self,Rect2(0,0,1600,900),INK)
 	controls.cancel=UI.back_button(self,Rect2(40,32,150,56),back)
-	UI.text(self,Rect2(225,18,800,84),region_name+"   /   "+("Suburbs" if area=="suburb" else area.capitalize()),38,PAPER,800,HORIZONTAL_ALIGNMENT_LEFT,true)
+	var category:String={"city":"Apartments","suburb":"Houses","country":"Rural"}[area]
+	UI.text(self,Rect2(225,18,800,84),region_name+"   /   "+category,38,PAPER,800,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.text(self,Rect2(980,23,280,74),"Scroll to zoom  ·  Right-drag to pan",16,PAPER,650)
 	controls.less=button(self,Rect2(1272,33,62,54),"−",zoom_selected.bind(.5))
 	controls.fit=button(self,Rect2(1344,33,122,54),"Fit map",zoom_selected.bind(0.))
@@ -116,7 +117,7 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	summary=UI.text(card,Rect2(970,479,520,45),"",20,INK,770)
 	price=UI.text(card,Rect2(970,521,520,45),"",20,SEA,770)
 	UI.text(card,Rect2(970,573,520,56),"Usable land includes the house, garden and any garage.\nA floor tile measures half a meter.",16,INK,580)
-	controls.confirm=button(card,Rect2(970,643,520,63),"Use this lot",choose,LIME)
+	controls.confirm=button(card,Rect2(970,643,520,63),"Route to the For Sale sign" if mode=="market" else "Use this lot",choose,LIME)
 	controls.cancel.grab_focus()
 	# A confirmed size and address always take priority on reopening.
 	var initial:String=selected.get("shape","")
@@ -151,6 +152,10 @@ func loaded(ok:bool,result:Dictionary,_code:int,ticket:int) -> void:
 		return
 	# JSON parses numbers as floats. Match integer pointer picks exactly.
 	data=result.merged({"vacant":PackedInt32Array(result.vacant)},true)
+	if mode=="market" and result.get("apartments",[]) and listing_id in ["studio","loft"]:
+		for flat in result.apartments:
+			if flat.model==listing_id:data.vacant.append(int(flat.lot))
+		data.vacant.sort()
 	var next:=current
 	if current not in data.vacant:
 		next=-1
@@ -239,6 +244,11 @@ func select(lot:int) -> void:
 	var edge:=floori((p.y+1.)*.5)*int(data.cols*.5+1.)+floori(p.x*.5)
 	var name_data:Array=data.get("frontLabels",{}).get(str(edge),[0,first[1]])
 	address.text=str(int(first[0])+int(p.x)*2+int(name_data[0]))+" "+str(name_data[1])
+	if mode=="market":
+		for flat in data.get("apartments",[]):
+			if int(flat.lot)==current and flat.model==listing_id:
+				address.text=flat.address
+				break
 	address.add_theme_font_size_override("font_size",clampi(int(870./maxi(1,address.text.length())),16,29))
 	address.tooltip_text=address.text
 	dimensions.text="%s usable   ·   %.2f acres on map"%[usable(data.size),data.size.acres]

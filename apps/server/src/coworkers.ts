@@ -256,9 +256,14 @@ export class Coworkers{
     this.blocked.delete(shift);
     this.watches.delete(shift);
   }
+  // The directory can also be read between simulation ticks. Do not run
+  // handoffs, return borrowed supplies, or change anyone's break schedule.
+  profiles(shift:string,house:string,slots:{roleId:string,slotIndex:number}[]){
+    return this.crews.get(shift)??shiftProfiles(this.db,house,shift,slots);
+  }
   roster(shift:string,house:string,slots:Seat[]){
     if(!this.crews.has(shift)){
-      this.crews.set(shift,shiftProfiles(this.db,house,shift,slots));
+      this.crews.set(shift,this.profiles(shift,house,slots));
       this.breaks.set(shift,new ShiftBreaks());
       this.assignments.set(shift,new Map());
       this.handoffs.set(shift,new Map());

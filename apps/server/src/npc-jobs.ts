@@ -2,6 +2,10 @@ import {createHash} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {barSeats,venueFormat,venueBar} from "./npc-venues.js";
 
+export const ROLE_SLOT_COUNTS:Record<string,number>={
+  manager:1, server:2, dishwasher:1, chef:1, cook:2, "host-busser":2
+};
+
 // Check new hires only. A saved job can predate the character's home region.
 export function requireLocalJob(db:Database,character:string,region:string){
   const home=db.prepare("SELECT home_region_id FROM characters WHERE id=?").get(character)?.home_region_id;
@@ -20,8 +24,8 @@ export function openings(id:string,filled:string[],wells=Number(venueBar(venueFo
   else if(hash[1]!%2)first.push(jobs[hash[2]!%jobs.length]!);
   return first.filter(job=>!filled.includes(job));
 }
-export function checkOpening(db:Database,id:string,role:string,character:string){
-  const rows=db.prepare("SELECT role_id FROM employments WHERE restaurant_id=? AND status='active'").all(id);
+export function checkOpening(db:Database,id:string,role:string,character:string,waiting=false){
+  const rows=waiting?[]:db.prepare("SELECT role_id FROM employments WHERE restaurant_id=? AND status='active'").all(id);
   if(!openings(id,rows.map(r=>String(r.role_id)),barSeats(db,id)).includes(role))
     throw new ApiError(409,"That job isn’t open. Check the current vacancies.");
   const prior=db.prepare("SELECT id,role_id FROM employments WHERE restaurant_id=? AND character_id=?").get(id,character);

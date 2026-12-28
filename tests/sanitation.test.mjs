@@ -10,7 +10,7 @@ import {setMenu} from "../dist/server/menu.js";
 import {orderProteins} from "../dist/server/protein-stock.js";
 import {freeTables} from "../dist/server/floor-visits.js";
 import {suggestCover} from "../dist/server/support.js";
-import {applyPaidCleaning,useStation} from "../dist/server/sanitation.js";
+import {applyPaidCleaning,useBasin,useRestroom,useStation} from "../dist/server/sanitation.js";
 import {schedule,setSchedule} from "../dist/server/operations.js";
 import {midnight,worldDate} from "../dist/server/calendar.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -18,6 +18,7 @@ import {train} from "../dist/server/training.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 
 const reg=loadContent(),HOUR=3600000;
+const cleanRoom={paper:24,towels:24,soap:24,capacity:24,cleanliness:100};
 function houseShift(t,{hours=1,role="manager",stock=false}={}){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg);
@@ -65,9 +66,30 @@ function houseShift(t,{hours=1,role="manager",stock=false}={}){
   return {db,house,account,get live(){return live},get id(){return shift.id},read,tick,schedule,appointments,restart,send,use,soil,sanitation,close,next};
 }
 
+test("restroom supplies and cleanliness survive a restart, the cleaning bill and next shift's prep",t=>{
+  const s=houseShift(t,{role:"host-busser"});
+  // Existing saves only track shared uses. Preserve them on the first separate basin use.
+  s.db.prepare("INSERT INTO station_soil(restaurant_id,station,label,uses) VALUES (?,'restroom-supplies','',3)").run(s.house);
+  assert.deepEqual(s.read().sanitation.restroom,{...cleanRoom,paper:21,towels:21,soap:21});
+  const offer=s.live.offerWipe(s.id);
+  useBasin(s.db,s.house,offer);
+  useRestroom(s.db,s.house,offer,16);
+  const left={...cleanRoom,paper:5,towels:4,soap:4,cleanliness:66};
+  assert.deepEqual(s.restart().sanitation.restroom,left);
+  applyPaidCleaning(s.db,s.house,100);
+  assert.deepEqual(s.read().sanitation.restroom,left);
+  s.close();
+  assert.deepEqual(s.next().sanitation.restroom,left);
+  s.tick(PREP_MS);
+  const work=s.read().tasks.filter(t=>String(t.context.surface).startsWith("restroom"));
+  assert.deepEqual(work.map(t=>t.context.surface).sort(),["restroom","restroom-supplies"]);
+  assert.ok(work.every(t=>t.ownerRoleId==="host-busser"));
+  assert.deepEqual(s.read().sanitation.restroom,left);
+});
+
 test("only the server sees the inspection draw, which survives reconnect and restarts including an empty hour",t=>{
   const s=houseShift(t,{hours:2});
-  assert.equal(s.read().sanitation,undefined);
+  assert.deepEqual(s.read().sanitation,{stations:[],visit:null,restroom:cleanRoom});
   s.tick(PREP_MS);
   const first=s.appointments();
   assert.equal(first.length,1);
@@ -155,7 +177,7 @@ for(const dirty of [false,true])test(`${dirty?"failed":"clean"} inspection updat
   s.tick(PREP_MS);
   const before=s.read();
   assert.ok(before.parties.length>0);
-  assert.deepEqual(before.sanitation,{stations:[],visit:null});
+  assert.deepEqual(before.sanitation,{stations:[],visit:null,restroom:cleanRoom});
   const base=Math.round(Math.min(500,getFurnitureEffects(s.db,reg,s.house).cleaningWorkload)*30);
   assert.ok(base>0);
   // A newly dirty counter is a cleanup opportunity. Neglecting another

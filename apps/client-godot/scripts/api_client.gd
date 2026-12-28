@@ -60,8 +60,8 @@ func _order(path:String,payload:Dictionary)->Dictionary:
 	return _orders[key]
 
 func request_json(path: String, method: int, payload: Dictionary, callback: Callable, quiet:=false) -> void:
-	var housing:=path.begins_with("/v1/housing")
-	var streaming:bool=path=="/v1/commute" and payload.get("action")=="chunks"
+	var housing:=path.begins_with("/v1/housing") or path=="/v1/city"
+	var streaming:bool=(path=="/v1/commute" and payload.get("action")=="chunks") or path=="/v1/city"
 	var order:=_order(path,payload) if method==HTTPClient.METHOD_POST else {}
 	if not order.is_empty():
 		payload=payload.merged({"operationId":order.id})
@@ -111,22 +111,44 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 		if callback.is_valid():callback.call(false, {"error": {"message": message}}, 0)
 		request.queue_free()
 
-# A large house can have 49,280 tiles. Finish runs cross row boundaries.
+# Finish runs cross row boundaries. Paved strips on a full deed also
+# include an offset so untouched ground needs no dictionary per tile.
 # Keep an immutable copy per distinct grid and let the editor replace rows
 # on the first stroke. Legacy responses and reused ground floors pass through.
 static func unpack_home(response:Dictionary) -> bool:
+	for site in response.get("homes",[]):
+		if site is Dictionary and site.get("layout") is Dictionary and not unpack_floors(site.layout):return false
 	var data:Variant=response.get("data",response)
 	if not data is Dictionary or not data.get("home") is Dictionary:return true
 	var layout:Variant=data.home.get("layout")
 	if not layout is Dictionary:return true
+	return unpack_floors(layout)
+
+static func unpack_floors(layout:Dictionary) -> bool:
 	var upper:Variant=layout.get("upperFloors",[])
 	if not upper is Array or upper.size()>19:return false
 	var grids:={}
 	for storey in [layout]+upper:
 		if not storey is Dictionary:return false
-		if not storey.has("finishRuns"):continue
+		if not storey.has("finishRuns") and not storey.has("tileRuns"):continue
 		var width:=int(storey.get("width",0))
 		var height:=int(storey.get("height",0))
+		if storey.has("tileRuns"):
+			if not storey.get("sparse") or not storey.tileRuns is Array or width<1 or height<1 or width>1000 or height>1000:return false
+			var end:=0
+			var paving:=[]
+			for strip in storey.tileRuns:
+				if not strip is Array or strip.size()!=3 or not strip[2] is String:return false
+				if typeof(strip[0]) not in [TYPE_FLOAT,TYPE_INT] or typeof(strip[1]) not in [TYPE_FLOAT,TYPE_INT]:return false
+				var start:=int(strip[0])
+				var count:=int(strip[1])
+				if start!=strip[0] or count!=strip[1] or start<end or count<1 or count>width*height-start:return false
+				end=start+count
+				for j in range(start,end):
+					paving.append({"x":float(j%width),"y":floorf(float(j)/width),"surfaceId":strip[2],"walkable":true,"roomTag":"home"})
+			storey.cells=paving
+			storey.erase("tileRuns")
+			continue
 		if width<=0 or height<=0 or width>56 or height>44 or not storey.finishRuns is Array:return false
 		var key:=[width,height,storey.finishRuns]
 		if not grids.has(key):

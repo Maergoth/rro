@@ -30,6 +30,8 @@ class Sound:
 
     def add(self, at, s):
         start = round(at * SR)
+        if start >= len(self.mix):
+            return
         end = min(start + len(s), len(self.mix))
         self.mix[start:end] += s[:end-start]
 
@@ -251,8 +253,47 @@ def cleaning():
     s.save("vacuum")
 
 
+def bar_foley():
+    # Keep these reproducible without rerendering the rest of the sound bank.
+    rng.bit_generator.state = np.random.default_rng(7071).bit_generator.state
+    for soda in (False, True):
+        s = Sound(5.5)
+        t = span(5.5)
+        if soda:
+            s.knock(.002, 580, .48, .012, .67)
+            # The valve opens quickly. Fine, irregular carbonation breaks up the jet.
+            s.add(.018, (.042*grain(t, 3700, 6600)+.058*grain(t, 450, 1480))
+                  * (1-np.exp(-80*t))*(.84+.10*grain(t, 3, 27)))
+            s.beads(.042, 5.44, .135, 1530)
+            for at in rng.uniform(.018, 5.49, 1300):
+                s.clink(at, rng.uniform(2000, 5600), rng.uniform(.01,.085), .0014)
+        else:
+            # Neck gulp followed by a cluster of distinct splashes on glass.
+            at = .003
+            while at < 5.48:
+                gap = rng.uniform(.135, .29)
+                w = span(.14)
+                hz = rng.uniform(205, 340)
+                gulp = np.sin(TAU*hz*(w+1.6*w*w))+.28*np.sin(TAU*hz*2.1*w)
+                s.add(at, gulp*(1-np.exp(-120*w))*np.exp(-48*w)*rng.uniform(.13,.34))
+                s.beads(at+.017, gap*.90, .14, int(gap*205))
+                s.scrape(at, gap, 340, 1730, .162)
+                at += gap
+            s.add(.015, .027*grain(t, 350, 2550))
+        s.save("soda_pour" if soda else "bottle_pour")
+    for ice in (True, False):
+        s = Sound(.52 if ice else .23)
+        s.scrape(0, .17 if ice else .105, 740, 3200, .39)
+        for i in range(12 if ice else 6):
+            at = rng.uniform(.045, .29 if ice else .09)
+            s.knock(at, rng.uniform(450, 1100), .31, .009)
+            s.clink(at, rng.uniform(2050, 3250) if ice else rng.uniform(1000, 1450), .33, .031 if ice else .011)
+        s.save("ice_drop" if ice else "shaker")
+
+
 if __name__ == "__main__":
     impacts()
     handling()
     ticket_printer()
     cleaning()
+    bar_foley()

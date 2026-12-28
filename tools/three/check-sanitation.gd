@@ -51,10 +51,10 @@ func run() -> void:
 		fail("Expected an on-duty server at an open restaurant")
 		return
 	stage="checking the room"
-	var badge=screen.sanitation_button
+	var marks=screen.cleanup_marks
 	var before: int=screen.latest_snapshot.restaurant.sanitation
-	if not is_instance_valid(badge) or badge.text!="Find cleanup jobs" or not badge.tooltip_text.contains("spills"):
-		fail("The shift menu should explain what the cleanup scan finds")
+	if not is_instance_valid(marks) or marks.mouse_filter!=Control.MOUSE_FILTER_IGNORE or screen.find_child("Sanitation",true,false):
+		fail("Cleanup should be passive, with no menu shortcut")
 		return
 	var iso=screen.current_floor.iso
 	if not iso.diners.inspector.get("actor") or not iso.events.targets.has("prep"):
@@ -88,20 +88,16 @@ func run() -> void:
 				fail("Anonymous table has a visible marker")
 				return
 	await capture("career-visitors.png")
-	screen.shift_bar.toggle.pressed.emit()
-	if not badge.is_visible_in_tree():fail("Cleanup shortcut missing from Shift");return
-	badge.pressed.emit()
-	if screen.shift_bar.actions.visible or not is_instance_valid(badge.card):fail("Cleanup scan did not replace the menu");return
+	if not marks.is_visible_in_tree():fail("Missing automatic cleanup cues");return
 	await capture("career-inspector.png")
 	stage="revealing a published critic review"
 	print("Verified anonymous meal")
 	while screen.latest_snapshot.specialReviews.is_empty():await process_frame
 	var published: Dictionary=screen.latest_snapshot.specialReviews[0]
-	if published.kind!="critic" or published.label!=reviewed_table or badge.text!="Find cleanup jobs" or badge.tooltip_text.contains("inspector"):
+	if published.kind!="critic" or published.label!=reviewed_table or str(marks.nearby).contains("inspector"):
 		fail("Incorrect review or private results on the floor")
 		return
 	print("Verified critic reveal")
-	badge.close()
 	var chairs: Array=iso.events.targets.keys().filter(func(k):return k.begins_with("chairs:"))
 	if chairs.size()!=1:
 		fail("Expected one table with dirty chairs")
@@ -110,11 +106,10 @@ func run() -> void:
 	# placement, tickets, job submissions and all charges on the real server.
 	var floor_view=screen.current_floor
 	floor_view.local_actor={"x":-50,"y":-50}
-	badge.toggle()
-	if badge.nearby or badge.preview.visible or badge.caption.text!="No mess in sight" or not badge.status.text.contains("Face a spill"):
-		fail("Empty cleanup scan needs guidance without disclosing distant work")
+	marks._process(0.)
+	if marks.nearby:
+		fail("Distant work should stay hidden")
 		return
-	badge.close()
 	var finished:=0
 	for spot in ["prep",chairs[0]]:
 		var stain: Vector3=iso.events.props[spot].position
@@ -123,23 +118,17 @@ func run() -> void:
 		iso.zoom=.35
 		iso.pan=stain-Vector3(iso.map_size.x*.5,iso.focus.y,iso.map_size.y*.5)
 		iso.refresh_camera()
-		badge.toggle()
-		for i in badge.nearby.size():
-			if badge.focus==spot:break
-			badge.swap.pressed.emit()
+		marks._process(0.)
 		var expected: String="Crumbs" if finished else "Food scraps"
-		if badge.focus!=spot or badge.preview.disabled or badge.ticket!=line or badge.caption.text!=expected:
+		if not marks.nearby.any(func(item):return item.key==spot and item.ticket==line and item.name==expected):
 			fail("Did not identify the right stain at "+str(spot))
-			return
-		if badge.card.get_global_rect().end.y>screen.size.y or badge.card.find_children("*","Label",true,false).size()!=2:
-			fail("Cleanup scan includes a report or does not fit")
 			return
 		if DisplayServer.get_name()!="headless":
 			await RenderingServer.frame_post_draw
 			var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 			root.get_texture().get_image().save_png(folder.path_join("career-look-chair.png" if finished else "career-look-prep.png"))
-		badge.preview.pressed.emit()
 		var hud=floor_view.floor_hud
+		hud.open_ticket(line)
 		if not is_instance_valid(hud.picker) or hud.picker.get_meta("ids")!=[line] or is_instance_valid(screen.activity_window):
 			fail("Expected an unclaimed surface preview")
 			return

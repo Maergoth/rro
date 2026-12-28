@@ -284,7 +284,7 @@ func fishing_actions(panel:Control) -> void:
 
 func treasure(panel:Control) -> void:
 	UI.text(panel,Rect2(32,144,767,62),target.name+"    ·    "+target.address,25,GOLD,750)
-	var note:=UI.text(panel,Rect2(32,226,741,137),Bindings.hint("Search both banks inside the marked circle for a wooden lid poking out of the dirt. Walk up and press E to dig. Anyone can claim the chest first."),23,PAPER)
+	var note:=UI.text(panel,Rect2(32,226,741,137),Bindings.hint("Search the ground beside the marked pier for a wooden lid poking out of the dirt. Walk up and press E to dig. Anyone can claim the chest first."),23,PAPER)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var hours:=maxi(0,ceili((float(data.map.expires)*.001-Time.get_unix_time_from_system())/3600.))
 	UI.text(panel,Rect2(32,399,740,42),"Up to %d hours left   ·   Public treasure"%hours,20,SKY)

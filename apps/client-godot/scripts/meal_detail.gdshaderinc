@@ -7,6 +7,7 @@ uniform sampler2D leaf_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wet_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dish_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int meal_quality = 0;
+#include "res://scripts/glass_reflection.gdshaderinc"
 varying vec3 plated;
 varying vec3 face;
 
@@ -27,6 +28,10 @@ void fragment() {
 	ALBEDO=COLOR.rgb;
 	ROUGHNESS=solid || foam ? .84 : cold ? .33 : liquid ? .39 : .52;
 	SPECULAR=solid || foam ? .1 : cold ? .36 : .23;
+	if (finish==10) {
+		ROUGHNESS=.255;
+		SPECULAR=.34;
+	}
 	if (cut || glaze || vegetable) {
 		ROUGHNESS=glaze ? .31 : vegetable ? .57 : fish ? .49 : .62;
 		SPECULAR=glaze ? .34 : .22;
@@ -77,5 +82,13 @@ void fragment() {
 			NORMAL=normalize(NORMAL+weight*fade*(bump-dot(bump,NORMAL)*NORMAL));
 		}
 		if (meal_quality>=3) ROUGHNESS=clamp(ROUGHNESS-(cold ? beads*.23 : gain*.29)*fade,.22,1.);
+	}
+	if ((cold || liquid) && fade>0.) {
+		// Matching highlights on the rail, table and in the bartender's hand.
+		vec3 ray=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);
+		vec3 tint=glass_reflection(ray,.039);
+		ALBEDO=mix(ALBEDO,vec3(.93,.99,1.),tint*fade*(cold ? .70 : .58));
+		ROUGHNESS=mix(ROUGHNESS,.17,fade*.87);
+		SPECULAR=mix(SPECULAR,.56,fade);
 	}
 }

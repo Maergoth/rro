@@ -255,6 +255,11 @@ export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,
   return id && counterId(id)!==id?{...stop,objectId:id}:stop;
 }
 
+export function atRestroomSink(worker:any,layout:any){
+  const basins=layout.restroom?.sinks??[layout.restroom?.sink];
+  return basins.some((basin:any)=>basin && near(worker,{...basin,reach:2.5,label:"Restroom"},layout));
+}
+
 export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,layout:any,task:any,context:any,kind:string,allStations:boolean,
     reachable?:Set<string>){
   const held=db.prepare("SELECT tool FROM floor_tools WHERE shift_id=? AND worker=?").get(worker.service_shift_id,worker.character_id)?.tool;
@@ -264,6 +269,10 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
   if(wet && !held)throw new ApiError(409,"Get the mop bucket from the cleaning station.");
   if(!allStations && !wet && !held)return;
   if(allStations)markWorkPoints(layout,reg);
+  if(allStations && (context.surface==="restroom" || context.surface==="restroom-supplies")){
+    if(!atRestroomSink(worker,layout))throw new ApiError(409,"Walk to the restroom sink.");
+    return held;
+  }
   if(allStations && context.deferredOrder && layout.pos?.tablets)return held;
   const settling=allStations && context.checkCents!=null && !context.practice && !context.guestChallenge;
   if(settling && needsCheckPrint(db,layout,context,task.party_id))

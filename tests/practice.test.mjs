@@ -224,7 +224,7 @@ test("bar drills use the real pour, garnish and blender rules without charging s
     assert.equal(recipe.blendMs>0,kind==="blend");
     assert.deepEqual(run(drill),sample);
     const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
-    const ticket={roleId,kind,example:sample.example,inputs:{pours,garnish:recipe.garnish,blendMs:recipe.blendMs}};
+    const ticket={roleId,kind,example:sample.example,inputs:{pours,garnish:recipe.garnish,blendMs:recipe.blendMs,iceScoops:recipe.iceScoops,shakeStrokes:recipe.shakeStrokes}};
     assert.throws(()=>run(ticket),{status:409});
     t.mock.timers.tick(20_000);
     const first=pours[0].ms;
@@ -313,6 +313,22 @@ function grill(t){
   const duration=sample=>Math.ceil(sample.panScale*sample.challenge.target);
   return {...env,offer,start,finish,duration};
 }
+
+test("a practice baste inherits its own cut while a standalone lesson begins cooked",t=>{
+  const {offer,start,finish,duration}=grill(t);
+  const example=offer("special",1);
+  assert.equal(example.challenge.startTempF,145);
+  const cut=offer("special");
+  start(cut);
+  t.mock.timers.tick(Math.round(duration(cut)*.98));
+  const result=finish(cut);
+  assert.equal(result.success,true);
+  const follow=offer("special",1);
+  assert.ok(follow.challenge.startTempF<145);
+  assert.equal(follow.challenge.startTempF,result.grillCarry.temperatureF);
+  assert.equal(follow.challenge.recipe.searedMarks,"crosshatch");
+  assert.equal(offer("house").challenge.startTempF,undefined);
+});
 
 test("a role grill retry keeps its cut, earns one-step credit and cannot change another request",t=>{
   const {run,offer,start,finish,duration}=grill(t);

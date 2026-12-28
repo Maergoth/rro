@@ -23,7 +23,8 @@ var yaw:=0.
 var pitch:=REST
 var setting:=Node3D.new()
 var plate:=MeshInstance3D.new()
-var glass:=preload("res://scripts/table_glass.gd").new()
+const Glass=preload("res://scripts/table_glass.gd")
+var glass:=Glass.new()
 var carrier:Dictionary={}
 var handoff:Dictionary={}
 var face_name:=preload("res://scripts/face_hint.gd").new()
@@ -108,6 +109,86 @@ static func unseat(view,entry:Dictionary) -> void:
 	if entry.has("call_sign"):entry.call_sign.hide()
 	entry.erase("seat")
 
+# Local guests, nearby observers and a runner placing the order all need
+# the same point on the tabletop, including booths and the raised bar.
+static func positions(place:Dictionary) -> Dictionary:
+	var reach:=float(place.get("reach",0.))
+	var side:=1. if (place.aim.affine_inverse()*place.model.position).x>.1 else -1.
+	var cup:=Vector3(.17,.755,reach+.04) if reach>0. else Vector3(side*.212,.755,.55)
+	var plate_basis:=Basis.IDENTITY.scaled(Vector3.ONE*(.76 if reach>0. else 1.))
+	return {"plate":Transform3D(plate_basis,Vector3(0,.755,reach if reach>0. else .483)),
+		"drink":Transform3D(Basis.IDENTITY,cup)}
+
+static func _select(view,table:String,booking:Dictionary,points:Array,number:int) -> Dictionary:
+	var selected:=_chair(view,table,booking,points)
+	# Keep the host's chair reserved across walks and presence reordering.
+	if number==2 and selected:selected=_chair(view,table,booking,points,int(selected.seat))
+	return selected
+
+static func _clear_place(props:Dictionary) -> void:
+	for kind in ["plate","drink"]:
+		if is_instance_valid(props.get(kind)):props[kind].free()
+	props.clear()
+
+static func _visitor_places(view,data:Dictionary) -> void:
+	# Keep these separate from the player rig. An absent companion can
+	# still have a meal, and reconnects can arrive without any presences.
+	var places:Dictionary=view.diners.visitor_places
+	var seen:={}
+	var visit=data.get("visit")
+	for party in data.get("parties",[]):
+		if party.get("kind")!="player" or party.get("state")=="waiting":continue
+		var table:=str(party.get("tableObjectId",""))
+		var booking:Dictionary=view.diners.tables.get(table,{})
+		if not is_instance_valid(booking.get("model")):continue
+		var meals:Array=party.get("servedMeals",[])
+		var cups:Array=party.get("servedDrinks",[])
+		var patrons:={}
+		if party.get("guestCharacterId"):patrons[1]=party.guestCharacterId
+		for diner in party.get("guestSeats",[]):patrons[int(diner.seat)]=diner.characterId
+		for i in maxi(meals.size(),cups.size()):
+			var meal=meals[i] if i<meals.size() else null
+			var cup=cups[i] if i<cups.size() else null
+			if not meal and not cup:continue
+			var id=patrons.get(i+1)
+			var place:Dictionary=view.actors.get(id,{}).get("seat",{})
+			# A seated local player has interactive versions used for bites and sips.
+			if place and visit and id==view.mirrors.viewer_id and visit.get("partyId")==party.id:continue
+			var key:=str(party.id)+"/"+str(i)
+			if not place:
+				var points:Array=data.layout.get("interactionPoints",{}).get(table,[])
+				place=_select(view,table,booking,points,i+1)
+				if not place:continue
+				var seat:Dictionary=booking.entry.seats[place.seat]
+				place.reach=seat.get("reach",0.)
+				place.aim=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
+			seen[key]=true
+			if not places.has(key):places[key]=place.get("props",{})
+			var props:Dictionary=places[key]
+			var offset:=positions(place)
+			if meal:
+				if not is_instance_valid(props.get("plate")):
+					props.plate=MeshInstance3D.new()
+					view.room.add_child(props.plate)
+				props.plate.transform=place.aim*offset.plate
+				var signature:=hash(meal)
+				if not props.plate.mesh or props.get("recipe")!=signature:
+					props.plate.mesh=view.serving_trays.serving(meal)
+					props.recipe=signature
+			if is_instance_valid(props.get("plate")):props.plate.visible=meal!=null
+			if cup:
+				if not is_instance_valid(props.get("drink")):
+					props.drink=Glass.new()
+					view.room.add_child(props.drink)
+				props.drink.transform=place.aim*offset.drink
+				props.drink.rest=props.drink.transform
+				props.drink.fill_with(cup.id,cup,int(data.get("serverTime",0)),view.serving_trays)
+			if is_instance_valid(props.get("drink")):props.drink.visible=cup!=null
+	for key in places.keys():
+		if seen.has(key):continue
+		_clear_place(places[key])
+		places.erase(key)
+
 # Place the actual player rig on both sides of a visit. The guest's
 # presence coordinates describe the entrance, not a second standing diner.
 static func seat_players(view,data:Dictionary) -> void:
@@ -139,11 +220,7 @@ static func seat_players(view,data:Dictionary) -> void:
 		if booking.is_empty() or not is_instance_valid(booking.model):continue
 		if not entry.has("seat"):
 			var points:Array=data.get("layout",{}).get("interactionPoints",{}).get(table,[])
-			var selected:=_chair(view,table,booking,points)
-			# Reserve the same chair for the host even when absent, walking,
-			# or announced later in the presence list.
-			if seat_numbers.get(person.characterId,1)==2 and selected:
-				selected=_chair(view,table,booking,points,int(selected.seat))
+			var selected:=_select(view,table,booking,points,seat_numbers.get(person.characterId,1))
 			if selected.is_empty():continue
 			entry.seat=selected
 			selected.actor=entry.actor
@@ -173,6 +250,13 @@ static func seat_players(view,data:Dictionary) -> void:
 		g.actor.position=g.aim.origin
 		g.actor.rotation.y=g.aim.basis.get_euler().y
 		g.meal=int(party.get("platesOnTable",0))>0
+		if party.get("kind")=="player":
+			var index:=int(seat_numbers.get(person.characterId,1))-1
+			var place_key:=str(party.id)+"/"+str(index)
+			g.props=view.diners.visitor_places.get(place_key,g.get("props",{}))
+			g.table_meal=party.servedMeals[index] if index<party.get("servedMeals",[]).size() else null
+			if party.has("servedMeals"):g.meal=g.table_meal!=null
+	_visitor_places(view,data)
 
 func _leave() -> void:
 	_finish_handoff()
@@ -206,7 +290,6 @@ func refresh(data: Dictionary) -> void:
 	walking=bool(visit and visit.get("awayFromTable",false))
 	if seated and not is_same(chair,next):
 		_leave()
-		if walking:setting.show()
 	if walking and not was_walking:
 		room.look_yaw=view.lens.rotation.y
 		pitch=-.12
@@ -249,17 +332,17 @@ func refresh(data: Dictionary) -> void:
 		arrivals["drink" if line.course=="drink" else "food"]=i
 		if line.course=="drink":drink=line
 		else:meal=line
-	var center:Vector3=aim.affine_inverse()*chair.model.position
-	var reach:=float(chair.get("reach",0.))
-	var glass_side:=1. if reach>0. or center.x>.1 else -1.
+	# A runner can set down one plate and return with the rest. Show the
+	# physical plate immediately. Only a settled visit line enables bites.
+	if not meal and chair.get("table_meal"):meal=chair.table_meal
+	var offset:=positions(chair)
 	plate.visible=not meal.is_empty()
 	glass.visible=not drink.is_empty()
 	if plate.visible:
-		plate.scale=Vector3.ONE*(.76 if reach>0. else 1.)
-		if handoff.get("item")!=plate:plate.position=Vector3(0,.755,reach if reach>0. else .483)
+		if handoff.get("item")!=plate:plate.transform=offset.plate
 		plate.mesh=view.serving_trays.serving(meal)
 	if glass.visible:
-		if handoff.get("item")!=glass:glass.position=Vector3(.17,.755,reach+.04) if reach>0. else Vector3(glass_side*.212,.755,.55)
+		if handoff.get("item")!=glass:glass.position=offset.drink.origin
 		# Use the served glass's timeline even after a reconnect. The diner’s
 		# actual delivered line remains the source of their recipe.
 		var details:=drink
@@ -325,7 +408,7 @@ func toggle_seat() -> void:
 func _process(delta:float) -> void:
 	if walking:
 		var point:Vector2=room.motion.eye_point(room.step_time,delta)*.5
-		view.lens.position=Vector3(point.x,Walking.EYE,point.y)
+		view.lens.position=Vector3(point.x,room.motion.elevation+Walking.EYE,point.y)
 	if not room.visits_blocked and get_viewport().gui_get_hovered_control()==room and (not is_instance_valid(room.guest_menu) or room.guest_menu.hover_page<0):
 		face_name.track(room,get_local_mouse_position())
 	else:face_name.hide()

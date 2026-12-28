@@ -1,0 +1,783 @@
+extends Control
+## A live region uses the same physical doorways and elevations as the
+## survey walk. The server supplies the survey, property and people.
+const Neighborhood=preload("res://scripts/city_neighborhood.gd")
+const Terrain=preload("res://scripts/city_terrain.gd")
+const Venue=preload("res://scripts/city_venue.gd")
+const Vehicle=preload("res://scripts/city_vehicle.gd")
+const Builder=preload("res://scripts/home_builder.gd")
+const Peers=preload("res://scripts/street_players.gd")
+const Look=preload("res://runtime3d/look_render.gd")
+const Bindings=preload("res://scripts/control_bindings.gd")
+const Pointer=preload("res://scripts/pointer_capture.gd")
+const Video=preload("res://scripts/video_settings.gd")
+const PATH:="/v1/city"
+const REPORT:=.55
+const REACH:=3.45
+var game
+var region:String
+var revision:String
+var journey:=""
+var district:Neighborhood
+var camera:Camera3D
+var lens:Camera3D:
+	get:return camera
+var ride:=preload("res://scripts/city_ride.gd").new()
+var furniture:=preload("res://scripts/city_furniture.gd").new()
+var service
+const Stops=preload("res://scripts/city_stops.gd")
+var stops:Stops
+var player:Vector2
+var aim:=0.
+var tilt:=-.08
+var car:Vehicle
+var vehicle:Dictionary
+var peers:=Peers.new()
+var traffic
+var walkers:=preload("res://scripts/city_walkers.gd").new()
+var vehicle_renderer:Look
+var sunlight
+var paint:ShaderMaterial
+var activity:={"window_scale":Vector3.ONE}
+var position_2d:Vector2:
+	get:return player
+var view:=SubViewport.new()
+var canvas:=SubViewportContainer.new()
+var hint:=Label.new()
+var notice:=Label.new()
+var guide:=Label.new()
+var marker:=Label.new()
+var destination:Dictionary
+var directions:=preload("res://scripts/city_directions.gd").new()
+var satnav:=preload("res://scripts/city_satnav.gd").new()
+var homes:Array=[]
+var homes_revision:=""
+var parcels:={}
+var signs:={}
+var commercial:Array=[]
+var parked:={}
+var selected:Dictionary
+var toured:Dictionary
+var owned:Dictionary
+var builder:Builder
+var studio_site:=""
+var pending:=false
+var busy:=false
+var reporting:=false
+var last_visit:=""
+var connected:=false
+var focused:=true
+var captured:=false
+var elapsed:=0.
+var remaining:=0.
+var arrival:Dictionary
+signal received
+
+func report_impact() -> void:
+	pending=true
+	var body:=pose("car").merged(car.incident,true)
+	car.incident={}
+	body.action="incident"
+	body.incidentId=str(Time.get_ticks_usec())
+	if reporting:await received
+	if not connected:return
+	game.api.post_json(PATH,body,impact_result.bind(body,false))
+
+func impact_result(ok:bool,data:Dictionary,code:int,body:Dictionary,retry:bool) -> void:
+	if not connected:return
+	if not ok and not retry and (code<=0 or code>=500):
+		game.api.post_json(PATH,body,impact_result.bind(body,true))
+		return
+	pending=false
+	if not ok:
+		tell(data.get("error",{}).get("message","Couldn’t confirm the collision."))
+		return
+	var repair:Dictionary=data.repair
+	vehicle.damage=repair.damage
+	Vehicle.Art.damage(car.exterior,int(repair.damage))
+	if data.get("recovery"):
+		var tow:Dictionary=data.recovery
+		car.driver=false
+		car.motion.reset()
+		car.center=Vector2(tow.parking.x,tow.parking.z)
+		car.yaw=tow.parking.yaw
+		car.align()
+		player=Vector2(tow.spawn.x,tow.spawn.z)
+		aim=tow.spawn.yaw
+		district.gallery=tow.spawn.y
+		district.stream(player)
+		stops.stream()
+		destination={}
+		tell("Flooded  ·  Towed to Relay, %s  ·  Repair $%.2f"%[tow.station,repair.repairCents/100.],7.)
+	else:
+		tell("Damage %d%%  ·  Repair $%.2f"%[repair.damage,repair.repairCents/100.])
+	apply_reply(data)
+	update_camera()
+
+func setup(host,key:String,where:Dictionary={}) -> void:
+	game=host
+	region=key
+	arrival=where
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	canvas.stretch=true
+	add_child(canvas)
+	add_child(furniture)
+	furniture.setup(self)
+	satnav.setup(self)
+	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	view.own_world_3d=true
+	view.handle_input_locally=false
+	canvas.add_child(view)
+	Video.configure_room(view,true)
+	for label:Label in [guide,hint,notice,marker]:
+		add_child(label)
+		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		label.mouse_filter=MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size",18)
+		label.add_theme_color_override("font_outline_color",Color("081e2e"))
+		label.add_theme_constant_override("outline_size",6)
+		label.set_anchors_and_offsets_preset(PRESET_CENTER)
+	marker.text="•"
+	notice.add_theme_color_override("font_color",Color("ffdf94"))
+	resized.connect(layout_hud)
+	layout_hud()
+	begin()
+
+func layout_hud() -> void:
+	for label:Label in [hint,guide,notice,marker]:
+		var y:=size.y-68. if label==hint else 22. if label==guide else size.y*.5+(35. if label==notice else -22.)
+		label.size=Vector2(size.x,44)
+		label.position=Vector2(0,y)
+
+func begin() -> void:
+	marker.hide()
+	hint.text="Esc    Back"
+	notice.text="Loading your surroundings…"
+	pending=true
+	journey="%d-%d"%[get_instance_id(),Time.get_ticks_usec()]
+	var request:={"action":"start","regionId":region,"journey":journey}
+	for key in ["home","bed","restaurantId"]:
+		if arrival.has(key):request[key]=arrival[key]
+	game.api.post_json(PATH,request,started)
+
+func started(ok:bool,data:Dictionary,_status:int) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():return
+	pending=false
+	if not ok or not data.get("project") or not data.get("trip") or not data.get("spawn"):
+		notice.text=data.get("error",{}).get("message","Couldn’t load your surroundings.")
+		hint.text=Bindings.hint("E    Retry        Esc    Back")
+		return
+	revision=data.revision
+	district=Neighborhood.new()
+	view.add_child(district)
+	camera=Camera3D.new()
+	district.add_child(camera)
+	camera.near=.035
+	camera.far=1300.
+	camera.current=true
+	if data.get("clock"):district.clock=data.clock
+	district.configure(data.project,data.trip,data.houses,Terrain.new(),Venue.plan(data.trip))
+	stops=Stops.new()
+	district.add_child(stops)
+	stops.setup(self,data)
+	directions.setup(district.ground,data.project)
+	camera.environment=district.exterior
+	district.open_restaurant()
+	parcels=district.parcels.parcels
+	for lot:Dictionary in parcels.values():add_sign(lot)
+	sync_homes(data.get("homes",[]))
+	player=Vector2(data.spawn.x,data.spawn.z)
+	aim=data.spawn.yaw
+	district.stream(player)
+	district.gallery=vehicle_elevation(player) if data.spawn.get("ground") else data.spawn.y
+	if not data.spawn.get("ground"):player=district.parcels.resume(district,player)
+	if data.get("vehicle"):
+		vehicle=data.vehicle
+		car=Vehicle.new()
+		district.add_child(car)
+		car.park(district,camera,vehicle)
+		district.car=car
+	sunlight=district.ground.lighting.light
+	paint=district.paint
+	stops.stream()
+	add_child(peers)
+	peers.watch_frontage(self)
+	traffic=preload("res://scripts/city_traffic.gd").new()
+	district.traffic=traffic
+	district.add_child(traffic)
+	traffic.setup(self)
+	walkers.setup(self)
+	service=preload("res://scripts/city_service.gd").new()
+	service.setup(self)
+	connected=true
+	apply_reply(data)
+	update_camera()
+	tell(Bindings.hint("WASD    Move        E    Interact        M    Maps        P    Phone        Esc    Menu"),6.)
+	if arrival.get("work"):route_to_work(arrival.work,arrival)
+	elif arrival.get("destination"):route_to(arrival.destination)
+	elif arrival.get("lot"):route_to({"lot":arrival.lot})
+	elif game.phone_services and game.phone_services.pending.get("region")==region:
+		route_to(game.phone_services.pending.place)
+		game.phone_services.pending={}
+	if arrival.get("report"):
+		busy=true
+		game.career_view=preload("res://scripts/career_view.gd").new()
+		add_child(game.career_view)
+		game.career_view.show_curb_report(game,arrival.report,finish_report)
+	else:capture()
+
+func finish_report() -> void:
+	game.career_view.queue_free()
+	game.career_view=null
+	busy=false
+	capture()
+
+func route_to_work(id:String,plan:Dictionary={}) -> void:
+	route_to({"id":id,"kind":"work","role":plan.get("role",""),"crew":plan.get("crew",false)})
+
+func route_to(stop:Dictionary) -> void:
+	# Refresh addresses against the current survey. A pin or workplace
+	# selected on a phone never becomes a spawn point.
+	var id:String=stop.get("id","")
+	service.visit={}
+	for walk:Dictionary in district.project.walks:
+		if walk.restaurantId!=id:continue
+		var vacant:bool=not walk.get("built",true)
+		if vacant and not service.owns(id):continue
+		var door:Array=walk.access.path[-1]
+		destination={"id":id,"name":walk.name,"kind":"restaurant","x":door[0],"z":door[1]}
+		if vacant:
+			tell(Bindings.hint("Follow the route to %s and press B to build."%walk.name),5.)
+			return
+		if stop.get("kind") in ["work","dining","apply"]:service.visit=stop
+		tell("Follow the route to %s and check in at the host stand."%walk.name,5.)
+		return
+	for home:Dictionary in homes:
+		if not home.accessible:continue
+		if id!=home.siteId and (not stop.get("ownerId") or stop.ownerId!=home.ownerId):continue
+		var parcel:Dictionary=parcels[int(home.lot)]
+		if parcel.width>100.:destination=directions.property_stop(district,parcel,home)
+		else:destination={"id":parcel.id,"x":parcel.sign[0],"z":parcel.sign[1],"name":home.address}
+		return
+	for listing:Dictionary in commercial:
+		if id!=listing.id:continue
+		destination={"id":id,"x":listing.sign[0],"z":listing.sign[1],"name":listing.title}
+		return
+	if stop.has("lot"):
+		var target:Dictionary=parcels.get(int(stop.lot),{})
+		if target and (not id or target.id==id) and stop.get("revision",revision)==revision:
+			destination={"id":target.id,"x":target.sign[0],"z":target.sign[1],"name":target.address}
+			return
+	elif stop.has("x") and stop.has("z") and stop.get("kind") not in ["restaurant","work","dining","commercial"]:
+		destination=stop
+		return
+	tell("This address is no longer available. Choose another stop in Maps.")
+
+func create_renderer() -> void:
+	vehicle_renderer=Look.new()
+	camera.add_child(vehicle_renderer)
+	vehicle_renderer.shaders(false,false,true)
+	vehicle_renderer.strokes.set_shader_parameter("enabled",true)
+	vehicle_renderer.strokes.set_shader_parameter("choice",0)
+
+func vehicle_elevation(point:Vector2) -> float:
+	return district.ground.height_at(point)
+
+func align_vehicle(root:Node3D,point:Vector2,yaw:float,span:Vector2) -> void:
+	Vehicle.ground_car(root,district.ground,point,Vector2.UP.rotated(-yaw),span)
+	root.position.y+=.027
+
+func surface_at(point:Vector2,height:float) -> float:
+	return district.floor_at(point,height)
+
+func sync_homes(list:Array) -> void:
+	homes=list
+	var previous:String=owned.get("id","")
+	owned={}
+	for home:Dictionary in homes:
+		if not home.get("mine"):continue
+		owned=parcels.get(int(home.lot),{})
+		if owned and owned.width>100.:
+			var moving_in:bool=connected and previous!=owned.id
+			if moving_in or (not connected and arrival.get("home")) or destination.get("id")==owned.id+"/gate":
+				destination=directions.property_stop(district,owned,home)
+	district.sync_homes(homes,player if connected else Vector2.INF)
+	if connected:district.stream(player)
+
+func add_sign(site:Dictionary) -> void:
+	var tile:=Terrain.tile_at(Neighborhood.point(site.sign))
+	if not signs.has(tile):signs[tile]=[]
+	signs[tile].append(site)
+
+func sync_parking(data:Dictionary) -> Array:
+	var nearby:Array=data.get("players",[]).duplicate()
+	var present:={}
+	var forecourts:={}
+	for entry:Dictionary in nearby:
+		if entry.get("forecourt"):forecourts[entry.id]=true
+	# Local axes keep oblique street parking aligned with the car. The
+	# normal walk, door clearance and drive checks now share this footprint.
+	for field:String in ["parked","guestParking"]:
+		for saved:Dictionary in data.get(field,[]):
+			var id:=str(saved.id).trim_suffix("/park")+"/park"
+			if not forecourts.has(saved.id):nearby.append(saved.merged({"mode":"car","id":id},true))
+			present[id]=true
+			var spec:=Peers.find_vehicle(saved.vehicle,false)
+			if not spec:continue
+			var at:=Vector2(saved.x,saved.z)
+			if not parked.has(id):parked[id]=district.make_block(0.,id)
+			var block:Neighborhood.Block=parked[id]
+			block.position=Neighborhood.world(at,vehicle_elevation(at))
+			block.rotation.y=saved.yaw
+			var span:=Vector2(spec.width,spec.length)
+			block.solids.clear()
+			block.solids.append(Rect2(-span*.5,span))
+	for id:String in parked.keys():
+		if not present.has(id):district.retire(parked,id)
+	return nearby
+
+func apply_reply(data:Dictionary) -> void:
+	if stops.dealer and data.has("players"):stops.dealer.sync_displays(data.players,data.get("away",[]))
+	stops.angling.sync_chests(data.get("chests",[]))
+	if data.has("serverTime"):traffic.sync_time(int(data.serverTime))
+	service.sync(data)
+	walkers.sync(data)
+	if data.has("commercial") and data.commercial!=commercial:
+		for site:Dictionary in commercial:
+			signs[Terrain.tile_at(Neighborhood.point(site.sign))].erase(site)
+		commercial=data.commercial
+		for site:Dictionary in commercial:add_sign(site)
+	if data.has("homes"):
+		if data.homes!=homes:sync_homes(data.homes)
+		homes_revision=data.get("homesRevision","")
+	if data.has("players") or data.has("parked"):
+		peers.sync(sync_parking(data))
+		ride.sync(self,data)
+
+func pose(mode:String) -> Dictionary:
+	var driving:=mode=="car"
+	var at:=car.center if driving else player
+	var y:float=car.position.y if driving else district.gallery
+	var body:={"action":"presence","regionId":region,"revision":revision,"journey":journey,
+		"frontRoom":district.trip.restaurantId,"homesRevision":homes_revision,
+		"mode":mode,"x":at.x,"z":at.y,"y":y,"yaw":wrapf(car.yaw if driving else aim,-PI,PI),
+		"vehicle":vehicle.vehicle if driving else "","speed":car.speed if driving else 0.}
+	if stops.refuel.connected:
+		body.connected=true
+		body.trigger=stops.refuel.trigger
+	elif not driving and not ride.driver_id:furniture.share_pose(body)
+	return body
+
+func visiting() -> String:
+	if not driving() and not ride.driver_id:
+		for room in district.tours.values():
+			if room.occupied_site and room.bounds.has_point(player) and room.contains(player,district.gallery):
+				return room.occupied_site
+	return ""
+
+func report() -> void:
+	if reporting or not connected:return
+	last_visit=visiting()
+	reporting=true
+	elapsed=0.
+	var body:=pose("car" if driving() else "foot")
+	ride.attach(body)
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,body,reported,true)
+
+func reported(ok:bool,data:Dictionary,_status:int) -> void:
+	reporting=false
+	if not connected:return
+	if ok:
+		apply_reply(data)
+		furniture.received(data)
+	else:tell(data.get("error",{}).get("message","Lost contact with the server. Retrying…"))
+	received.emit()
+
+func refresh_homes() -> void:
+	if reporting:await received
+	if not connected:return
+	# Always fetch a new ownership view after editing or changing address.
+	report()
+
+func _exit_tree() -> void:
+	release()
+	if is_instance_valid(view):Video.release_generation(view)
+	if not connected:return
+	stops.refuel.reset()
+	connected=false
+	if is_instance_valid(game.api) and game.api.is_inside_tree():
+		game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"leave","regionId":region,"revision":revision,"journey":journey},Callable(),true)
+
+func driving() -> bool:
+	return car and car.driver
+
+func trial() -> bool:
+	return stops and stops.dealer and stops.dealer.seated
+
+func blocked() -> bool:
+	return not focused or pending or busy or is_instance_valid(builder) or is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("video_panel")) or is_instance_valid(game.get("game_menu"))
+
+func capture() -> void:
+	if connected and not blocked() and is_visible_in_tree() and not is_queued_for_deletion():captured=Pointer.capture(self)
+
+func release() -> void:
+	if connected and stops.refuel.trigger:stops.refuel.release_trigger()
+	if captured and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	captured=false
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		focused=false
+		release()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
+		focused=true
+		capture()
+
+func tell(message:String,duration:=3.5) -> void:
+	notice.text=message
+	remaining=duration
+
+func _unhandled_key_input(event:InputEvent) -> void:
+	if not event.pressed or event.echo or is_queued_for_deletion() or studio_site:return
+	if is_instance_valid(builder):
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			builder.back()
+		return
+	if is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("game_menu")):return
+	var key:=Bindings.code(event)
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if connected and stops.dealer and stops.dealer.menu_open():
+			stops.dealer.sheet.back()
+			return
+		if busy:return
+		release()
+		if connected:game.open_game_menu(capture)
+		else:game.show_title()
+		return
+	if blocked():return
+	if not connected:
+		if key==KEY_E:
+			get_viewport().set_input_as_handled()
+			begin()
+		return
+	if ride.answer(self,key):
+		get_viewport().set_input_as_handled()
+		return
+	if (ride.driver_id or ride.waiting) and key not in [KEY_E,KEY_M,KEY_P]:return
+	match key:
+		KEY_E:interact()
+		KEY_R:
+			if not stops.dealer or not stops.dealer.open_service():return
+		KEY_I:
+			if not stops.refuel.busy_hands():stops.angling.open_box(false)
+		KEY_B:build()
+		KEY_P,KEY_M:
+			release()
+			game.read_local("phone",capture,{},camera)
+			if key==KEY_M and is_instance_valid(game.directory_view) and game.directory_view.launcher:
+				game.directory_view.launcher.open_app("maps")
+		_:return
+	get_viewport().set_input_as_handled()
+
+func _input(event:InputEvent) -> void:
+	if not connected or blocked() or is_queued_for_deletion():return
+	if furniture.active():
+		furniture.handle(event)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion and captured and ride.driver_id:
+		ride.look(event.relative)
+	elif event is InputEventMouseMotion and captured and trial() and stops.dealer.cabin:
+		stops.dealer.cabin.look(event.relative)
+	elif event is InputEventMouseMotion and captured and not driving():
+		aim=wrapf(aim-event.relative.x*.0032,-PI,PI)
+		tilt=clampf(tilt-event.relative.y*.0032,-1.34,1.3)
+	if event is InputEventMouseButton and captured:
+		if not event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stops.refuel.trigger:
+			stops.refuel.release_trigger()
+			get_viewport().set_input_as_handled()
+			return
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			if ride.driver_id:return
+			if driving():
+				satnav.step(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+				get_viewport().set_input_as_handled()
+				return
+			if furniture.tune(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1):
+				get_viewport().set_input_as_handled()
+				return
+			if stops.cycle(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1):
+				get_viewport().set_input_as_handled()
+				return
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if captured:interact(true)
+		else:capture()
+		get_viewport().set_input_as_handled()
+
+func on_property() -> bool:
+	return owned and game.bootstrap.get("housing") and game.bootstrap.housing.get("tenure")!="family" and not driving() and Terrain.lot_rect(owned).has_point(player)
+
+func nearest_sign() -> Dictionary:
+	if driving():return {}
+	var facing:=Vector2.UP.rotated(-aim)
+	var best:=REACH
+	var result:Dictionary={}
+	var key:=Terrain.tile_at(player)
+	for x in range(key.x-1,key.x+2):
+		for z in range(key.y-1,key.y+2):
+			for lot:Dictionary in signs.get(Vector2i(x,z),[]):
+				if not district.parcels.boards.has(lot.id):continue
+				var offset:=Neighborhood.point(lot.sign)-player
+				var dist:=offset.length()
+				if dist>best or offset.dot(facing)<=0. or absf(offset.cross(facing))>.78:continue
+				var y:=district.gallery+Neighborhood.EYE+tan(tilt)*dist-vehicle_elevation(Neighborhood.point(lot.sign))
+				if y<.48 or y>2.:continue
+				result=lot
+				best=dist
+	return result
+
+func interact(pointer:=false) -> void:
+	if blocked() or not connected:return
+	if ride.interact(self):return
+	if driving():
+		if trial():
+			stops.dealer.finish()
+			return
+		var exit:=car.leave()
+		if not exit.is_finite():
+			tell("Come to a stop outside the traffic lanes and leave space for the door.")
+			return
+		car.driver=true
+		transaction("park",exit)
+	elif furniture.target():transaction("furniture")
+	elif stops.interact(pointer):return
+	elif car and car.near_door(player):
+		transaction("board")
+	elif district.at_host(player,aim,tilt):
+		service.enter(district.trip.restaurantId)
+	else:
+		selected=nearest_sign()
+		if selected:transaction("inspect")
+
+func transaction(kind:String,exit:=Vector2.INF) -> void:
+	pending=true
+	if reporting:await received
+	if not connected:return
+	# A player can cross several metres since the last periodic pose.
+	# Confirm the foot position before attempting to take the wheel.
+	var body:=pose("foot" if kind in ["inspect","board","build","studio","furniture"] else "car")
+	if kind=="furniture":furniture.request_seat(body)
+	if kind=="park":
+		body.action="park"
+		body.odometer=stops.energy.snapshot()
+		body.exit={"x":exit.x,"z":exit.y,"y":vehicle_elevation(exit),"yaw":wrapf(car.yaw,-PI,PI)}
+	game.api.post_json(PATH,body,confirmed.bind(kind,exit))
+
+func confirmed(ok:bool,data:Dictionary,_code:int,kind:String,exit:Vector2) -> void:
+	if not connected:return
+	pending=false
+	if not ok:
+		if kind=="studio":studio_site=""
+		tell(data.get("error",{}).get("message","The server couldn’t confirm the action."))
+		return
+	apply_reply(data)
+	match kind:
+		"furniture":
+			furniture.use(data.get("seatedObject",""))
+			return
+		"build":
+			if not on_property():return
+			pending=true
+			game.api.get_json("/v1/housing?regionId="+region.uri_encode(),builder_ready)
+			return
+		"studio":
+			if not studio_site or service.owned_site()!=studio_site or not focused:
+				studio_site=""
+				tell("Stand on your own restaurant site to build.")
+				return
+			busy=true
+			release()
+			hide()
+			game.open_city_studio(studio_site,studio_closed)
+			return
+		"board":
+			if car.near_door(player):transaction("drive")
+			return
+		"drive":
+			car.driver=true
+			player=car.center
+			destination={} if destination.get("kind")=="car" else destination
+		"park":
+			car.driver=false
+			player=exit
+			aim=car.yaw
+			district.gallery=vehicle_elevation(player)
+		"inspect":
+			if nearest_sign().get("id")!=selected.id:return
+			var title:String={"studio":"Apartments","house":"House","manor":"Manor","plot":"Land"}.get(selected.model,"For sale")
+			var offer:=selected.merged({"listingId":"restaurant"}) if selected.model=="restaurant" else {"lot":selected.lot,"shape":selected.shape,"listingId":selected.model,"title":title,"revision":revision}
+			if toured.get("lot")==selected.lot:offer.apartmentFloor=toured.floor
+			release()
+			game.read_local("sign",capture,offer,camera)
+	update_camera()
+
+func start_tour(data:Dictionary) -> void:
+	district.start_tour(data)
+	district.stream(player)
+	if selected.get("model")=="manor":
+		destination=directions.property_stop(district,selected)
+		tell("Follow the driveway to the front door. Return to the sign to move in.",6.)
+	elif data.home.get("apartmentFloor"):
+		toured={"lot":selected.lot,"floor":data.home.apartmentFloor}
+		tell("Take the shared stairs to unit %d01. Return to the sign to move in."%(int(toured.floor)+1),6.)
+	else:tell("Follow the path and walk through the front door. Return to the sign to move in.",6.)
+
+func build() -> void:
+	if blocked() or furniture.active() or stops.refuel.busy_hands():return
+	if on_property():
+		transaction("build")
+		return
+	studio_site=service.owned_site()
+	if studio_site:transaction("studio")
+
+func studio_closed() -> void:
+	if not studio_site or not connected:return
+	# Wait out any old street snapshot before asking for the new list of
+	# built venues and the edited room. Reuse the camera and walking point.
+	if reporting:await received
+	if not connected or is_queued_for_deletion():return
+	service.edited(studio_site)
+	studio_site=""
+	busy=false
+	show()
+	capture()
+	report()
+
+func builder_ready(ok:bool,data:Dictionary,_code:int) -> void:
+	if not connected:return
+	pending=false
+	if not ok or not on_property() or not data.get("home") or not data.home.get("parcel") or int(data.home.parcel.lot)!=int(owned.lot) or data.home.regionId!=region:
+		tell(data.get("error",{}).get("message","Stand on your own property to build."))
+		return
+	release()
+	canvas.hide()
+	builder=Builder.new()
+	builder.from_ground=true
+	var half:=Vector2(owned.width,owned.depth)*.5
+	builder.build_at=half+(player-Vector2(owned.x,owned.z)-half)*float(owned.facing)
+	add_child(builder)
+	builder.closed.connect(finished)
+	builder.setup(game,data,true)
+
+func finished(data:Dictionary) -> void:
+	builder.queue_free()
+	builder=null
+	canvas.show()
+	if data.get("home"):
+		game.bootstrap.character.cashCents=data.cashCents
+		game.bootstrap.housing=data.home.duplicate()
+		game.bootstrap.housing.erase("layout")
+	refresh_homes()
+	capture()
+
+func _process(dt:float) -> void:
+	if not connected or is_queued_for_deletion():return
+	elapsed+=dt
+	# Report a crossed threshold immediately, even for a very short visit.
+	var in_motion:=not ride.stopped if ride.driver_id else driving() and absf(car.speed)>.05
+	var interval:=.14 if ride.companion and in_motion else REPORT
+	if not pending and not reporting and (elapsed>=interval or last_visit!=visiting()):report()
+	peers.animate(dt)
+	walkers.step(dt)
+	traffic.tick(dt)
+	if ride.driver_id:
+		ride.follow(self,dt)
+		return
+	if furniture.active() and (not furniture.valid() or not focused):furniture.close()
+	if blocked():return
+	if furniture.active() or furniture.saving:
+		district.tick(player,minf(dt,.1),camera)
+		update_hud(dt)
+		return
+	var axes:=Vector2(float(Bindings.held(KEY_D))-float(Bindings.held(KEY_A)),float(Bindings.held(KEY_S))-float(Bindings.held(KEY_W))).limit_length()
+	if trial() and not stops.dealer.testing and axes.y:stops.dealer.launch()
+	var span:=minf(dt,.1)
+	var count:=maxi(1,ceili(span*120.))
+	var delta:=span/count
+	for i in count:
+		if driving():
+			var empty:bool=stops.energy.empty()
+			car.drive(Vector2(axes.x,0.) if empty else axes,Bindings.held(KEY_SPACE) or empty,delta)
+			if car.incident:
+				report_impact()
+				break
+			if not trial() and stops.energy.consume(player.distance_to(car.center)):stops.save_meter()
+			player=car.center
+		else:
+			var step:=axes.rotated(-aim)*delta*(5.8 if Bindings.held(KEY_SHIFT) else 3.55)
+			if step.x:player=district.walk(player,Vector2(step.x,0.))
+			if step.y:player=district.walk(player,Vector2(0.,step.y))
+			aim+=district.turn_delta
+			district.turn_delta=0.
+	district.stream(player)
+	stops.stream()
+	update_camera()
+	district.tick(player,span,camera)
+	update_hud(dt)
+
+func update_camera() -> void:
+	if trial() and stops.dealer.cabin:
+		stops.dealer.cabin.update(minf(.1,get_process_delta_time()))
+		return
+	if not driving():
+		camera.position=Neighborhood.world(player,district.gallery+Neighborhood.EYE)
+		camera.rotation=Vector3(tilt,aim,0.)
+		return
+	chase(car.position+Vector3.UP*1.1,car.basis)
+
+func chase(head:Vector3,basis:Basis) -> void:
+	var back:=head+basis.z*6.2+Vector3.UP*2.15
+	for i in range(1,17):
+		var p:=head.lerp(back,i/16.)
+		var at:=Neighborhood.flat(p)
+		if not district.clear_at(at,at,.15,false) or p.y<vehicle_elevation(at)+.25:
+			back=head.lerp(back,(i-1.)/16.) if i>=6 else head+Vector3.UP*.6+basis.z*.2
+			break
+	camera.position=back
+	camera.look_at(head-basis.z*3.)
+
+func update_hud(dt:float) -> void:
+	remaining-=dt
+	if remaining<=0.:notice.text=""
+	marker.visible=not driving() and not furniture.active() and not ride.driver_id
+	var ride_hint:=ride.hint(self)
+	if ride_hint:
+		hint.text=ride_hint
+		guide.text=""
+		return
+	stops.refresh()
+	var action:=furniture.hint()
+	if driving():
+		var gauge:=("Battery" if stops.energy.electric else "Fuel")+" %d%%"%stops.energy.percent
+		if stops.energy.empty():gauge=stops.energy.recovery_hint()
+		hint.text=gauge+Bindings.hint("        Space    Brake        M    Maps" if trial() else "        Space    Brake        E    Get out        M    Maps")
+		if stops.hint:hint.text+="        "+Bindings.hint(stops.hint)
+	elif action or furniture.active():hint.text=action
+	elif stops.hint:hint.text=Bindings.hint(stops.hint)
+	elif car and car.near_door(player):hint.text=Bindings.hint("E    Get in the car")
+	elif district.at_host(player,aim,tilt):
+		var apply_here:bool=service.visit.get("id")==district.trip.restaurantId and service.visit.get("kind")=="apply"
+		hint.text=Bindings.hint("E    Apply at the host stand" if apply_here else "E    Host stand        P    Phone")
+	elif nearest_sign():hint.text=Bindings.hint("E    Inspect the sign")
+	elif on_property():
+		hint.text=Bindings.hint("B    Build here")
+	else:hint.text=""
+	if not on_property() and not furniture.active() and not stops.refuel.busy_hands() and service.owned_site():
+		if hint.text:hint.text+="        "
+		hint.text+=Bindings.hint("B    Build restaurant")
+	if destination and player.distance_to(Vector2(destination.x,destination.z))<2.5:destination={}
+	guide.text=directions.guide(player,car.yaw if driving() else aim,destination) if destination else ""
+	satnav.refresh(dt)

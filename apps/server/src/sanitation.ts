@@ -15,7 +15,7 @@ const surfaces={
   host:{name:"Host stand",mess:"Fingerprints",limit:42},
 } as const;
 type Station=keyof typeof surfaces | `chairs:${string}` | `table:${string}`;
-type Row={restaurant_id:string;station:Station;label:string;uses:number};
+type Row={restaurant_id:string;station:Station;label:string;uses:number;supplies_json:string|null};
 type Inspection={at:number;findings:string[];change:number;invoiceChange?:number;score:number};
 type Shift={id:string;restaurant_id:string;opened_at:number;closes_at:number};
 type Offer=(station:Station,name:string)=>void;
@@ -26,11 +26,59 @@ const area=(key:Station,label="")=>key.startsWith("chairs:")
   : surfaces[key as keyof typeof surfaces];
 const loss=(key:Station,uses:number)=>Math.min(3,Math.floor(uses/area(key).limit))*2;
 
-// The wall cabinet carries two rounds of supplies. Refill once it drops
-// to the reserve. Ignoring the warning can leave the sink without soap.
+// A room shares one reserve across its sinks. Older stores recorded only
+// visits, which used one of each item. A staff wash leaves the roll alone.
+const capacity=2*surfaces["restroom-supplies"].limit;
+type Supplies={paper:number;towels:number;soap:number};
+function remaining(r?:Row):Supplies{
+  if(r?.supplies_json)return JSON.parse(r.supplies_json);
+  const left=Math.max(0,capacity-Number(r?.uses??0));
+  return {paper:left,towels:left,soap:left};
+}
+function restroom(stock?:Row,dirt?:Row){
+  return {...remaining(stock),capacity,
+    cleanliness:Math.max(0,100-Math.ceil(100*(dirt?.uses??0)/(3*surfaces.restroom.limit)))};
+}
+export function restroomState(db:Database,house:string){
+  const data=db.prepare("SELECT * FROM station_soil WHERE restaurant_id=? AND station IN ('restroom','restroom-supplies')")
+    .all(house) as Row[];
+  return restroom(data.find(r=>r.station==="restroom-supplies"),data.find(r=>r.station==="restroom"));
+}
+
+export type RestroomSurface="restroom"|"restroom-supplies";
+export function restroomWork(db:Database,house:string,surface:RestroomSurface){
+  const row=db.prepare("SELECT * FROM station_soil WHERE restaurant_id=? AND station=?").get(house,surface) as Row|undefined;
+  if(!row?.uses)return;
+  const name=surfaces[surface].name;
+  if(surface==="restroom")return {name,early:row.uses<surfaces.restroom.limit};
+  const stock=remaining(row);
+  const refill={paper:capacity-stock.paper,towels:capacity-stock.towels,soap:capacity-stock.soap};
+  // Employee hand washing never consumes rolls, so a worker cannot
+  // manufacture credit by washing and immediately topping up the cabinet.
+  return {name,refill,early:refill.paper<surfaces["restroom-supplies"].limit};
+}
+
 export function outOfSoap(db:Database,house:string){
-  return !!db.prepare("SELECT 1 FROM station_soil WHERE restaurant_id=? AND station='restroom-supplies' AND uses>=?")
-    .get(house,2*surfaces["restroom-supplies"].limit);
+  return !restroomState(db,house).soap;
+}
+
+function useSupplies(db:Database,house:string,amount:number,offer:Offer,wash=false){
+  const station="restroom-supplies";
+  const current=db.prepare("SELECT * FROM station_soil WHERE restaurant_id=? AND station=?").get(house,station) as Row|undefined;
+  const stock=remaining(current);
+  if(!wash)stock.paper=Math.max(0,stock.paper-amount);
+  stock.towels=Math.max(0,stock.towels-amount);
+  stock.soap=Math.max(0,stock.soap-amount);
+  const prior=Number(current?.uses??0);
+  const uses=Math.max(prior,capacity-Math.min(stock.paper,stock.towels,stock.soap));
+  db.prepare(`INSERT INTO station_soil(restaurant_id,station,label,uses,supplies_json) VALUES (?,?,'',?,?)
+    ON CONFLICT(restaurant_id,station) DO UPDATE SET uses=excluded.uses,supplies_json=excluded.supplies_json`)
+    .run(house,station,uses,JSON.stringify(stock));
+  penalize(db,house,station,offer,uses,prior,"");
+}
+
+export function useBasin(db:Database,house:string,offer:Offer){
+  useSupplies(db,house,1,offer,true);
 }
 
 export function useRestroom(db:Database,house:string,offer:Offer,visits:number){
@@ -96,7 +144,7 @@ export function applyPaidCleaning(db:Database,house:string,chargedCents:number){
   const update=db.prepare("UPDATE station_soil SET uses=? WHERE restaurant_id=? AND station=?");
   let recovered=0;
   for(const r of soil){
-    if(r.station==="restroom-supplies")continue;
+    if(r.station==="restroom-supplies" || r.station==="restroom")continue;
     // SQLite keeps nonintegral values as REAL in this non-strict table.
     // Retain a fifth even for tiny loads. At six decimal places repeated
     // cleaning can still reach zero, without a permanent one-use floor.
@@ -123,12 +171,14 @@ export function walkAreas(db:Database,house:string,id:string){
 }
 
 export function sanitationState(db:Database,house:string,id:string){
-  const stations=rows(db,house).map(r=>{
+  const soil=rows(db,house);
+  const stations=soil.map(r=>{
     const {name,mess}=area(r.station,r.label);
     const amount=loss(r.station,r.uses);
     return {key:r.station,name,mess:r.station==="restroom-supplies" && amount>=4?"Out of soap":mess,loss:amount};
   }).filter(s=>s.loss>0).sort((a,b)=>b.loss-a.loss);
-  return {stations,visit:report(db,id)??null};
+  return {stations,visit:report(db,id)??null,
+    restroom:restroom(soil.find(r=>r.station==="restroom-supplies"),soil.find(r=>r.station==="restroom"))};
 }
 
 // Resume only work still over its threshold. A removed table takes its dirt with it.
@@ -145,10 +195,15 @@ export function reopenSurfaces(db:Database,house:string,offer:Offer){
 
 export function useStation(db:Database,house:string,station:Station,offer:Offer,amount=1,label=""){
   if(!(amount>0))return;
+  if(station==="restroom-supplies")return useSupplies(db,house,amount,offer);
   const row=db.prepare(`INSERT INTO station_soil(restaurant_id,station,uses,label) VALUES (?,?,?,?)
     ON CONFLICT(restaurant_id,station) DO UPDATE SET uses=uses+excluded.uses,label=excluded.label RETURNING uses`)
     .get(house,station,amount,label)!;
-  const uses=Number(row.uses),prior=loss(station,uses-amount),delta=loss(station,uses)-prior;
+  penalize(db,house,station,offer,Number(row.uses),Number(row.uses)-amount,label);
+}
+
+function penalize(db:Database,house:string,station:Station,offer:Offer,uses:number,before:number,label:string){
+  const prior=loss(station,before),delta=loss(station,uses)-prior;
   if(!delta)return;
   db.prepare("UPDATE restaurants SET sanitation=MAX(0,sanitation-?) WHERE id=?").run(delta,house);
   if(!prior)offer(station,area(station,label).name);

@@ -138,7 +138,7 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
          'modifier','Seat '||b.seat,'totalCents',b.price,'seat',b.seat)) FROM bar_glasses b
          LEFT JOIN service_tasks round ON round.id=b.source WHERE b.party_id=p.id
          AND (b.source IS NULL OR json_extract(round.context_json,'$.barExtra')=1)
-         AND b.status<>'void' AND (b.status='served' OR ?=0)) bar_items,
+         AND b.status<>'void' AND json_extract(b.recipe,'$.pendingPriceCents') IS NULL AND (b.status='served' OR ?=0)) bar_items,
       COALESCE((SELECT credit_cents FROM checkin_requests WHERE party_id=p.id AND resolved_at IS NOT NULL AND kind='credit'),0) credit,
       (SELECT json_group_array(json_array(seat,credit_cents)) FROM order_refusals
         WHERE party_id=p.id AND credit_cents>0) waivers

@@ -81,14 +81,16 @@ test("five friends choose builds before purchase, cover different seats together
   const join={action:"join",leaderId:ownerId};
   const room="housing/visits";
   await api(0,"crew",offered,"POST",409);
-  const host=await api(0,room,enter);
+  const hostTrip=walkToFamily(db,group[0]);
+  const hostResidence=await api(0,"housing");
   assert.ok(!("invite" in await api(0,"crew",offered)));
   await api(1,"crew",{action:"join",invite:"XXXXX"},"POST",409);
   await api(1,"crew",join,"POST",409);
   for(let i=1;i<5;i++){
     const {code}=await api(i,room);
     await api(0,room,{action:"grant",access:"invite",code});
-    const {visitId}=await api(i,room,enter);
+    await api(i,room,enter,"POST",409);
+    const trip=walkToFamily(db,group[i],group[0]);
     const {meeting}=await api(i,"crew");
     assert.equal(meeting.people.find(p=>p.open).id,ownerId);
     if(i===1){
@@ -98,13 +100,14 @@ test("five friends choose builds before purchase, cover different seats together
     }
     assert.ok((await api(i,"crew",join)).joined);
     await api(i,"crew",offered,"POST",403);
-    await api(i,room,{action:"leave",ownerId,visitId});
+    await api(i,"city",{...trip,action:"leave"});
   }
-  await api(0,room,{action:"leave",ownerId,visitId:host.visitId});
+  await api(0,"city",{...hostTrip,action:"leave"});
   assert.equal((await api(0,"crew")).meeting,undefined);
   const before=await api(0,"bootstrap");
   const inn=before.plots.find(p=>p.area==="Rural"&&p.structure==="Furnished");
-  const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,plotId:inn.id,finance:true,ownerOptIn:true});
+  const site=await visitListing(db,regionId,api.bind(null,0));
+  const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,site,plotId:inn.id,finance:true,ownerOptIn:true});
   const take=(i,roleId,code)=>api(i,"crew",{action:"ready",house,roleId},"POST",code);
   for(let i=0;i<5;i++)await take(i,roles[i]);
   await take(2,"chef",409);
@@ -159,7 +162,7 @@ test("five friends choose builds before purchase, cover different seats together
   for(let i=0;i<5;i++){
     await api(i,"shifts/"+shift.id+"/leave",{});
     assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,5+i);
-    const pay=DEFAULT_RATES[roles[i]],home=i===0?Math.round(pay*host.data.home.incomePercent/100):0;
+    const pay=DEFAULT_RATES[roles[i]],home=i===0?Math.round(pay*hostResidence.home.incomePercent/100):0;
     assert.equal((await api(i,"bootstrap")).character.cashCents,wallets[i]+pay-home);
   }
 });
@@ -393,3 +396,4 @@ test("all five other duties have two working limited-use examples driven by the 
   assert.equal(salesBonuses(db,shift).savings,2000);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM perk_uses WHERE settled=1").get().n,10);
 });
+import {visitListing,walkToFamily} from "./property-walk.mjs";

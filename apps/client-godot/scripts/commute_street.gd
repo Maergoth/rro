@@ -8,6 +8,7 @@ signal back
 signal parked(parking:Dictionary)
 signal boarded
 signal shop_homes_requested
+signal build_requested(site:Dictionary)
 signal garage_request(body:Dictionary)
 signal mileage(meter)
 signal fuel_requested(place:Dictionary)
@@ -35,7 +36,7 @@ const Jobs=preload("res://scripts/frame_jobs.gd")
 # This is a ceiling on optional work during the initial street reveal,
 # never a delay at a doorway or a requirement to finish before driving.
 const RESERVE_MS:=1200
-const Screen=preload("res://scripts/preview_surface.gd")
+const Screen=preload("res://scripts/world_surface.gd")
 const Weather=preload("res://scripts/room_weather.gd")
 const Walking=preload("res://scripts/local_walk.gd")
 const Look=preload("res://runtime3d/look_render.gd")
@@ -59,8 +60,6 @@ var roads:=preload("res://scripts/district_roads.gd").new()
 var region:String
 var extent:Vector2
 var places:Array
-var relay_blocks:={}
-var relay_canopies:={}
 var destination:Dictionary
 var owns_cursor:=false
 var free_roam:bool
@@ -94,6 +93,8 @@ var sky_conditions:Dictionary
 var horizon:=preload("res://scripts/district_horizon.gd").new()
 var solid_buildings:=0
 var position_2d:Vector2
+var stair_height:=0.
+var locked_unit:=""
 var parking:Dictionary
 var car:Node3D
 var vehicle_renderer:Look
@@ -119,6 +120,8 @@ var bicycle:=false
 var car_length:=4.
 var car_width:=2.
 var water_entry:=Vector2.INF
+var water_bank:=Vector2.INF
+var bank_yaw:=0.
 var recovering:=false
 const WATER_WARNING:="Open water   ·   Steer back to shore"
 var frozen:=false
@@ -127,12 +130,16 @@ var last_block:=Vector2i(-1,-1)
 var map_blocks:={}
 var batches:={}
 var pending:Array[Vector2i]=[]
+var staging_block:Block
+var staging_key:Vector2i
 var stage:=SubViewport.new()
 var lens:=Camera3D.new()
 var paint:=ShaderMaterial.new()
 var asphalt:ShaderMaterial
 var hud:=HUD.new()
 var nearby:Dictionary={}
+var build_site:Dictionary={}
+var tour_place:Dictionary={}
 var dining
 var fuel_station:Dictionary={}
 var clinic_reception:Dictionary={}
@@ -160,6 +167,12 @@ static func door(place:Dictionary) -> Vector2:
 	if place.get("kind") in ["pin","clinic"]:return point(place)
 	if place.get("kind")=="fuel":return Block.Relay.counter(place)
 	if place.get("kind")=="fishing":return point(place)+Vector2(0.,-3.5)
+	if place.get("kind")=="restaurant" and place.get("buildWidth") and place.get("buildHeight"):
+		# Leave a clear shoulder on either side between the shop wall
+		# and the streetlight line even at a wide mid-block entrance.
+		return Block.Shop.plan(place).door+Vector2(0.,.62*float(place.facing))
+	if place.has("apartmentStories"):
+		return point(place)+Vector2(Block.door_offset(place)+2.25*place.facing,(Block.Facade.FRONT+.85)*place.facing)
 	var step:float=Block.Facade.front_z(place)+1.8 if place.has("residential") else 4.87
 	return point(place)+Vector2(Block.door_offset(place),step*float(place.facing))
 
@@ -286,20 +299,7 @@ func update_places(list:Array) -> void:
 	nearest()
 	if hud.map_open and is_instance_valid(hud.chart):hud.refresh_stops()
 
-# Bind the trial artwork to real parcels, never to the camera or a
-# synthetic district seed. Each block keeps the same detail on a return trip.
-func near_relay(point_xz:Vector2) -> bool:
-	return relay_blocks.has(Vector2i((point_xz/BLOCK).floor()))
-
 func index_services() -> void:
-	if roads.relay_blocks!=relay_blocks or roads.relay_canopies!=relay_canopies:
-		relay_blocks=roads.relay_blocks
-		relay_canopies=roads.relay_canopies
-		for key:Vector2i in batches.keys():
-			if batches[key].relay_near==relay_blocks.has(key) and batches[key].relay_trees==relay_canopies.has(key):continue
-			batches[key].free()
-			batches.erase(key)
-			if map_blocks.has(key) and not pending.has(key):pending.append(key)
 	dealerships=places.filter(func(place):return place.kind=="dealer")
 	if dealerships and not dealer:dealer=Dealer.new(self,dealerships.front(),garage_request.emit)
 	nearest_dealer()
@@ -359,13 +359,13 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 	hide()
 	preparation=Preparation.new()
 	preparation.launch(data)
-	# Upload the shared forecourt mesh once while the district loads.
+	# All districts reuse the same cloud, arbor and housing profiles.
+	Weather.prepare_banks()
+	Block.Grove.prepare()
+	Block.Architecture.Residences.prepare()
 	for place in data.get("places",[]):
 		if place.kind=="fuel":
 			preload("res://scripts/relay_fittings.gd").prepare()
-			sunlight.prepare_banks()
-			Block.Grove.prepare_relay()
-			Block.Architecture.Residences.prepare_relay()
 			break
 	# Begin the local outfit at the same time as the district. Both jobs
 	# own their imports. A cancelled load owns these nodes via the stage
@@ -538,6 +538,13 @@ func setup_vehicle(data:Dictionary,indoors:bool) -> void:
 func activate(data:Dictionary) -> void:
 	var saved_pose:Dictionary=data.get("resume",{})
 	if saved_pose:
+		if not saved_pose.get("vehicle",""):
+			var saved_height:=float(saved_pose.get("y",0.))
+			var floor_y:=surface_at(position_2d,saved_height)
+			if absf(floor_y-saved_height)<.24:stair_height=floor_y
+			elif saved_height>0.:
+				var clear:=safe_exit(position_2d,yaw,0.,0.,false,false)
+				position_2d=clear if clear.is_finite() else door(data.origin)
 		if car and saved_pose.get("vehicle")==vehicle_id and legal_pose(position_2d,yaw):
 			board(true)
 			in_garage=parking.get("kind") in ["lot","garage"] and point(parking).distance_squared_to(point(saved_pose))<1.
@@ -637,7 +644,7 @@ func landscape(data:Dictionary) -> void:
 	paint.set_shader_parameter("cloud",weather.cloud)
 	paint.set_shader_parameter("visibility_km",lerpf(1.03,.53,weather.rain))
 	if preparation:horizon=preparation.horizon
-	else:horizon.prepare(region,roads,places)
+	else:horizon.prepare(region,roads,places,data.get("chunks",[]))
 	horizon.install(district,roads,paint)
 	var ground:=MeshInstance3D.new()
 	var plane:=PlaneMesh.new()
@@ -880,10 +887,10 @@ func stream() -> void:
 		moved.emit(inside.x,inside.y)
 	if Vector2i((position_2d/BLOCK).floor())!=last_block:refresh_ring()
 	if pending:
-		# Always put the next visible block first. Deduct its actual cost
-		# from optional work scheduled later in this frame.
+		# Always serve the nearest pending block first. Keep urgent lots
+		# synchronous and share the remaining allowance with the outer ring.
 		var started:=Jobs.start(&"stream_block",true)
-		build_more(1)
+		build_more(1,Jobs.slice_us(1700))
 		Jobs.finish(&"stream_block",started)
 
 func prepare_during_transition() -> void:
@@ -897,6 +904,8 @@ func prepare_during_transition() -> void:
 
 func refresh_ring() -> void:
 	var started:=Time.get_ticks_usec()
+	# A new heading, lease, tour or plan may have replaced the source lots.
+	discard_staging()
 	last_block=Vector2i((position_2d/BLOCK).floor())
 	nearest_dealer()
 	for key:Vector2i in batches.keys():
@@ -913,21 +922,59 @@ func refresh_ring() -> void:
 	if shopping_homes:realty.refresh(self)
 	Hitches.street_event(self,&"block_culling",started)
 
-func build_more(count:int) -> void:
+func discard_staging() -> void:
+	if staging_block:
+		staging_block.free()
+		staging_block=null
+
+func build_more(count:int,slice_us:=0) -> void:
 	for i in mini(count,pending.size()):
 		var started:=Time.get_ticks_usec()
-		var key:Vector2i=pending.pop_front()
-		var block:=Block.new()
-		district.add_child(block)
-		build_block(block,key,map_blocks[key],inside_id)
+		var key:=pending[0]
+		if staging_block and staging_key!=key:discard_staging()
+		var block:Block
+		if staging_block or (slice_us>0 and (key-last_block).length_squared()>2 and
+				not (tour_place and Preparation.cell(tour_place)==key) and
+				map_blocks[key].all(func(lot):return lot.kind in ["home","scenery"])):
+			# Build off-tree. The skyline, live collisions, lamps and map keep
+			# the last complete representation until all parcels are ready.
+			if not staging_block:
+				staging_key=key
+				staging_block=Block.new()
+				staging_block.build(Vector2(key)*BLOCK,map_blocks[key],paint,region,inside_id,roads.at(key),roads if roads.base else null,true)
+			# A storey or batch is atomic. Leave headroom before starting
+			# the next one so a near-full frame doesn't take a second bake.
+			var cutoff:=slice_us-mini(850,floori(slice_us*2./3.))
+			while staging_block.parts:
+				staging_block.assemble()
+				if slice_us and Time.get_ticks_usec()-started>=cutoff:
+					Hitches.street_event(self,&"block_build",started)
+					return
+			block=staging_block
+			staging_block=null
+			district.add_child(block)
+			publish_block(block,key,inside_id)
+		else:
+			block=Block.new()
+			district.add_child(block)
+			build_block(block,key,map_blocks[key],inside_id)
+		pending.pop_front()
 		batches[key]=block
 		if shopping_homes:realty.build(self,key)
 		Hitches.street_event(self,&"block_build",started)
 
 func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
-	block.relay_near=relay_blocks.has(key)
-	block.relay_trees=relay_canopies.has(key)
+	# Keep the streamed records intact. The chosen model only replaces the
+	# for-sale frontage for this walker, even across a chunk refresh.
+	if tour_place and Preparation.cell(tour_place)==key:
+		lots=lots.filter(func(other):
+			if other.kind=="home" and other.has("apartmentFloor") and tour_place.has("apartmentFloor") and int(other.apartmentFloor)!=int(tour_place.apartmentFloor):return true
+			return not Preparation.occupies(tour_place,other))
+		lots.append(tour_place)
 	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key),roads if roads.base else null)
+	publish_block(block,key,omit)
+
+func publish_block(block:Block,key:Vector2i,omit:String) -> void:
 	if sunlight.key:sunlight.field.capture(block,key)
 	if block.station:block.station.street=self
 	if ground_id and not omit:block.reveal(ground_id,true)
@@ -965,10 +1012,31 @@ func walkable(p:Vector2) -> bool:
 		if local.x<car_width*.5+WALK_RADIUS and local.y<car_length*.5+WALK_RADIUS:return false
 	return true
 
+func ground_height() -> float:
+	return 0. if driving else stair_height
+
+func surface_at(p:Vector2,previous:float) -> float:
+	var block:=batches.get(Vector2i((p/BLOCK).floor())) as Block
+	if block:
+		for id in block.apartments_by_id:
+			var stair:Block.Apartment=block.apartments_by_id[id]
+			var q:=stair.local(p)
+			if absf(q.x)<=stair.HALF and q.y>=0. and q.y<=stair.END:return stair.height_at(p,previous)
+	return 0.
+
+func walk_axis(step:Vector2) -> void:
+	if not step:return
+	var p:=position_2d+step
+	if not walkable(p):return
+	var height:=surface_at(p,stair_height)
+	if absf(height-stair_height)>.24:return
+	position_2d=p
+	stair_height=height
+
 func walk(input:Vector2,dt:float) -> void:
 	var step:=input.rotated(-yaw)*dt*walk_scale*(5.8 if Bindings.held(KEY_SHIFT) else 3.55)
-	if walkable(position_2d+Vector2(step.x,0.)):position_2d.x+=step.x
-	if walkable(position_2d+Vector2(0.,step.y)):position_2d.y+=step.y
+	walk_axis(Vector2(step.x,0.))
+	walk_axis(Vector2(0.,step.y))
 
 func turn_view(turn:Vector2) -> void:
 	if driving:
@@ -1066,8 +1134,11 @@ func check_water(previous:Vector2) -> void:
 	if not roads.water(position_2d):
 		if water_entry.is_finite() and hud.toast==WATER_WARNING:hud.timer=0.
 		water_entry=Vector2.INF
+		water_bank=Vector2.INF
 		return
 	if not water_entry.is_finite():
+		water_bank=previous if not roads.water(previous) else Vector2.INF
+		bank_yaw=yaw
 		# Resolve just the first wet step to avoid a speed-dependent grace
 		# distance. The deck of a bridge counts as dry ground.
 		water_entry=position_2d
@@ -1084,14 +1155,36 @@ func check_water(previous:Vector2) -> void:
 	contacts.recoil=0.
 	if ride and ride.token:ride.stop()
 	if hud.menu_open:hud.release_menu()
-	hud.tell("Car flooded   ·   Calling for a tow…")
+	hud.tell("Engine stalled   ·   Calling for a tow…")
 	hud.refresh(0.)
 	garage_request.emit({"action":"flood","sku":vehicle_id,"regionId":region,"x":position_2d.x,"z":position_2d.y,
 		"entryX":water_entry.x,"entryZ":water_entry.y})
 
+# An authoritative rejection means no tow was committed. Undo only the
+# submerged stretch if the last dry driving pose is still unobstructed.
+func return_to_bank() -> bool:
+	if not recovering or not driving or not car or not water_bank.is_finite():return false
+	if position_2d.distance_to(water_bank)>car_length+1.5 or roads.water(water_bank):return false
+	if not contacts.contact(self,water_bank,bank_yaw,true).is_empty():return false
+	position_2d=water_bank
+	yaw=bank_yaw
+	car.position=Vector3(position_2d.x,0.,position_2d.y)
+	car.rotation.y=yaw
+	handling.reset()
+	recovering=false
+	wait_for_neutral=true
+	water_entry=Vector2.INF
+	water_bank=Vector2.INF
+	hud.tell("Back at the bank   ·   No flood damage added")
+	hud.timer=6.
+	hud.refresh(0.)
+	update_camera()
+	return true
+
 func complete_tow(slot:Dictionary,message:String) -> void:
 	recovering=false
 	water_entry=Vector2.INF
+	water_bank=Vector2.INF
 	parking_before={}
 	parking=garage_position(slot)
 	park_model(parking)
@@ -1139,7 +1232,7 @@ func update_camera(dt:=0.) -> void:
 		cockpit.update(self,dt)
 		contacts.jolt(lens,dt)
 	else:
-		lens.position=Vector3(position_2d.x,1.19 if seated else Walking.EYE,position_2d.y)
+		lens.position=Vector3(position_2d.x,(1.19 if seated else Walking.EYE)+ground_height(),position_2d.y)
 		lens.rotation=Vector3(pitch,yaw,0.)
 	if lamps:lamps.update(self,driving and cockpit.cabin_view.lights,driving and cockpit.cabin_view.high_beams)
 
@@ -1243,6 +1336,9 @@ func interact(pointer:=false) -> void:
 			cabin.operate(self)
 			if ride and ride.peer:ride.control("door0",1)
 		return
+	if locked_unit:
+		hud.tell(locked_unit)
+		return
 	if shopping_homes and not driving and realty.target:
 		directory_requested.emit("sign")
 		return
@@ -1290,7 +1386,7 @@ func cancel_boarding() -> void:
 	fade_cabin(0.)
 
 func can_board() -> bool:
-	if not car or driving or seated or refuel.busy_hands():return false
+	if not car or driving or seated or stair_height>.15 or refuel.busy_hands():return false
 	if parking.has("towAt") and not tow_seconds():return false
 	return position_2d.distance_to(boarding_point())<=(1.94 if parking.kind=="garage" else 3.25)
 
@@ -1326,7 +1422,9 @@ func camera_cut() -> void:
 	fade_cabin(0.)
 
 func board(_at_rest:=false) -> void:
+	stair_height=0.
 	water_entry=Vector2.INF
+	water_bank=Vector2.INF
 	handling.reset()
 	prepare_driver(true)
 	camera_cut()
@@ -1483,7 +1581,7 @@ func arrive_outside(home:Dictionary) -> void:
 	pitch=-.1
 	nearest()
 	update_camera()
-	hud.tell(Bindings.hint("Arrived   ·   Walk to a door and press E to enter"))
+	hud.tell(Bindings.hint("Arrived   ·   B to build on your land" if home.get("canBuild",false) else "Arrived   ·   Walk to the door"))
 
 func park(slot:Dictionary,complete:=false) -> void:
 	if dealer and dealer.seated:return
@@ -1646,6 +1744,7 @@ func house_entrances(place:Dictionary,departing:=false) -> Dictionary:
 	return block.house_doors.get(place.id,{}) if block else {}
 
 func leave_house(place:Dictionary,key:Vector2i,heading:float,tilt:float) -> void:
+	stair_height=float(place.get("apartmentFloor",0))*Block.Facade.STOREY
 	yaw=wrapf(heading+(PI if place.facing<0 else 0.),-PI,PI)
 	pitch=tilt
 	var entrances:=house_entrances(place,true)
@@ -1669,7 +1768,8 @@ func door_reach(frame:Transform2D) -> float:
 	if miss>.45*frame.x.length():return INF
 	# Check only the short final approach. A solid garage, fence or parked
 	# car must not let the reticle reach a door on the far side.
-	var landing:=frame.origin+frame.y*(WALK_RADIUS+.02)
+	# Inset wall solids extend .065 m either side of their surveyed centre.
+	var landing:=frame.origin+frame.y*(WALK_RADIUS+.075)
 	var samples:=ceili(position_2d.distance_to(landing)/.35)
 	for i in range(1,samples+1):
 		if not walkable(position_2d.lerp(landing,float(i)/samples)):return INF
@@ -1698,6 +1798,8 @@ func parking_space(p:Vector2) -> Dictionary:
 
 func nearest() -> void:
 	nearby={}
+	build_site={}
+	locked_unit=""
 	fuel_station={}
 	clinic_reception={}
 	nearby_door=Vector2i(-1,-1)
@@ -1713,16 +1815,32 @@ func nearest() -> void:
 		doorstep.visible=offset.length_squared()<900.
 		# At the curb the paper and driver door can both be within reach.
 		# Match the interaction to the spot on the pavement under the reticle.
-		if offset.length_squared()<4.8 and pitch<-.4:
+		if stair_height<.15 and offset.length_squared()<4.8 and pitch<-.4:
 			var aim:=forward(yaw)*((1.65-doorstep.position.y)/tan(-pitch))
 			reading_distance=aim.distance_squared_to(offset)<.36
 	elif doorstep:doorstep.visible=false
-	if shopping_homes:realty.aim(self)
+	if shopping_homes:
+		if stair_height>.15:realty.target={}
+		else:realty.aim(self)
 	if dealer and dealer.seated:return
 	var best:=2.05
 	var forecourt:Dictionary={}
+	# Unoccupied apartment buildings have no entry in the private address
+	# directory. Check just the staircase underfoot for a locked unit.
+	if not driving:
+		var block:=batches.get(Vector2i((position_2d/BLOCK).floor())) as Block
+		if block:
+			for id in block.apartments_by_id:
+				var stair:Block.Apartment=block.apartments_by_id[id]
+				if not stair.stock or stair.origin.distance_squared_to(position_2d)>7.:continue
+				var landing:=roundi(stair_height/Block.Facade.STOREY)
+				if absf(stair_height-landing*Block.Facade.STOREY)>.08:continue
+				var frame:=Transform2D(Vector2.RIGHT*stair.facing,Vector2.DOWN*stair.facing,stair.origin)
+				if door_reach(frame)<best:
+					locked_unit="Unit %d01   ·   Locked"%(landing+1)
+					return
 	if driving and not in_garage and not automatic:garage=parking_space(position_2d)
-	for place in places:
+	for place in (places if not tour_place else places+[tour_place]):
 		if dealer and dealer.first_visit and (place.id!=dealer.shop.id or not dealer.offers):continue
 		if place.kind=="clinic":
 			if not driving and not automatic and not seated and not (ride and ride.rider) and Block.Clinic.at_reception(position_2d-point(place)) and walkable(position_2d):
@@ -1739,8 +1857,22 @@ func nearest() -> void:
 			continue
 		if place.kind in ["fishing","parking"]:continue
 		var ask:bool=job_search and place.kind=="restaurant" and not place.mine and not place.roleId
+		if not driving and place.has("apartmentStories") and position_2d.distance_squared_to(point(place))<144.:
+			var unit:=int(place.get("apartmentFloor",0))
+			var landing:=roundi(stair_height/Block.Facade.STOREY)
+			if landing!=unit or not place.get("accessible",false):
+				var doors:=house_entrances(place)
+				for key in doors:
+					if key.x==2 and door_reach(doors[key])<2.05:
+						locked_unit="Unit %d01   ·   Locked"%(landing+1)
+						if place.get("accessible",false):locked_unit+="   ·   Your stop is %d01"%(unit+1)
+						break
+				continue
 		if driving or not (ask or place.get("accessible",false) or (place.kind=="restaurant" and is_instance_valid(dining))):continue
 		if place.kind=="home" and place.has("residential"):
+			if place.get("mine",false) and place.get("canBuild",false) and not place.has("apartmentStories") and Block.Facade.on_deed(place,position_2d):
+				build_site=place
+			if absf(stair_height-Block.Facade.STOREY*float(place.get("apartmentFloor",0)))>.08:continue
 			var radius:=36. if Block.Facade.custom(place) else 16.
 			if position_2d.distance_squared_to(point(place))>radius*radius:continue
 			var entrances:=house_entrances(place)
@@ -1750,9 +1882,9 @@ func nearest() -> void:
 					best=score
 					nearby=place
 					nearby_door=key
-			# A new key can precede the next scenery download. The fixed
-			# front address stays usable until its actual shell is available.
-			if entrances:continue
+			# An address is not a door. Wait for its physical openings even
+			# if GPS updated before the block, and leave open land walkable.
+			continue
 		if place.kind=="restaurant" and position_2d.distance_squared_to(point(place))>40.*40.:continue
 		var handle:=door(place)
 		var gap:=position_2d.distance_to(handle)
@@ -1761,6 +1893,9 @@ func nearest() -> void:
 			nearby=place.merged({"seeking":true}) if ask else place
 			nearby_door=Vector2i(-1,-1)
 			best=gap
+	# The door on this landing takes precedence over locked neighbours
+	# with precisely the same street coordinates above or below it.
+	if nearby.has("apartmentFloor"):locked_unit=""
 	refuel.refresh(self,forecourt)
 
 func walk_through_door(input:Vector2) -> bool:
@@ -1947,6 +2082,7 @@ func _notification(what:int) -> void:
 		if is_instance_valid(hud) and hud.is_inside_tree() and not hud.map_open and not editing_text():capture()
 
 func _exit_tree() -> void:
+	discard_staging()
 	refuel.reset()
 	if preparation:
 		# An interrupted rig may have newly attached surfaces whose
@@ -2030,6 +2166,9 @@ func _input(event:InputEvent) -> void:
 			else:return
 		else:
 			match Bindings.code(event):
+				KEY_B:
+					if driving or automatic or arrival or seated or not build_site:return
+					build_requested.emit(build_site)
 				KEY_C:hud.open_character()
 				KEY_I:hud.open_inventory()
 				KEY_P:hud.open_phone()

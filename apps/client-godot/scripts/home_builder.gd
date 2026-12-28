@@ -1,5 +1,6 @@
 extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
+const History=preload("res://scripts/construction_history.gd")
 ## One draft for the whole lot. Tab frees the mouse at eye level. Selecting a
 ## furnishing returns directly to aiming without losing the player's place.
 signal closed(latest:Dictionary)
@@ -35,7 +36,6 @@ var bar:Header
 var nav:={}
 var controls:={}
 var floor_buttons:Array[Button]=[]
-var stair_destination:=-1
 var stair_hover:=false
 var stair_grab:=false
 var pointer:=Vector2(-1,-1)
@@ -70,6 +70,7 @@ var brush:String:
 var stroke:Dictionary={}
 var looking:=false
 var touring:=false
+var tour_frontage
 var pending:=false
 var dialog:Control
 var toast:Label
@@ -88,6 +89,18 @@ var editing_yard:=false
 var garden_target:=-1
 var garden:Garden
 var opened_as_editor:=false
+var from_ground:=false
+var build_at:=Vector2.INF
+
+func frame_deed() -> void:
+	if not draft.plan.get("sparse",false):return
+	var metres:=Vector2(draft.limit.size)*.5
+	var point:=build_at if build_at.is_finite() else metres*.5
+	var span:=maxf(metres.x,metres.y)
+	view.zoom_min=minf(.24,3./span)
+	view.zoom=minf(.95,17./span)
+	view.pan=Vector3(point.x-metres.x*.5,0.,point.y-metres.y*.5)
+	view.refresh_camera()
 var family:=false
 var interactions:=preload("res://scripts/home_interactions.gd").new()
 var closet:=preload("res://scripts/home_closet.gd").new()
@@ -121,7 +134,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	stage.mouse_filter=MOUSE_FILTER_STOP
 	# Live homes share the street's sky. Replacing a temporary sky before
 	# its first draw leaks two radiance textures in Godot 4.4 OpenGL.
-	view.live_address=not touring and not owner_id.is_empty() and data.home.has("siteId") and game.has_method("exit_home_to_street")
+	view.live_address=is_instance_valid(tour_frontage) or (not touring and not owner_id.is_empty() and data.home.has("siteId") and game.has_method("exit_home_to_street"))
 	view.weather.own_sky=not view.live_address
 	var bootstrap:Dictionary=game.get("bootstrap") if game.get("bootstrap") is Dictionary else {}
 	view.fixed_shadows.bind_home(owner_id if not touring and not guest else "",str(bootstrap.get("character",{}).get("id","")),str(data.home.get("siteId","")),draft.level)
@@ -135,6 +148,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.show_behind_parent=true
 	view.setup(draft)
+	view.floor_crossed.connect(cross_floor)
 	stage.draw.connect(draw_stage)
 	stage.gui_input.connect(stage_input)
 	stage.mouse_exited.connect(leave_stage)
@@ -155,7 +169,11 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	if building:
 		access=draft.all_access_issue()
 		if catalog.draft:catalog.refresh()
+	# Staging can already be at eye level. Take ownership only after
+	# adopting the meshes and admitting the player to a real visit.
+	view.player_visit=view.live_address or (not touring and not owner_id.is_empty())
 	switch_view(not building)
+	if building:frame_deed()
 	if not touring:preload("res://scripts/home_water.gd").prepare(view.lens)
 	if joined:
 		session=Session.new()
@@ -213,7 +231,7 @@ func header() -> void:
 			nav.visitors=bar.command("Access",show_visitors)
 		nav.group=bar.command("Group up",group_up,"G")
 		nav.phone=bar.command("Phone",read_local.bind("phone"),"P")
-	if can_move and not guest and draft.yard and draft.state.home.has("siteId"):
+	if can_move and not guest and draft.yard and draft.state.home.has("siteId") and not draft.apartment():
 		nav.overhead=bar.command("Overhead",toggle_overhead)
 	nav.view=bar.command("",toggle_view,"V")
 	nav.undo=bar.command("Undo",history.bind(false))
@@ -263,7 +281,11 @@ func open_sheet(file:String) -> void:
 		if resume and is_inside_tree() and not is_queued_for_deletion() and is_visible_in_tree():capture(),CONNECT_ONE_SHOT)
 
 func footer() -> void:
-	tools=UI.block(hud,Rect2(0,824,1600,76),bar.NAVY)
+	# Build the complete strip off-tree so individual button style changes
+	# don't trigger repeated theme updates during the doorway handoff.
+	var strip:=ColorRect.new()
+	strip.color=bar.NAVY
+	tools=strip
 	tools.mouse_filter=MOUSE_FILTER_STOP
 	controls.left=Catalog.button(tools,Rect2(20,14,90,48),Bindings.hint("Q   Left"),turn_button.bind(-1))
 	controls.right=Catalog.button(tools,Rect2(117,14,104,48),Bindings.hint("E   Right"),turn_button.bind(1))
@@ -281,6 +303,7 @@ func footer() -> void:
 	if guest:controls.store.hide()
 	if touring:
 		for node in [controls.store,controls.cancel]:node.hide()
+	UI.place(hud,tools,Rect2(0,824,1600,76))
 	toast=UI.text(self,Rect2(0,0,0,0),"",17,PAPER,720,CENTER)
 	toast.add_theme_stylebox_override("normal",UI.box(bar.NAVY,Color.TRANSPARENT,14))
 	tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -349,16 +372,23 @@ func switch_view(first:bool) -> void:
 	update_controls()
 
 func toggle_view() -> void:
-	if pending or (not building and not touring):return
+	if pending or is_instance_valid(tour_frontage) or (not building and not touring):return
 	switch_view(not view.eye_view)
 
 func toggle_overhead() -> void:
 	if garden and not view.eye_view:garden.toggle_overhead()
 
 func step_level(direction:int) -> bool:
-	if not (building or touring or (looking and stair_destination>=0)):return false
+	if not (building or touring) or view.eye_view and not building:return false
 	change_level(draft.level+direction)
 	return true
+
+func cross_floor(index:int) -> void:
+	change_level(index)
+	if is_instance_valid(tour_frontage):tour_frontage.sync_view()
+	# The camera has already reached the next slab. Move the local frame
+	# before the next draw, including while using the phone camera.
+	if session and is_instance_valid(session.frontage):session.frontage.sync_view()
 
 func change_level(index:int) -> void:
 	if pending or is_instance_valid(dialog) or draft.level==index or index<0 or index>=draft.floors.size():return
@@ -374,11 +404,12 @@ func change_level(index:int) -> void:
 func prepare_catalog() -> void:
 	if touring or guest or family or catalog.draft:return
 	if draft.floors.size()==1 and draft.plan.get("buildSite",false) and draft.state.home.tenure=="own":catalog.tab="Build"
-	catalog.setup(draft,view,not draft.yard.is_empty() and draft.state.home.has("siteId"))
+	catalog.setup(draft,view,not draft.plan.get("sparse",false) and not draft.yard.is_empty() and draft.state.home.has("siteId") and not draft.apartment())
 	catalog.selected.connect(select)
 
 func start_build() -> void:
 	if not can_move or pending or building or is_instance_valid(dialog):return
+	view.leave_stairs()
 	building=true
 	access=draft.all_access_issue()
 	prepare_catalog()
@@ -391,6 +422,9 @@ func start_build() -> void:
 	aim()
 
 func finish_build() -> void:
+	if from_ground:
+		close()
+		return
 	release_garden()
 	cancel()
 	building=false
@@ -447,7 +481,7 @@ func show_visitors() -> void:
 	if not pending and not guest and not touring:manage_visits.emit()
 
 func open_yard() -> void:
-	if not building or pending or guest or family or touring or is_instance_valid(dialog) or not draft.yard:return
+	if not building or pending or guest or family or touring or is_instance_valid(dialog) or not draft.yard or draft.apartment():return
 	catalog.switch(catalog.previous_tab if editing_yard else "Garden")
 
 # The lawn and garage are always present in the owner's floor plan. The
@@ -475,7 +509,11 @@ func group_up() -> void:
 	dialog.setup(self)
 
 func exit_to_street() -> void:
-	if pending or not owner_id or building or tool or hit:return
+	if pending or building or tool or hit:return
+	if is_instance_valid(tour_frontage):
+		tour_frontage.walk_out()
+		return
+	if not owner_id:return
 	if session and is_instance_valid(session.frontage) and session.frontage.walk_out():return
 	complete_exit()
 
@@ -636,6 +674,7 @@ func saved(ok:bool,data:Dictionary,_code:int) -> void:
 			if view.eye_view:switch_view(false)
 			ensure_garden()
 			refresh()
+			frame_deed()
 			say("Lot opened   ·   Extend the walls or place a garage door")
 			return
 		if garden_changed and draft.yard:exterior_updated.emit(draft.yard)
@@ -664,10 +703,11 @@ func refresh() -> void:
 func update_controls() -> void:
 	var at_limit:bool=draft.collection_size()>=draft.state.storageLimit
 	var line:="Tour" if touring else "Renting" if draft.state.home.tenure=="rent" else "Owned"
+	if draft.apartment():line+="   ·   Unit %d01"%(int(draft.state.home.apartmentFloor)+1)
 	if family:line="With parents"
 	if guest:line="Visiting"
 	nav.room.text="%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName]
-	var show_floors:=draft.floors.size()>1 and (building or touring)
+	var show_floors:=draft.floors.size()>1 and (building or touring and not view.eye_view)
 	controls.floor.visible=show_floors
 	controls.floor.text="%d / %d"%[draft.level+1,draft.floors.size()]
 	for index in floor_buttons.size():
@@ -679,7 +719,7 @@ func update_controls() -> void:
 	controls.entry.tooltip_text=controls.entry.text+"   ·   Home"
 	bar.show_personal(not touring and not building and not owner_id.is_empty())
 	nav.build.visible=can_move and not building
-	nav.view.visible=building or touring
+	nav.view.visible=building or (touring and not is_instance_valid(tour_frontage))
 	nav.view.disabled=pending
 	if nav.has("visitors"):nav.visitors.visible=not building
 	if nav.has("overhead"):
@@ -693,8 +733,8 @@ func update_controls() -> void:
 	for key in catalog.tabs:catalog.tabs[key].disabled=pending or (key=="Sets" and not catalog.collections)
 	for item in [nav.undo,nav.redo,nav.save,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
-	nav.undo.disabled=pending or not draft.undo_stack
-	nav.redo.disabled=pending or not draft.redo_stack
+	nav.undo.disabled=pending or not draft.changes.can_undo()
+	nav.redo.disabled=pending or not draft.changes.can_redo()
 	nav.save.disabled=pending or (not newer and draft.dirty() and (not access.is_empty() or draft.costs>draft.state.cashCents))
 	nav.save.tooltip_text="Construction %s   ·   Furniture %s   ·   Sales +%s   ·   Ctrl + S"%[UI.money(draft.build_cost),UI.money(draft.costs-draft.build_cost+draft.sale_cents),UI.money(draft.sale_cents)]
 	var total:="+"+UI.money(-draft.costs) if draft.costs<0 else UI.money(draft.costs)
@@ -742,7 +782,7 @@ func update_controls() -> void:
 	stage.queue_redraw()
 
 func history(forward:bool) -> void:
-	if pending or not building or not (draft.redo_stack if forward else draft.undo_stack):return
+	if pending or not building or not (draft.changes.can_redo() if forward else draft.changes.can_undo()):return
 	cancel()
 	var prior_floors:=draft.floors
 	var prior_level:int=draft.level
@@ -779,7 +819,7 @@ func cancel() -> void:
 
 var lot_confirm_until:=0
 func expand_lot() -> void:
-	if pending or draft.dirty() or not building or guest or draft.state.home.tenure!="own":return
+	if pending or draft.dirty() or not building or guest or draft.state.home.tenure!="own" or draft.apartment():return
 	pending=true
 	update_controls()
 	var payload:={"action":"save","regionId":draft.state.regionId,"version":draft.state.version,"expectedCents":0,"expandLot":true}
@@ -991,13 +1031,7 @@ func wall_vertex(point:Vector2) -> Vector2:
 	# The plan grid is drawn just above the floor. Undo its projection
 	# offset so the nearest corner stays the same after rotating the view.
 	point-=view.grid(pixel(Vector2.ZERO))
-	var size_tiles:=Vector2(draft.limit.size)
-	var node:=point.round().clamp(Vector2.ZERO,size_tiles)
-	# Break half-tile ties toward the edge when spanning the whole house.
-	for axis in 2:
-		if point[axis]<.501:node[axis]=0.
-		elif point[axis]>size_tiles[axis]-.501:node[axis]=size_tiles[axis]
-	return node
+	return draft.Brush.vertex(point,draft.limit.size)
 
 func aim() -> void:
 	garden_target=-1
@@ -1032,7 +1066,7 @@ func aim() -> void:
 		else:view.preview_stairs(draft.steps.position)
 	var active:bool=deleting and inside() and (not hover.is_empty() or draft.state.home.tenure=="own")
 	if active and hover and draft.owned.has(hover.id) and not draft.sale_value(hover.id):
-		issue=Bindings.hint("Legendary rewards stay with you. Press X to store this piece.")
+		issue=Bindings.hint("Included furniture stays with the home. Press X to store this piece." if hover.id.begins_with("deed-") else "Legendary rewards stay with you. Press X to store this piece.")
 		active=false
 	erase_cursor(active)
 	mark_item(hover.id if active and hover else "")
@@ -1050,13 +1084,15 @@ func find_target() -> void:
 	stroke={}
 	stage.queue_redraw()
 	action_hint=""
-	stair_destination=-1
 	if building and (pending or is_instance_valid(dialog)):return
 	if not building:
+		if view.stairs.walking():
+			interactions.clear_target()
+			return
 		if looking:
 			var target:=view.target_at(pointer,interactions.seated)
 			if interactions.seated:action_hint=interactions.aim(target,pointer)
-			elif owner_id and view.aiming_at_exit():
+			elif (owner_id or is_instance_valid(tour_frontage)) and view.aiming_at_exit():
 				# From an angle the door's broad exit target can overlap
 				# the plate on the next panel. Give a direct hit priority.
 				if not touring and not target:
@@ -1064,10 +1100,6 @@ func find_target() -> void:
 					if interactions.current.get("kind")=="switch":return
 				interactions.clear_target()
 				action_hint="Step outside"
-			elif target.get("kind")=="stairs":
-				interactions.clear_target()
-				stair_destination=target.destination
-				action_hint=target.name
 			elif not touring:action_hint=interactions.aim(target,pointer)
 		return
 	if piece:
@@ -1113,7 +1145,7 @@ func find_target() -> void:
 		stroke=draft.room_stroke(start,kind,option)
 		issue=stroke.issue
 		var end:=Vector2i(point.floor())
-		if not issue and (not draft.limit.has_point(end) or not stroke.members.has(end.x+end.y*draft.limit.size.x)):
+		if not issue and not Draft.Brush.contains(stroke.members,end,draft.limit.size):
 			issue="Release in the selected room."
 	elif kind=="switch":
 		stroke=draft.switch_stroke(start,draft.plan.switches)
@@ -1123,10 +1155,7 @@ func find_target() -> void:
 		stroke=draft.garage_stroke(point)
 		issue=stroke.issue
 	elif kind=="floor":
-		var last:=draft.limit.size-Vector2i.ONE
-		var a:=Vector2i(start.floor()).clamp(Vector2i.ZERO,last)
-		var b:=Vector2i(point.floor()).clamp(Vector2i.ZERO,last)
-		stroke={"area":Rect2i(a.min(b),abs(a-b)+Vector2i.ONE)}
+		stroke={"area":draft.Brush.area(start,point,draft.limit.size)}
 	elif kind=="solid":
 		var vertex:=wall_vertex(start)
 		var target:=wall_vertex(point)
@@ -1152,11 +1181,10 @@ func find_target() -> void:
 
 func click(pressed:bool) -> void:
 	if not building:
-		if pressed and looking:
+		if pressed and looking and not view.stairs.walking():
 			aim()
 			if interactions.seated or interactions.current.get("kind")=="switch":interactions.use()
-			elif owner_id and view.aiming_at_exit():exit_to_street()
-			elif stair_destination>=0:change_level(stair_destination)
+			elif (owner_id or is_instance_valid(tour_frontage)) and view.aiming_at_exit():exit_to_street()
 			elif not touring:interactions.use()
 		return
 	if pressed:
@@ -1297,11 +1325,7 @@ func _input(event:InputEvent) -> void:
 	elif is_instance_valid(dialog):return
 	elif pending:pass
 	elif event.is_command_or_control_pressed():
-		match event.keycode:
-			KEY_S:save()
-			KEY_Z:history(event.shift_pressed)
-			KEY_Y:history(true)
-			_:return
+		if not History.shortcut(event,save,history):return
 	else:
 		match Bindings.code(event):
 			KEY_C:open_sheet("duty_character")
@@ -1338,7 +1362,7 @@ func _process(dt:float) -> void:
 			interactions.stand()
 			aim()
 		var before:Vector3=view.lens.position
-		if view.advance(dt) and not building and owner_id:
+		if view.advance(dt,Input.get_vector("move_left","move_right","move_up","move_down"),not building) and not building and (owner_id or is_instance_valid(tour_frontage)):
 			exit_to_street()
 			return
 		if before!=view.lens.position:aim()
@@ -1389,7 +1413,7 @@ func _process(dt:float) -> void:
 	elif kind:
 		message=Catalog.FLOORS.get(option,"Remove floor") if kind=="floor" else Catalog.TOOLS.get(kind,"Garage door")
 		if kind=="door" and not draft.level:
-			message="Exterior door" if stroke.get("exterior_door",false) else "Door   ·   Choose an interior or exterior wall"
+			message="Door   ·   Choose an interior wall" if draft.apartment() else "Exterior door" if stroke.get("exterior_door",false) else "Door   ·   Choose an interior or exterior wall"
 		if stroke.has("members"):
 			message+="   ·   %d tiles"%stroke.members.size() if kind=="floor" else "   ·   Paint %d panels"%stroke.boundary.size()
 		if stroke.has("area"):message+="   ·   1 tile" if stroke.area.get_area()==1 else "   ·   %d tiles"%stroke.area.get_area()
@@ -1429,7 +1453,7 @@ func outline(r:Rect2,tone:Color) -> void:
 	stage.draw_polyline(points,tone,3.,true)
 
 func switch_finish(wall:Dictionary) -> String:
-	return draft.plan.cells[int(wall.y)*draft.limit.size.x+int(wall.x)].surfaceId
+	return draft.cell_at(draft.plan,int(wall.x),int(wall.y)).surfaceId
 
 func switch_marker(wall:Dictionary,tone:Color) -> void:
 	# Set the marker just inside the tile the plate faces on a partition.
@@ -1486,6 +1510,7 @@ func draw_stage() -> void:
 		stage.draw_arc(p,11,0,TAU,36,tone,1.7,true)
 		return
 	var dims:=draft.limit.size
+	if draft.plan.get("sparse",false):outline(Rect2(Vector2.ZERO,Vector2(dims)),MINT)
 	var kind:=brush
 	if kind:
 		var faint:=Color("f5ffff59")

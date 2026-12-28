@@ -1,6 +1,7 @@
 extends "res://scripts/service_clerk.gd"
 ## The stop is the visitor's spot at reception. Leave both sides open
 ## from the parking rows to the entrance, including the mobility ramp.
+const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const Signs=preload("res://scripts/dealer_lot.gd")
 const Parking=preload("res://scripts/public_parking.gd")
 const Grove=preload("res://scripts/street_grove.gd")
@@ -8,11 +9,11 @@ const TEAL:="087d79"
 const DEEP:="124856"
 const IVORY:="fff3d8"
 const MINT:="7ad0be"
-const STONE:="c5bfae"
-const ALLOY:="758c8a"
-const OAK:="c88955"
+const STONE:="c5bfae"+Tag.PAVING
+const ALLOY:="758c8a"+Tag.METAL
+const OAK:="c88955"+Tag.WOOD
 const NAVY:="203842"
-const LIGHT:="ffda81"
+const LIGHT:="ffda81"+Tag.LAMP
 
 static func at_reception(offset:Vector2) -> bool:
 	# Inside the open lobby, on the guest side of the desk. Prevent
@@ -34,7 +35,7 @@ static func emblem(b,x:float,y:float,z:float,s:float) -> void:
 
 static func frontage(b,x:float,z:float,branch:String) -> void:
 	# A level flush entrance with retracted glass panels under the canopy.
-	b._box(x,.02,z+3.05,22.8,.058,11.63,"e2daca")
+	b._box(x,.02,z+3.05,22.8,.058,11.63,"e2daca"+Tag.TILE)
 	b._box(x,.02,z-3.22,3.27,.053,1.39,STONE)
 	b._box(x,.052,z-2.36,2.82,.011,.712,TEAL)
 	b._box(x,1.83,z+8.8,22.8,3.66,.22,IVORY)
@@ -112,8 +113,8 @@ static func waiting(b,x:float,z:float,side:float) -> void:
 	for j in 5:
 		var seat:=z-1.432+j*.805
 		b.seats.append(Vector3(at,seat,-side))
-		b._box(at,.463,seat,.664,.177,.704,MINT if j%2 else TEAL)
-		b._box(at+side*.305,.777,seat,.123,.674,.7,MINT if j%2 else TEAL,side*.115)
+		b._box(at,.463,seat,.664,.177,.704,(MINT if j%2 else TEAL)+Tag.FABRIC)
+		b._box(at+side*.305,.777,seat,.123,.674,.7,(MINT if j%2 else TEAL)+Tag.FABRIC,side*.115)
 		b._box(at,.348,seat,.593,.071,.718,DEEP)
 		b._box(at,.708,seat-.369,.596,.067,.065,OAK)
 		b._box(at,.522,seat-.369,.074,.343,.065,ALLOY)

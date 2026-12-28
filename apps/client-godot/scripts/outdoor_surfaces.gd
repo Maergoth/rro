@@ -17,6 +17,31 @@ const LEAVES:=13
 const BARK:=14
 const FABRIC:=15
 const CLEAR:=-2
+const LAMP:=-3
+# Static parts carry the shader's finish byte alongside their six-digit
+# pigment. Use swatch() when the finish is chosen at runtime. Untagged
+# paint uses the default fine plaster, regardless of the pigment.
+class Tag:
+	const LAWN:="08"
+	const PAVING:="10"
+	const ASPHALT:="18"
+	const GRAVEL:="20"
+	const WOOD:="28"
+	const TILE:="30"
+	const SLATE:="38"
+	const SAND:="40"
+	const BRICK:="48"
+	const METAL:="50"
+	const BARK:="78"
+	const FABRIC:="80"
+	const CLEAR:="87"
+	const LAMP:="00"
+	# Dedicated equipment responses in commute_surface.gdshader.
+	const ENAMEL:="d1"
+	const BRUSHED:="d2"
+	const RUBBER:="d3"
+	const DISPLAY:="d4"
+	const MOULDING:="d5"
 const Normals=preload("res://runtime3d/normal_pages.gd")
 class Library:
 	var pages:=Texture2DArray.new()
@@ -29,7 +54,13 @@ static var tracked:Dictionary={}
 # The street batch already uses alpha 0 for lamps and .6 to 1 for interiors,
 # canals and opaque objects. Reserve exact byte values in the unused range.
 static func tagged(color:Color,finish:int) -> Color:
+	if finish==LAMP:return Color(color,0.)
 	return Color(color,.53 if finish==CLEAR else (finish+1)*8./255.)
+
+# An eight-digit swatch keeps its finish byte in the existing block cache.
+# Use this when parts share paint but have different physical surfaces.
+static func swatch(pigment:String,finish:int) -> String:
+	return tagged(Color(pigment),finish).to_html()
 
 static func current() -> Library:
 	return shared.get_ref() if shared else null

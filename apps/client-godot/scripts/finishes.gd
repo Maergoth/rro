@@ -105,14 +105,16 @@ func _material(library,id:String) -> ShaderMaterial:
 	if _paint.has(id):return _paint[id]
 	if not _shader:
 		_shader=Shader.new()
-		_shader.code="shader_type spatial;\nrender_mode cull_disabled;\n"+PATTERN+SPATIAL
+		_shader.code="shader_type spatial;\nrender_mode cull_disabled;\n"+library.relief.ROOM+PATTERN+SPATIAL
 	var paint:=ShaderMaterial.new()
 	paint.resource_name="Finish-"+id
 	paint.shader=_shader
+	library.relief.bind_room(paint)
 	_palette(paint,id)
 	paint.set_shader_parameter("wall",WALLS.has(id) or id=="site-plaster")
 	var detail:=_detail(id)
-	paint.set_shader_parameter("polish",.96 if SHELL.has(id) else .46 if detail in ["glazed","honed"] else .74)
+	var finish:float={"glazed":.37,"honed":.49,"timber":.61,"woven":.92,"paper":.87,"clay":.81}.get(detail,.74)
+	paint.set_shader_parameter("polish",.96 if SHELL.has(id) else finish)
 	_bind(paint,detail,library.relief)
 	_paint[id]=paint
 	return paint
@@ -134,7 +136,7 @@ func _bind(paint:ShaderMaterial,detail:String,relief) -> void:
 	paint.set_shader_parameter("quality",relief.level)
 	paint.set_shader_parameter("detail_map",relief.load_map(detail) if relief.level>0 else null)
 
-# World-space patterns align across half-metre patches and across cutaways.
+# Room-space patterns align across half-metre patches and across cutaways.
 # Distances are in metres. Filter mortar lines over a pixel to avoid sparkle.
 const PATTERN:="""
 uniform int motif;
@@ -304,17 +306,21 @@ vec2 bevel(vec2 p,vec2 dx,vec2 dy){
 }
 
 void vertex(){
-	vec3 pos=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
-	vec3 u=wall?abs(normalize(MODEL_MATRIX[0].xyz)):vec3(1.,0.,0.);
+	mat4 local_model=room_from_world*MODEL_MATRIX;
+	vec3 pos=(local_model*vec4(VERTEX,1.)).xyz;
+	vec3 u=wall?abs(normalize(local_model[0].xyz)):vec3(1.,0.,0.);
+	room_point=vec4(pos,u.x);
 	vec3 v=wall?vec3(0.,-1.,0.):vec3(0.,0.,1.);
 	point=vec2(dot(pos,u),dot(pos,v));
-	across=mat3(VIEW_MATRIX)*u;
-	down=mat3(VIEW_MATRIX)*v;
+	mat3 basis=mat3(VIEW_MATRIX)*transpose(mat3(room_from_world));
+	across=normalize(basis*u);
+	down=normalize(basis*v);
 }
 void fragment(){
 	vec3 color=finish(point);
 	vec3 plane=cross(across,down);
 	float face_weight=1.;
+	float grain_height=0.;
 	if(wall){
 		// Keep frame details on painted-plaster openings. The green lower
 		// panel uses the new trim pigment, preserving its moulding contrast.
@@ -341,7 +347,8 @@ void fragment(){
 			grain_dir=mat2(vec2(.707107,side*.707107),vec2(-side*.707107,.707107));
 		}
 		vec3 grain=textureGrad(detail_map,grain_dir*point*1.6,grain_dir*dx*1.6,grain_dir*dy*1.6).rgb;
-		color*=1.+.22*(grain.b-.5);
+		grain_height=grain.b-.5;
+		color*=1.+.22*grain_height;
 		if(quality>1){
 			vec2 bump=transpose(grain_dir)*(grain.rg-vec2(128./255.))*(quality>2?.75:.45);
 			float strength=smoothstep(.7,.97,abs(dot(NORMAL,plane)));
@@ -352,7 +359,9 @@ void fragment(){
 		}
 	}
 	ALBEDO=color;
-	ROUGHNESS=polish;
-	SPECULAR=.24;
+	AO=1.-contact_shade(wall);
+	AO_LIGHT_AFFECT=.32;
+	ROUGHNESS=clamp(polish-.17*grain_height,.28,1.);
+	SPECULAR=polish<.5?.46:.17;
 }
 """

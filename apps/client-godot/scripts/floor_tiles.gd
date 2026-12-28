@@ -24,6 +24,8 @@ var parts:Array=[]
 var patches:Array=[]
 var piece:=0
 var patch:=0
+var cover:Dictionary={}
+var district:=false
 
 static func build(view,cells:Array) -> void:
 	var build_state:=new()
@@ -42,11 +44,11 @@ static func pieces(view,key:String) -> Array:
 	tile.free()
 	return result
 
-func advance(view,cells:Array,until:int) -> bool:
+func advance(view,cells:Array,until:int,preview:Node3D=null) -> bool:
 	if not root:
 		root=Node3D.new()
 		root.name="FloorTiles"
-		view.dressing.add_child(root)
+		(preview if preview else view.dressing).add_child(root)
 		bounds=light_bounds(view)
 		limit=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
 	while cursor<cells.size():
@@ -57,7 +59,8 @@ func advance(view,cells:Array,until:int) -> bool:
 			keys.append(key)
 		var chunks:Dictionary=surfaces[key]
 		var pos:=Vector2i(cell.x,cell.y)
-		var chunk:=pos/PATCH
+		var at:=pos/PATCH
+		var chunk:=Vector3i(at.x,at.y,int(district and not cover.has(pos)))
 		if not chunks.has(chunk):chunks[chunk]=[]
 		chunks[chunk].append(Vector3(pos.x+.5,0.,pos.y+.5)*.5)
 		cursor+=1
@@ -66,11 +69,12 @@ func advance(view,cells:Array,until:int) -> bool:
 		if not patches:
 			var key:String=keys[current]
 			parts=pieces(view,key)
-			patches=surfaces[key].values()
+			patches=surfaces[key].keys()
 			if until and Time.get_ticks_usec()>=until:return false
 		while piece<parts.size():
 			while patch<patches.size():
-				_patch(root,parts[piece][0],parts[piece][1],patches[patch],bounds,limit)
+				var chunk:Vector3i=patches[patch]
+				_patch(root,parts[piece][0],parts[piece][1],surfaces[keys[current]][chunk],bounds,limit,chunk.z!=0)
 				patch+=1
 				if until and Time.get_ticks_usec()>=until:return false
 			patch=0
@@ -80,9 +84,10 @@ func advance(view,cells:Array,until:int) -> bool:
 		current+=1
 	return true
 
-static func _patch(parent:Node3D,mesh:Mesh,local:Transform3D,points:Array,lights:Array[AABB],limit:int) -> void:
+static func _patch(parent:Node3D,mesh:Mesh,local:Transform3D,points:Array,lights:Array[AABB],limit:int,sunlit:=false) -> void:
 	if points.size()==1:
 		var single:=MeshInstance3D.new()
+		if sunlit:single.layers|=preload("res://scripts/street_radiance.gd").LAYER
 		single.mesh=mesh
 		single.transform=local.translated(points[0])
 		parent.add_child(single)
@@ -105,8 +110,8 @@ static func _patch(parent:Node3D,mesh:Mesh,local:Transform3D,points:Array,lights
 				if point[axis]<middle:left.append(point)
 				else:right.append(point)
 			if left and right:
-				_patch(parent,mesh,local,left,nearby,limit)
-				_patch(parent,mesh,local,right,nearby,limit)
+				_patch(parent,mesh,local,left,nearby,limit,sunlit)
+				_patch(parent,mesh,local,right,nearby,limit,sunlit)
 				return
 	var tiles:=MultiMesh.new()
 	tiles.transform_format=MultiMesh.TRANSFORM_3D
@@ -114,5 +119,6 @@ static func _patch(parent:Node3D,mesh:Mesh,local:Transform3D,points:Array,lights
 	tiles.instance_count=points.size()
 	for i in points.size():tiles.set_instance_transform(i,local.translated(points[i]))
 	var batch:=MultiMeshInstance3D.new()
+	if sunlit:batch.layers|=preload("res://scripts/street_radiance.gd").LAYER
 	batch.multimesh=tiles
 	parent.add_child(batch)
