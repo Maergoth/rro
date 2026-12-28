@@ -105,7 +105,7 @@ func cancel_jobs() -> void:
 	batch=null
 
 func publish() -> void:
-	var field:=light.field
+	var field:Radiance=light.field
 	field.map=batch.raster.map
 	field.pages=batch.raster.pages
 	field.texture.update(field.map)

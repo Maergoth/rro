@@ -97,7 +97,7 @@ func at_home(i:int) -> bool:
 	var city=game.city
 	if game.bootstrap.character.id!=ids[i] or city.owned.id!=game.bootstrap.housing.parcel.id or city.builder:
 		return fail("Wrong home or mode for "+NAMES[i])
-	if not city.homes.any(func(h):return h.mine and h.canBuild==(i==1)):return fail("Wrong family or tenant permissions")
+	if not city.homes.any(func(h):return h.mine and not h.canBuild and h.ownerId==ids[i]):return fail("Wrong family or tenant permissions")
 	if game.directory_view or game.car_context:return fail("Trip menu opened before boarding")
 	return true
 
