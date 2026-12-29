@@ -2,6 +2,14 @@
 
 Game version `0.3.0-alpha.3` uses the existing `rro.v1` network and save family. The two Windows launchers display the separate build and attempt number. Match the host and client before testing. The previous [Alpha 2 tracker](ALPHA_BACKLOG.md) remains the historical scope of its 35 checks.
 
+## Shared world verification · December 28, 2026
+
+The [Windows release](https://github.com/Maergoth/rro/releases/tag/playtest-52363936005-1) and [production checks](https://github.com/Maergoth/rro/actions/runs/52363936018) passed for `58b7ea5`. The [packaging run](https://github.com/Maergoth/rro/actions/runs/52363936005) verified the client and server as `0.3.0-alpha.3+build.44.1`.
+
+The operator's dashboard capture showed **Online**, **World 44.1** and **Launcher 44.1**. The live health check returned `ok` with protocol `rro.v1`, 123 seconds of uptime and the same content hash as the packaged server. The dashboard established the build numbers. The health check established reachability.
+
+All 1,644 local tests passed. The Windows rehearsal retained the character and logs through a failed startup, fallback and successful update. The packaged two-player ride passed on one machine, including the driver, passenger and exit sequence. Joining from two separate installed clients remains open.
+
 ## What to try tonight
 
 1. At **17 Shiro Way in Tokyo**, walk in from the pavement, run upstairs, reverse halfway and descend. The shared stairs should always be there. Only nearby private rooms need to load. Test a second player coming the other way and reconnect from an upstairs landing.
