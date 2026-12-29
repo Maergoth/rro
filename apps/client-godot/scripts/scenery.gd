@@ -250,9 +250,9 @@ func cancel_upload() -> void:
 	if _upload.task>=0:preload("res://scripts/worker_retirement.gd").submit(_upload,_upload.task)
 	_upload=null
 
-func upload_ready() -> bool:
+func upload_ready(immediate:=false) -> bool:
 	if not _upload or _upload.task<0:return true
-	if not WorkerThreadPool.is_task_completed(_upload.task):return false
+	if not immediate and not WorkerThreadPool.is_task_completed(_upload.task):return false
 	WorkerThreadPool.wait_for_task_completion(_upload.task)
 	_upload.task=-1
 	tree_exiting.disconnect(cancel_upload)

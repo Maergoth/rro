@@ -42,7 +42,10 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 				city.buildings.erase(block)
 				block.queue_free()
 			live.erase(key)
-		if stage and distance_to_page(stage.key)>RANGE:
+		# A large relocation must build the new collision neighbourhood
+		# first, even if a previous page is still inside the distant ring.
+		if stage and (distance_to_page(stage.key)>RANGE or moved>=100.):
+			stage.block.cancel_upload()
 			stage.block.queue_free()
 			stage.clear()
 		var center:=Vector2i((at/Lots.SPAN).floor())
@@ -51,9 +54,15 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 				var key:=Vector2i(x,z)
 				if not live.has(key) and key!=stage.get("key") and distance_to_page(key)<RANGE:pending.append(key)
 		pending.sort_custom(func(a,b):return distance_to_page(a)>distance_to_page(b))
-	var budget:=Time.get_ticks_usec()+720 if sliced and moved<100. else 0
+	var budget:=Time.get_ticks_usec()+720 if sliced else 0
+	# On a tow the sorted queue starts with the pages close enough to
+	# affect the player. Leave the remaining blocks for the normal budget.
+	var immediate:=sliced and moved>=100.
 	while pending or stage:
 		if not stage:
+			if immediate and distance_to_page(pending.back())>36.:
+				immediate=false
+				if Time.get_ticks_usec()>=budget:return
 			var key:Vector2i=pending.pop_back()
 			var plots:=Lots.footprints(city,key)
 			if plots:
@@ -67,13 +76,20 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			stage.i+=1
 		else:
 			var block=stage.block
+			# The entire page shares one buffer. Hand it off only after
+			# the last plot, then publish the draw, shadows and solids together.
+			if stage.has("packing"):
+				if not block.upload_ready(not sliced):return
+			elif sliced and not immediate and block.prepare_upload():
+				stage.packing=true
+				return
 			block._bake(block)
 			city.ground.register_block(block)
 			city.buildings.append(block)
 			roofs+=block.solids.size()
 			live[stage.key]=block
 			stage.clear()
-		if budget and Time.get_ticks_usec()>=budget:return
+		if budget and not immediate and Time.get_ticks_usec()>=budget:return
 
 static func build(city,block,rect:Rect2) -> void:
 	var rng:RandomNumberGenerator=block._rng

@@ -126,6 +126,52 @@ func _initialize() -> void:
 		return
 	run.call_deferred()
 
+func interior_pages(city:City,at:Vector2,plots:Array[Rect2]) -> void:
+	city.ground.elevation.resize(Terrain.STRIDE*(Terrain.CELLS.y+1))
+	city.region="jp-kanto"
+	var pages=city.blocks
+	var key:=Vector2i.ZERO
+	var reference:=city.make_block(0.,"service/"+str(key))
+	for plot in plots:pages.build(city,reference,plot)
+	var count:=reference._boxes.size()
+	assert(count>=256)
+	city.buildings.erase(reference)
+	reference.free()
+	# Exercise cancellation, ordinary non-blocking polling and a request
+	# for an immediate scene between submission and publication.
+	for action in ["jump","poll","flush"]:
+		pages.focus=at
+		pages.pending.assign([key])
+		for i in 120:
+			pages.stream(city,at,true)
+			if pages.stage.has("packing"):break
+		assert(pages.stage.has("packing"))
+		var staged:City.Block=pages.stage.block
+		assert(staged not in city.buildings and not pages.live.has(key))
+		assert(staged._upload and not pages.roofs and not staged.get_child_count())
+		if action=="jump":
+			pages.stream(city,at+Vector2(1700,0),true)
+			assert(staged.is_queued_for_deletion() and not staged._upload)
+			assert(not pages.live.has(key) and staged not in city.buildings)
+		else:
+			for i in 60:
+				pages.stream(city,at,action=="poll")
+				if pages.live.has(key):break
+				assert(action=="poll")
+				await process_frame
+			assert(pages.live.get(key)==staged and staged in city.buildings)
+			assert(pages.roofs==plots.size() and staged.solids==plots)
+			assert(not staged._upload and staged.get_child_count()==1)
+			assert(staged.get_child(0).multimesh.instance_count==count)
+			pages.stream(city,at+Vector2(1700,0),false)
+			assert(not pages.live.has(key) and not pages.roofs and staged not in city.buildings)
+		await process_frame
+		pages.live.clear()
+	# A jump straight to the block must still make all local walls solid.
+	pages.stream(city,at,true)
+	assert(pages.live.has(key) and pages.live[key].solids==plots)
+	print("Infill ",count," instances, cancellation, polling, immediate flush and collision passed.")
+
 func run() -> void:
 	var city:=City.new()
 	root.add_child(city)
@@ -178,6 +224,7 @@ func run() -> void:
 				var p:=b.position+Vector2(i,j)
 				assert(not survey.inside_road(p,10.) and not survey.water_at(p))
 				assert(p.distance_to(Geometry2D.get_closest_point_to_segment(p,Vector2(115,100),Vector2(135,5)))>2.)
+	await interior_pages(city,at,blocks)
 	print("Skyline swaps and ",blocks.size()," infill buildings passed.")
 	city.queue_free()
 	quit()

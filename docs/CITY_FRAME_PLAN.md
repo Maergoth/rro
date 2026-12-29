@@ -32,7 +32,9 @@ In a headless 4.4.1 run at 17 Shiro Way, 24 samples per path gave the following 
 | On foot | 1,850 | 169 | 1.044 ms | 0.062 ms |
 | Driving | 502 | 174 | 0.522 ms | 0.069 ms |
 
-The Tokyo stream check reported 153 new frontages with p95 1.201 ms, p99 1.799 ms and a 3.461 ms peak. Four furnished rooms took 370 slices with p95 1.552 ms and a 4.303 ms peak. That peak already exceeds the whole 4.17 ms frame target. See [restaurant arrivals](performance/MULTITHREADING.md#current-city-route) for separate first-host, plate and return costs.
+Large groups of secondary buildings behind the street also use the worker. A relocation of 100 m or more during incremental loading cancels stale work and installs collision within 36 m immediately. The other groups continue in distance order. The skyline check exercises 1,016 instances on 35 footprints, including cancellation, ordinary completion, a synchronous flush and a jump directly onto the block.
+
+Across two Tokyo stream checks, 152–153 new frontages had p95 1.201–1.315 ms, p99 1.799–1.832 ms and peaks of 3.047–3.461 ms. Four furnished rooms took 354–370 slices with p95 1.552–1.561 ms and peaks of 4.303–4.484 ms. Both walk-up peaks already exceed the whole 4.17 ms frame target. See [restaurant arrivals](performance/MULTITHREADING.md#current-city-route) for separate first-host, plate and return costs.
 
 With server data built and `GODOT` set to the client executable, use the following headless checks.
 
