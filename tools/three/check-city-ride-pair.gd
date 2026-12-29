@@ -58,22 +58,45 @@ func wait_for(label:String) -> void:
 func first_cabin(city) -> void:
 	var hitches=preload("res://scripts/frame_hitches.gd")
 	var frames:=0
+	var peak_draw:=0
+	var peak_work:=0
+	var compiles:=0
+	var local:=not OS.get_environment("PAIR_GRIP").is_empty()
+	if local:
+		var path:=preload("res://runtime3d/wardrobe.gd").PATH%"person"
+		assert(city.vehicle_renderer.wardrobe_templates[path]==city.district.dining.renderer.wardrobe_templates[path])
 	var start:=Time.get_ticks_usec()
 	var built:=hitches._pipelines()
 	while is_instance_valid(city) and city.connected and not city.is_queued_for_deletion():
 		await RenderingServer.frame_pre_draw
 		var begin:=Time.get_ticks_usec()
 		var seated:=is_instance_valid(city.driver_seat) or is_instance_valid(city.ride.seat)
+		var fitting:bool=local and city.ride.fitting!=null
+		var outfit:=-1
+		var cabin:=-1
+		if fitting:
+			var fit=city.ride.fitting
+			outfit=fit.index
+			if fit.prepared:cabin=fit.prepared.cockpit.cabin_view.build_step
 		await RenderingServer.frame_post_draw
 		var drawn:=Time.get_ticks_usec()
 		await process_frame
 		var done:=Time.get_ticks_usec()
 		var now:=hitches._pipelines()
 		frames+=1
-		if frames==1 or seated or done-start>100000:
+		if fitting:
+			peak_draw=maxi(peak_draw,drawn-begin)
+			peak_work=maxi(peak_work,begin-start)
+			compiles+=now-built
+			if now>built or done-start>20000:
+				step("pending outfit %d cabin %d before/draw/after ms %.2f/%.2f/%.2f pipelines +%d"%[
+					outfit,cabin,(begin-start)*.001,(drawn-begin)*.001,(done-drawn)*.001,now-built])
+		if frames==1 or seated or done-start>50000:
 			step("%s frame %d before/draw/after ms %.2f/%.2f/%.2f pipelines +%d"%[
 				"cockpit" if seated else "street",frames,(begin-start)*.001,(drawn-begin)*.001,(done-drawn)*.001,now-built])
-		if seated:return
+		if seated:
+			if peak_draw:step("pending cabin peaks before/draw ms %.2f/%.2f total pipelines +%d"%[peak_work*.001,peak_draw*.001,compiles])
+			return
 		built=now
 		start=done
 
@@ -87,6 +110,8 @@ func check_ride(city) -> void:
 	if OS.get_environment("PAIR_GRIP"):
 		assert(not city.priming_street and city.canvas.self_modulate==Color.WHITE)
 		assert(not city.ride.fitting and not city.ride.seat and not city.driving())
+		for key in ["car_horn","car_unlatch","car_latch","car_switch"]:
+			assert(game.sound.library.get(key) is AudioStreamWAV)
 	var recovers:=scenario=="flood" or scenario=="curb-flood" and role=="driver"
 	if recovers and capture_path and OS.get_environment("PAIR_GRIP") and int(city.view.scaling_3d_mode)==city.Video.dlss_mode:
 		RenderingServer.frame_pre_draw.connect(record_cut.bind(city))

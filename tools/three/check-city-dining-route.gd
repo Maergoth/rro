@@ -65,11 +65,22 @@ func tick(goal:=Vector2.INF) -> void:
 		elif cursor<fixtures.size():action=fixtures[cursor].definitionId
 		elif building.phase==0:action="fitting-"+str(building.get("fitting",0))
 		else:action="stage-"+str(building.phase)
+	var first_detail:int=building.get("interior",{}).get("index",0)
 	if svc.next_walk:svc.prepare_step()
+	if action=="fitting-4" and building.get("interior",{}).has("index"):
+		var last_detail:int=building.interior.index
+		var added:=PackedStringArray()
+		for index in range(first_detail,last_detail):
+			added.append(building.plan.objects[index].definitionId)
+		if added:action="detail-"+",".join(added)
+		else:action="mount-"+str(building.interior.mounts.size())
 	var step:=Time.get_ticks_usec()
 	city.peers.animate(dt)
+	var walkers_start:=Hitches.record(&"street_peers",step)
 	city.walkers.step(dt)
+	var traffic_start:=Hitches.record(&"street_walkers",walkers_start)
 	city.traffic.tick(dt)
+	Hitches.record(&"street_traffic",traffic_start)
 	var traffic:=Time.get_ticks_usec()
 	# Match the walking controller's 120 Hz axis collision checks at
 	# a deterministic 50 ms cadence. Never reset feet or height here.
@@ -88,6 +99,10 @@ func tick(goal:=Vector2.INF) -> void:
 	var end:=Time.get_ticks_usec()
 	var people:int=d.dining.diners.guests.size()+d.dining.coworkers.crew.size()
 	assert(people<=before+1)
+	# Deletions requested during stream and traffic drain after this
+	# thread yields. Keep the node delta separate from actual drawing.
+	var nodes:=get_node_count()
+	var retiring:int=d.retired_visuals.size()
 	var stages:=Hitches.stages.duplicate()
 	await process_frame
 	var us:=Time.get_ticks_usec()-start
@@ -101,6 +116,9 @@ func tick(goal:=Vector2.INF) -> void:
 			sample.venue=d.trip.restaurantId
 		if rendered:
 			if svc.next_walk or cursor>=0:sample.action=action
+			sample.node_loss=nodes-get_node_count()
+			sample.nodes=nodes
+			sample.retiring=retiring
 			sample.pipelines=Hitches._pipelines()-pipes
 			sample.before_draw_us=before_draw-start
 			sample.draw_us=after_draw-before_draw

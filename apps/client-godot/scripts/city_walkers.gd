@@ -45,6 +45,7 @@ class Pedestrians extends People:
 	var next_back:=Vector3.ZERO
 	var admissions:=0
 	var upcoming:Dictionary={}
+	var clothing_trace:Dictionary={}
 
 	func sync_label(g:Dictionary,entry:Dictionary,parked:bool) -> void:
 		# Only named workers have an identification prompt on approach.
@@ -78,7 +79,9 @@ class Pedestrians extends People:
 		# and rig attachment still advance one slice per rendered frame.
 		if job.has("import"):
 			if upcoming.get("id")==g.id and upcoming.parts==job.parts:job.import=upcoming.outfit
-			else:job.import.prefetch(renderer())
+			else:
+				job.import.trace=clothing_trace
+				job.import.prefetch(renderer(),[],true)
 			job.import.install_budget_us=450
 		upcoming={}
 
@@ -107,7 +110,8 @@ class Pedestrians extends People:
 			if job.has("parts") and others.has(queue[0]):
 				var parts:=Actor.outfit(others[queue[0]].style)
 				var outfit:=Import.new(parts)
-				outfit.prefetch(renderer(),job.parts)
+				outfit.trace=clothing_trace
+				outfit.prefetch(renderer(),job.parts,true)
 				upcoming={"id":queue[0],"parts":parts,"outfit":outfit,"forward":forward,"at":street.player}
 		elif upcoming and not job and queue.size()>1:
 			# Reconsider the prefetched outfit only at the instant a slot

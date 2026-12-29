@@ -12,16 +12,28 @@ var last_horn:=-300
 func setup() -> void:
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	if not mixer or mixer.library.has(HORN):return
-	mixer.library[HORN]=horn_sample()
+	# Standalone drives can start without building a district.
+	var samples:={}
+	synthesize(samples)
+	install(mixer.library,samples)
+
+# The loader hands the worker a private dictionary. The scene, mixer
+# and playback resources stay on the main thread.
+static func synthesize(samples:Dictionary) -> void:
+	samples[HORN]=horn_sample()
 	# Each impact describes start, body frequency, damping time and gain.
-	mixer.library[OPEN]=mechanism([
+	samples[OPEN]=mechanism([
 		Vector4(0.,1040.,.009,.24),Vector4(.023,480.,.018,.31),
 		Vector4(.068,176.,.034,.26),Vector4(.092,870.,.011,.11)])
-	mixer.library[SHUT]=mechanism([
+	samples[SHUT]=mechanism([
 		Vector4(0.,136.,.031,.28),Vector4(.021,81.,.058,.53),
 		Vector4(.029,540.,.012,.23),Vector4(.053,279.,.024,.17)])
-	mixer.library[CLICK]=mechanism([
+	samples[CLICK]=mechanism([
 		Vector4(0.,1280.,.006,.27),Vector4(.018,760.,.008,.17)])
+
+static func install(library:Dictionary,samples:Dictionary) -> void:
+	for key:String in samples:
+		if not library.has(key):library[key]=wave(samples[key])
 
 func horn() -> void:
 	var now:=Time.get_ticks_msec()
@@ -35,18 +47,24 @@ func door(open:bool) -> void:
 func click() -> void:
 	if is_instance_valid(mixer):mixer.play_effect(CLICK)
 
-static func sample_wave(pcm:PackedFloat32Array) -> AudioStreamWAV:
+static func encode(pcm:PackedFloat32Array) -> PackedByteArray:
 	var bytes:=PackedByteArray()
 	bytes.resize(pcm.size()*2)
 	for i in pcm.size():
 		bytes.encode_s16(i*2,roundi(clampf(pcm[i],-1.,1.)*32767.))
+	return bytes
+
+static func sample_wave(pcm:PackedFloat32Array) -> AudioStreamWAV:
+	return wave(encode(pcm))
+
+static func wave(bytes:PackedByteArray) -> AudioStreamWAV:
 	var stream:=AudioStreamWAV.new()
 	stream.format=AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate=RATE
 	stream.data=bytes
 	return stream
 
-static func horn_sample() -> AudioStreamWAV:
+static func horn_sample() -> PackedByteArray:
 	# A pair of gently saturated reeds. The higher voice starts a few
 	# milliseconds later and falls away first as the horn is released.
 	var pcm:=PackedFloat32Array()
@@ -59,9 +77,9 @@ static func horn_sample() -> AudioStreamWAV:
 		var attack:=smoothstep(0.,.013,t)*(1.-smoothstep(.196,.27,t))
 		var treble:=smoothstep(.005,.021,t)*(1.-smoothstep(.181,.237,t))
 		pcm[i]=.35*tanh(low*attack+.81*high*treble)
-	return sample_wave(pcm)
+	return encode(pcm)
 
-static func mechanism(hits:Array[Vector4]) -> AudioStreamWAV:
+static func mechanism(hits:Array[Vector4]) -> PackedByteArray:
 	var random:=RandomNumberGenerator.new()
 	random.seed=1367
 	var pcm:=PackedFloat32Array()
@@ -76,4 +94,4 @@ static func mechanism(hits:Array[Vector4]) -> AudioStreamWAV:
 			var tone:=sin(phase)+.29*sin(phase*2.61)
 			var snap:=random.randf_range(-.7,.7)*envelope
 			pcm[start+i]+=hit.w*envelope*smoothstep(0.,.001,t)*(tone+snap)
-	return sample_wave(pcm)
+	return encode(pcm)

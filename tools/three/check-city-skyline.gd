@@ -361,6 +361,16 @@ func houses(city:City) -> void:
 	horizon.stream(city,at,true,0)
 	var page:Skyline.Page=horizon.live[Vector2i.ZERO]
 	assert(page.shown==4 and page.batch.multimesh.visible_instance_count==8)
+	# Keep the original 509 m CPU page budget while retaining roofs
+	# past 400 m. The last 64 m movement and footprint still fit.
+	var limit:float=horizon.material.get_shader_parameter("roof_range")
+	assert(limit>400. and limit<Terrain.PITCH*Terrain.RADIUS)
+	assert(horizon.reach<=509. and limit+Skyline.STEP+10.<=horizon.reach)
+	horizon.stream(city,Vector2(-430,56),true,0)
+	horizon.stream(city,Vector2(-368,56),true,0)
+	assert(horizon.live[Vector2i.ZERO]==page and page.shown==4)
+	assert(page.poses[0].origin.x+368.<limit)
+	horizon.stream(city,at,true,0)
 	for i in 4:
 		var wall:=page.poses[i]*CUBE
 		var top:=page.roofs[i]*CUBE

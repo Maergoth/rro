@@ -49,6 +49,15 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 		if site.address in ["6 Takada Station Avenue","18 Haruno Crossing Way","17 Shiro Way"]:
 			print(site.address," driving shell ",block._boxes.size())
 		var stair:Tower.Stair=block.apartments_by_id[site.id]
+		for side:float in [-1.,1.]:
+			var number:=block.get_node_or_null("StreetNumberLeft" if side<0. else "StreetNumberRight") as Label3D
+			if not jp:
+				assert(not number)
+				continue
+			assert(number and number.text==site.address.get_slice(" ",0))
+			assert(number.position.y>2.58 and not number.double_sided)
+			assert(number.basis.z.x*side*stair.facing>.99)
+			assert(number.font.get_string_size(number.text,HORIZONTAL_ALIGNMENT_LEFT,-1,96).x*number.pixel_size<.75)
 		boxes+=block._boxes.size()
 		solids+=block.solids.size()
 		var kind:=Street.design(site.id)
@@ -80,6 +89,7 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 		var liners:=0
 		var mailboxes:=0
 		var plinths:=0
+		var lanterns:=0
 		var entry_width:float=lot.width*.5-.16+(lot.centerX-stair.origin.x)*lot.facing
 		for row:Array in block._boxes:
 			var bounds:AABB=row[0]*UNIT
@@ -88,6 +98,14 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 			bounds.position=Vector3(at.x,middle.y-Tower.Facade.FLOOR,at.y)-bounds.size*.5
 			assert(not walk.intersects(bounds),site.address+" blocked passage "+str(bounds))
 			var tag:String=row[1]
+			if tag in Street.LANTERNS:
+				assert(jp and tag==Street.LANTERNS[kind])
+				assert(absf(at.x)<.001 and absf(at.y-Tower.FACE)<.001)
+				assert(is_equal_approx(row[0].basis.x.length(),3.13))
+				assert(absf(bounds.position.y)<.001 and absf(bounds.end.y-stair.levels*Tower.H)<.001)
+				assert(bounds.position.z>Tower.Stair.END+.045)
+				assert(is_equal_approx(bounds.size.y/stair.levels,2.*Tower.Stair.RISE))
+				lanterns+=1
 			if tag in Street.PLINTHS:
 				assert(jp and tag==Street.PLINTHS[kind])
 				assert(bounds.position.x>3.51 and bounds.end.x<entry_width+.005)
@@ -119,6 +137,7 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 			assert(bounds.end.x< -1.59 and bounds.end.y<Tower.H)
 			assert(absf(at.x+profile.z-(profile.z-1.59-profile.x+.41)*.5)<.004)
 		assert(displays==int(jp) and portals==int(jp) and blades==int(jp) and liners==2)
+		assert(lanterns==int(jp))
 		assert(plinths==((2 if entry_width>=5.30 else 1) if jp and entry_width>4.5 else 0))
 		assert(mailboxes==(mini(stair.levels-1,20) if entry_width>4.5 else 0))
 		block.free()

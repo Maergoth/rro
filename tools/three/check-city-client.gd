@@ -104,6 +104,8 @@ func walk(city,goal:Vector2) -> bool:
 			print("Walk blocked at ",p," toward ",goal," from ",start," height ",city.district.gallery)
 			return false
 		city.player=next
+		# These simulated steps run between HUD updates.
+		if city.destination.get("apartmentFloor"):city.route_guide()
 	return true
 
 func enter_apartment(city,lot:Dictionary) -> Array:
@@ -141,6 +143,18 @@ func tower_step(city,target:Vector2) -> bool:
 	street.tick(city.player,.02,city.camera)
 	return absf(city.camera.position.y-street.gallery-street.EYE)<.01
 
+# The sign can be a long walk from the stair on wide parcels. Report
+# intermediate positions at walking speed, including on the return trip.
+func tower_approach(city,points:Array) -> bool:
+	for target:Vector2 in points:
+		var start:Vector2=city.player
+		var segments:=ceili(start.distance_to(target)/.3)
+		for i in range(1,segments+1):
+			if not tower_step(city,start.lerp(target,float(i)/segments)):return false
+			await create_timer(.075).timeout
+			if not city.connected:return false
+	return true
+
 func tower_landing(city,id:String,landing:int) -> bool:
 	var street=city.district
 	var parcels=street.parcels
@@ -173,6 +187,7 @@ func check_tower(city,market,lateral:bool) -> void:
 	market.controls.tour.pressed.emit()
 	while game.directory_view:await process_frame
 	assert(city.toured.floor==floors-1 and city.toured.lot==lot.lot and street==city.district)
+	assert(city.destination.apartmentFloor==floors-1 and city.destination.building==lot.id)
 	var stair=street.active[lot.id].apartments_by_id[lot.id]
 	assert(stair.levels==floors)
 	var point:=func(x:float,z:float)->Vector2:
@@ -185,12 +200,19 @@ func check_tower(city,market,lateral:bool) -> void:
 	var steps:=[point.call(0.,.85),point.call(-.78,.85),point.call(-.78,turn),
 		point.call(.78,turn),point.call(.78,.85),point.call(0.,.85)]
 	var start_level:float=street.active[lot.id].position.y
-	for p in approach:assert(tower_step(city,p))
+	assert(await tower_approach(city,approach))
+	assert(city.route_guide().contains("Unit "+label))
 	for up in [true,false]:
 		for i in floors-1:
 			for p in steps:assert(tower_step(city,p))
 			var landing:=i+1 if up else floors-2-i
 			assert(absf(street.gallery-start_level-landing*stair.RISE*2.)<.02,str(landing))
+			if up:
+				var cue:String=city.route_guide()
+				if landing<floors-1:assert(cue.contains("Unit "+label) and cue.contains("Upstairs"),cue)
+				else:
+					assert(not cue and not city.destination)
+					assert("Unit "+label in city.notice.text and "sale sign" in city.notice.text,city.notice.text)
 			if landing==floori((floors-1)*.5) or landing==floors-1:assert(await tower_landing(city,lot.id,landing))
 			await process_frame
 		if not up:break
@@ -209,7 +231,7 @@ func check_tower(city,market,lateral:bool) -> void:
 		assert(tower_step(city,steps[-1]))
 		steps.reverse()
 	approach.reverse()
-	for p in approach:assert(tower_step(city,p))
+	assert(await tower_approach(city,approach))
 	assert(city.nearest_sign().id==lot.id and not city.owned)
 	var back=await inspect(city,lot)
 	assert(back.current_unit()==floors-1)
@@ -1338,12 +1360,30 @@ func run() -> void:
 	while game.directory_view:await process_frame
 	assert(city.district==street and street.tours.has(lot.id))
 	assert(walk_apartment(city,lot),"Walk up to the unit, cross the front door and return without changing scenes.")
+	assert(not city.destination,"Tour directions persisted after visiting the flat")
+	assert("sale sign" in city.notice.text,city.notice.text)
 	print("Surveyed ",lot.address)
 	market=await inspect(city)
 	market.controls.buy.pressed.emit()
 	market.controls.confirm.pressed.emit()
 	while game.directory_view or not city.owned:await process_frame
 	assert(game.bootstrap.housing.parcel.lot==lot.lot and city.owned.id==lot.id)
+	key(KEY_M)
+	atlas=game.directory_view.launcher.body
+	atlas._results("My home")
+	assert(atlas.rows.get_child_count()>=1)
+	atlas.rows.get_child(0).pressed.emit()
+	assert(atlas.chosen.get("apartmentFloor")==city.toured.floor)
+	assert(atlas.chosen.address==lot.address and atlas.chosen.kind=="home")
+	atlas.route.pressed.emit()
+	assert(city.destination and city.destination.building==lot.id)
+	assert(Vector2(city.destination.x,city.destination.z).is_equal_approx(city.directions.Terrain.Survey.home_porch(lot)))
+	# A saved pin must not send someone to a flat they can no longer enter.
+	var home_pin:Dictionary=city.destination
+	city.route_to(home_pin.merged({"siteId":"no-longer-mine"},true))
+	assert(not city.destination and "no longer available" in city.notice.text)
+	city.route_to(home_pin)
+	assert(city.destination.get("siteId")==city.homes[0].siteId)
 	assert(not city.on_property(),"An account must walk onto the deed before editing.")
 	for i in 35:
 		city.player=street.walk(city.player,Vector2(0.,-lot.facing*.07))

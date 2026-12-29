@@ -18,6 +18,9 @@ const CURTAIN:="3f5361e6"
 const LIGHTBOX:="e8"
 const PLATES:=["f3","f4","f5","f6","f7","f8","f9","fa"]
 enum Kind { REEDS, LOGGIA, FRAMEWORK, TERRACE }
+# Translucent pressed glass on the public stair, behind the metal rails.
+# One continuous box, with its joints registered to the half landings.
+const LANTERNS:=["597383cf","5e8a85d0","5e808fd0","8b7966cf"]
 
 static func design(site:String) -> int:
 	return posmod(hash([site,"frontage"]),4)
@@ -57,6 +60,39 @@ static func nameplate(block,stair:Stair,x:float,height:float,band:String,address
 		for side:float in [-1.,1.]:
 			stair.part(block,x,y+side*(span*.5-.26),FACE+.234,.44,.149,.47,FRAME)
 			stair.part(block,x+side*(width*.5+.029),y,FACE+.658,.048,span+.074,.069,lip)
+
+# The long canopy address faces across the road. A small perpendicular
+# lantern carries just the street number for someone approaching on foot.
+# It projects less than the taller nameplate and clears the passage below.
+static func street_number(block,stair:Stair,address:String,font:Font) -> void:
+	var digits:=address.get_slice(" ",0)
+	if not digits.is_valid_int():return
+	var x:=3.41
+	var z:=FACE+.91
+	var y:=H+.24
+	var width:=.68 if digits.length()<=2 else .88
+	stair.part(block,x,y,FACE+.30,.084,.104,.64,FRAME)
+	stair.part(block,x,y,z,.141,.506,width,FRAME)
+	stair.part(block,x,y+.24,z,.17,.039,width+.023,BRONZE)
+	stair.part(block,x,y,z,.158,.404,width-.092,OPAL)
+	var span:=font.get_string_size(digits,HORIZONTAL_ALIGNMENT_LEFT,-1,96).x
+	for side:float in [-1.,1.]:
+		var pos:=stair.point(x+.083*side,z)
+		var plate:=Label3D.new()
+		plate.name="StreetNumberLeft" if side<0. else "StreetNumberRight"
+		plate.font=font
+		plate.text=digits
+		plate.font_size=96
+		plate.pixel_size=minf(.0037,(width-.142)/span)
+		plate.outline_size=0
+		plate.modulate=Color("172e39")
+		plate.position=Vector3(pos.x,y+Stair.Facade.FLOOR+.019,pos.y)
+		plate.rotation.y=side*stair.facing*PI*.5
+		plate.double_sided=false
+		plate.visibility_range_end=42.
+		plate.visibility_range_end_margin=6.
+		plate.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		block.add_child(plate)
 
 static func entrance(block,stair:Stair,kind:int,band:String) -> void:
 	# Clear the existing stair pier and preserve the walk's headroom.

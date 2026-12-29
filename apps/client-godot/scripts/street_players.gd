@@ -17,6 +17,10 @@ const RefuelGrip=preload("res://scripts/street_refuel_grip.gd")
 const PATH:="/v1/commute"
 const INTERVAL:=1.
 const QUIET_AFTER:=6.
+# An accepted seat, shower or bath remains reserved for eight seconds
+# after its last heartbeat (city-presence.ts). An earlier authoritative
+# roster change is applied immediately in sync().
+const FIXTURE_QUIET_AFTER:=8.
 const SNAP:=30.
 const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
 const CATALOG:="res://runtime3d/data/vehicles.bin"
@@ -81,7 +85,8 @@ func animate(dt:float) -> void:
 	var expired:=false
 	for id:String in others.keys():
 		var g:Dictionary=others[id]
-		if now-float(g.heard)>QUIET_AFTER:
+		var age:=now-float(g.heard)
+		if age>QUIET_AFTER and (age>FIXTURE_QUIET_AFTER or not g.has("home_pose") or g.home_pose.kind not in ["sit","bath","shower"]):
 			remove(id)
 			expired=true
 		else:advance(g,dt,now)
@@ -408,8 +413,11 @@ func remove(id:String) -> void:
 	others.erase(id)
 	queue.erase(id)
 	if g.has("node") and is_instance_valid(g.node):
-		g.node.hide()
-		g.node.queue_free()
+		if observing and not departed and street.get("district") is Node and street.district.has_method("retire_visual"):
+			street.district.retire_visual(g.node)
+		else:
+			g.node.hide()
+			g.node.queue_free()
 
 func renderer():
 	if not street.vehicle_renderer:street.create_renderer()

@@ -18,6 +18,8 @@ var initialized:=false
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 class CutImport extends ArtImport:
 	var renderer_script:Script
+	var began_us:=0
+	var finished_us:=0
 	func decode() -> void:
 		super.decode()
 		if state:renderer_script.prepare_actor(state,path)
@@ -42,13 +44,41 @@ class CutImport extends ArtImport:
 # A finite set of modules for one known outfit. Only parsing touches the
 # worker. By default construct one template per frame. Local pedestrians
 # can spend the rest of their own slice on cuts already decoded.
+class ClothingBatch:
+	var completed:Array[CutImport]=[]
+	var mutex:=Mutex.new()
+	var timed:=false
+
+	func read(pieces:Array[CutImport]) -> void:
+		for piece in pieces:
+			if timed:piece.began_us=Time.get_ticks_usec()
+			piece.parse()
+			if timed:piece.finished_us=Time.get_ticks_usec()
+			# Publish each finished document separately. Never let the
+			# scene thread instantiate a document still being decoded.
+			mutex.lock()
+			completed.append(piece)
+			mutex.unlock()
+
+	func collect(target:Array[CutImport]) -> void:
+		mutex.lock()
+		if completed:
+			target.append_array(completed)
+			completed.clear()
+		mutex.unlock()
+
 class OutfitImport:
 	const Actor=preload("res://runtime3d/wardrobe.gd")
 	var task:=-1
 	var cut:CutImport
 	var modules:PackedStringArray
 	var ready:Array[CutImport]=[]
+	var batch:ClothingBatch
 	var install_budget_us:=0
+	# Optional street review trace. Only the main thread writes this
+	# array, after the worker publishes the corresponding cut.
+	var trace:Dictionary={}
+	var queued_us:=0
 
 	func _init(ids:PackedStringArray) -> void:
 		modules=ids.duplicate()
@@ -56,15 +86,15 @@ class OutfitImport:
 
 	func _notification(what:int) -> void:
 		if what!=NOTIFICATION_PREDELETE or task<0:return
-		# A single cut owns parse(), while parse_all() is static and
-		# needs only its private array. Neither retains a scene.
+		# Jobs retain no scene or live character.
 		if cut:Retirement.submit(cut,task)
+		elif batch:Retirement.submit(batch,task)
 		else:Retirement.submit(ready,task)
 
 	# A restored driver is needed before the player takes control. Queue
 	# the known cuts in one job while the first street blocks are built.
 	# The worker owns only import documents, never the template cache.
-	func prefetch(renderer,overlap:PackedStringArray=[]) -> void:
+	func prefetch(renderer,overlap:PackedStringArray=[],stream:=false) -> void:
 		if task>=0:return
 		var seen:Dictionary=renderer.wardrobe_templates.duplicate()
 		# A preceding outfit can own some of these modules. Check its
@@ -87,14 +117,29 @@ class OutfitImport:
 			work.renderer_script=renderer.get_script()
 			ready.append(work)
 		modules=deferred
-		if ready:task=WorkerThreadPool.add_task(parse_all.bind(ready),false,"Commuter outfit")
+		if ready and stream:
+			batch=ClothingBatch.new()
+			if trace:
+				batch.timed=true
+				queued_us=Time.get_ticks_usec()
+			task=WorkerThreadPool.add_task(batch.read.bind(ready),overlap.is_empty(),"Pedestrian outfit")
+			ready=[]
+		elif ready:task=WorkerThreadPool.add_task(parse_all.bind(ready),false,"Commuter outfit")
 
 	static func parse_all(pieces:Array[CutImport]) -> void:
 		for piece in pieces:piece.parse()
 
 	func advance(renderer) -> bool:
 		var templates:Dictionary=renderer.wardrobe_templates
-		if task>=0:
+		if batch:
+			var done:=WorkerThreadPool.is_task_completed(task)
+			batch.collect(ready)
+			if done:
+				WorkerThreadPool.wait_for_task_completion(task)
+				task=-1
+				batch=null
+			elif not ready:return false
+		elif task>=0:
 			if not WorkerThreadPool.is_task_completed(task):return false
 			WorkerThreadPool.wait_for_task_completion(task)
 			task=-1
@@ -105,7 +150,13 @@ class OutfitImport:
 		if ready:
 			var until:int=Time.get_ticks_usec()+install_budget_us
 			while ready:
-				ready.pop_front().install(templates)
+				var piece:CutImport=ready.pop_front()
+				var began:=Time.get_ticks_usec() if trace else 0
+				piece.install(templates)
+				if trace and piece.began_us:
+					trace.cuts.append({"cut":piece.path.get_file(),"queued":queued_us-trace.origin,
+						"started":piece.began_us-trace.origin,"worker":piece.finished_us-piece.began_us,
+						"ready":began-piece.finished_us,"install":Time.get_ticks_usec()-began})
 				if Time.get_ticks_usec()>=until:break
 			return false
 		while modules:

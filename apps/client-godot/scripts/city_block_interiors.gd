@@ -70,7 +70,7 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 				var block=live[key]
 				roofs-=block.solids.size()-block.lamp_points.size()
 				city.buildings.erase(block)
-				block.queue_free()
+				city.retire_visual(block)
 			live.erase(key)
 		# A large relocation must build the new collision neighbourhood
 		# first, even if a previous page is still inside the distant ring.

@@ -8,7 +8,7 @@ const CAPS:=["gable","hip","flat","shed","mansard"]
 const PAGE:=320.
 const STEP:=64.
 const RANGE:=650.
-const LOW_RANGE:=390.
+const LOW_RANGE:=435.
 const REACH:=RANGE+45.+STEP+10. # Shader cutoff, refresh interval and footprint.
 const NEAR:=185.+42.+STEP+10. # Include the shell streamer's retirement margin.
 var cells:={}
@@ -28,7 +28,9 @@ func _init(houses:=false) -> void:
 	low=houses
 	if low:
 		pitch=160.
-		reach=LOW_RANGE+STEP+45.+10.
+		# Low roofs disappear by their own XZ centre. They can use the
+		# tower shader's 45 m depth margin without visiting extra pages.
+		reach=LOW_RANGE+STEP+10.
 
 class Page:
 	var batch:=MultiMeshInstance3D.new()
@@ -224,7 +226,7 @@ func stream(city,at:Vector2,incremental:bool,shell_revision:=-1) -> void:
 		for key:Vector2i in live.keys():
 			var d:=gap(key)
 			if d>reach*reach:
-				live[key].batch.queue_free()
+				city.retire_visual(live[key].batch)
 				live.erase(key)
 			else:live[key].near=d<=NEAR*NEAR
 		var lo:=Vector2i(((at-Vector2.ONE*reach)/pitch).floor())

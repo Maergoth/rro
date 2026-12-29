@@ -141,6 +141,20 @@ func inspect_vehicle(flow:Traffic) -> void:
 	check(car.has("node") and car.wheels.size()>=4,"No road model")
 	if not car:return
 	flow.cars={car.id:car}
+	# A second occurrence of the trim must skip the import and share
+	# only static geometry. The wheels and paint belong to each car.
+	var twin:={"id":Vector2i(-9,-4),"spec":car.spec,"point":car.point,"dir":car.dir,"span":car.span}
+	flow.cars[twin.id]=twin
+	flow.build_step()
+	check(twin.has("node") and flow.imports==1 and flow.reused==1 and flow.templates.size()==1,"Repeated road model triggered another import")
+	if not twin.has("node"):return
+	check(car.node!=twin.node and car.paint!=twin.paint,"Cars shared a paint or root")
+	check(twin.wheels.size()==car.wheels.size() and car.wheels[0]!=twin.wheels[0],"Wheels shared their pose")
+	var original:Array=car.node.find_children("*","MeshInstance3D",true,false)
+	var repeat:Array=twin.node.find_children("*","MeshInstance3D",true,false)
+	check(original.size()==repeat.size() and original[0].mesh==repeat[0].mesh,"Road geometry was duplicated")
+	flow.cars.erase(twin.id)
+	twin.node.free()
 	# Place the braking obstacle on a measured straight stretch.
 	var lane:=-1
 	for e in flow.survey.edges_near(flow.city.player,300.):
@@ -189,9 +203,22 @@ func inspect_vehicle(flow:Traffic) -> void:
 			for peer:Dictionary in flow.cars.values():
 				if peer.id!=id:check(peer.point.distance_to(vehicle.point)>1.92,"Intersecting traffic")
 		if step%20==0:await process_frame
+	var cars:Array[Node3D]=[]
+	for old:Dictionary in flow.cars.values():
+		if old.has("node"):cars.append(old.node)
 	flow.city.player=Vector2(-600.,-600.)
 	flow.populate(flow.city.player)
 	check(flow.cars.is_empty(),"No retirement")
+	check(cars.size()>8 and cars.all(func(n):return not n.visible and not n.is_processing()),"Old traffic still active")
+	# Retirement is automatic even after the player stops walking.
+	await process_frame
+	await process_frame
+	check(cars.any(func(n):return is_instance_valid(n)),"One deletion burst")
+	for i in 256:
+		if flow.city.district.retired_visuals.is_empty():break
+		await process_frame
+	check(cars.all(func(n):return not is_instance_valid(n)),"Retired traffic retained")
+	check(not process_frame.is_connected(flow.city.district._drain_visuals),"Idle street cleanup still active")
 
 func run() -> void:
 	inspect_stop_lines()

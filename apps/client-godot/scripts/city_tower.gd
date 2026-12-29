@@ -85,7 +85,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	Roof.build(block,stair,dx,half,rear,tile,band,japanese)
 	# Glazed lantern at the return of each stair. At street level the
 	# right bay is a sheltered through-passage, clear on both sides.
-	stair.part(block,0.,height*.5,FACE,3.13,height,.08,GLAZE)
+	stair.part(block,0.,height*.5,FACE,3.13,height,.08,Street.LANTERNS[design] if japanese else GLAZE)
 	for x:float in ([-1.53,0.,1.53] if design==Street.Kind.LOGGIA else [-1.53,-.51,.51,1.53]):
 		stair.part(block,x,height*.5,FACE+.07,.09,height,.14,band)
 	for s:float in [-1.,1.]:
@@ -194,6 +194,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	if japanese:
 		Street.entrance(block,stair,design,band)
 		Street.nameplate(block,stair,dx-half+.68,height,band,lot.address)
+		Street.street_number(block,stair,lot.address,UI.font(840))
 	var number:=Label3D.new()
 	number.font=UI.font(840)
 	number.text=lot.address

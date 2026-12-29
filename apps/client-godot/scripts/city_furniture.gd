@@ -274,7 +274,9 @@ func end_wash(g:Dictionary) -> void:
 	var former:Dictionary=g.washing
 	if is_instance_valid(former.actor):former.actor.free()
 	g.body.show()
-	if g.has("tag"):g.tag.show()
+	# Indoor viewers normally see no street labels. Don't flash one
+	# between a peer standing up and the next presence report.
+	if g.has("tag"):g.tag.visible=former.get("show_tag",false)
 	g.erase("washing")
 
 func show_wash(g:Dictionary,room,model:Node3D,shower:bool,dt:float) -> void:
@@ -297,7 +299,9 @@ func show_wash(g:Dictionary,room,model:Node3D,shower:bool,dt:float) -> void:
 		g.washing={"actor":actor,"model":model,"cover":cover}
 		model.set_meta("bather",actor.get_instance_id())
 		g.body.hide()
-		if g.has("tag"):g.tag.hide()
+		if g.has("tag"):
+			g.washing.show_tag=g.tag.visible
+			g.tag.hide()
 	g.washing.cover.animate(city.camera,dt)
 
 # Resolve the pose against this viewer's own mounted room. Never accept

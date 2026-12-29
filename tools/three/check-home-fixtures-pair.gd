@@ -44,6 +44,10 @@ func drop() -> void:
 func wash(city,tour,id:String,point:Vector2) -> void:
 	var f=city.furniture
 	assert(tour.local(city.player).distance_to(point)<.03)
+	var dropped:=OS.get_environment("PAIR_OFFLINE")
+	if dropped:
+		await interrupted_wash(city,tour,id,dropped)
+		return
 	if role=="guest":
 		if again:
 			assert(not f.active() and not focus_item(city,tour,id).has_node("InUse"))
@@ -58,26 +62,96 @@ func wash(city,tour,id:String,point:Vector2) -> void:
 		await drop()
 	else:
 		await wait_for("washing")
-		while not city.peers.others.get(guest,{}).has("washing"):await process_frame
-		var peer:Dictionary=city.peers.others[guest]
-		var actor:Node3D=peer.washing.actor
-		assert(peer.washing.cover.bars.size()==2 and not peer.body.visible)
+		var seen:=await observe_wash(city,tour,id,guest)
 		await create_timer(.55).timeout
 		await send_pose(city)
-		var model:=focus_item(city,tour,id)
-		assert(f.hint().contains("in use"),f.hint())
-		await use_item(city,tour,id)
-		assert(not f.active(),"Two players using one fixture")
-		assert(not model.has_node("InUse"),"Started a second bath fill under another player")
-		assert(not peer.tag.visible,"Displayed the name tag over a private fixture")
+		assert(not city.peers.others[guest].tag.visible,"Displayed the name tag over a private fixture")
 		signal_peer("observed")
 		await wait_for("rejoined")
-		while is_instance_valid(actor):await process_frame
+		while is_instance_valid(seen.actor):await process_frame
 		await start_wash(city,tour,id)
 		f.close()
 		await send_pose(city)
 		signal_peer("claimed")
 		print("Guest wash, observer privacy, exclusion and release after disconnect")
+
+func observe_wash(city,tour,id:String,other:String) -> Dictionary:
+	while not city.peers.others.get(other,{}).has("washing"):await process_frame
+	var peer:Dictionary=city.peers.others[other]
+	var model:=focus_item(city,tour,id)
+	var wash_state:Dictionary=peer.washing
+	assert(model==wash_state.model and city.furniture.washing_here(model))
+	assert(wash_state.cover.water==(id=="shower") and wash_state.cover.bars.size()==2)
+	assert(wash_state.actor.is_visible_in_tree() and not peer.body.visible and not peer.tag.visible)
+	assert(city.furniture.hint().contains("in use"),city.furniture.hint())
+	await use_item(city,tour,id)
+	assert(not city.furniture.active() and not model.has_node("InUse"),"Second use under another bather")
+	return wash_state
+
+func interrupted_wash(city,tour,id:String,dropped:String) -> void:
+	var other:=host if role=="guest" else guest
+	var f=city.furniture
+	if role==dropped:
+		if not again:
+			await start_wash(city,tour,id)
+			await send_pose(city)
+			signal_peer("washing")
+			await wait_for("observed")
+			await drop()
+		# A new process has the same saved foot position, but the other
+		# player claimed the fixture while this one was absent.
+		assert(not f.active())
+		var current:=await observe_wash(city,tour,id,other)
+		signal_peer("rejoined")
+		await wait_for("vacated")
+		# An authoritative standing pose must supersede the quiet timeout.
+		await send_pose(city)
+		var peer:Dictionary=city.peers.others[other]
+		assert(not peer.has("home_pose"))
+		await process_frame
+		await process_frame
+		assert(not is_instance_valid(current.actor) and not f.washing_here(current.model))
+		assert(peer.body.visible and not peer.tag.visible and not peer.has("washing"))
+		signal_peer("clear")
+		return
+	await wait_for("washing")
+	var previous:=await observe_wash(city,tour,id,other)
+	signal_peer("observed")
+	await wait_for("offline")
+	var start:=Time.get_ticks_msec()
+	var hidden_frames:=0
+	var tried_during_grace:=false
+	while city.peers.others.has(other):
+		var peer:Dictionary=city.peers.others[other]
+		assert(peer.has("washing") and peer.washing.actor==previous.actor)
+		assert(not peer.body.visible and not peer.tag.visible,"Private actor or label leaked after disconnect")
+		for band:Node3D in previous.cover.bars:assert(band.is_visible_in_tree(),"A privacy panel disappeared early")
+		if not tried_during_grace and Time.get_ticks_msec()*.001-float(peer.heard)>6.25:
+			# The regular walker timeout has passed. The server still
+			# reserves the fixture and the tap must stay blocked.
+			assert(f.hint().contains("in use"))
+			await use_item(city,tour,id)
+			assert(not f.active() and not previous.model.has_node("InUse"))
+			tried_during_grace=true
+		hidden_frames+=1
+		await process_frame
+	await process_frame
+	assert(tried_during_grace,"Lost the bather while the server still holds the fixture")
+	assert(hidden_frames>0 and not is_instance_valid(previous.actor),"Temporary bather survived peer removal")
+	for band in previous.cover.bars:assert(not is_instance_valid(band),"Privacy panel survived peer removal")
+	assert(not f.washing_here(previous.model) and not previous.model.has_node("InUse"),"Water persisted after a disconnect")
+	assert(not f.hint().contains("in use"))
+	print(id," observer ",role," covered frames ",hidden_frames," released after ",Time.get_ticks_msec()-start," ms")
+	await start_wash(city,tour,id)
+	await send_pose(city)
+	signal_peer("reclaimed")
+	await wait_for("rejoined")
+	assert(f.active() and f.valid(),"Rejoining bather replaced the current occupant")
+	f.close()
+	await send_pose(city)
+	signal_peer("vacated")
+	await wait_for("clear")
+	print("Reclaimed before reconnect, previous occupant excluded, normal release observed")
 
 func start_wash(city,tour,id:String) -> void:
 	var f=city.furniture

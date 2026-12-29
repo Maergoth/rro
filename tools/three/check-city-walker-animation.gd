@@ -5,6 +5,7 @@ const Walkers=preload("res://scripts/city_walkers.gd")
 const People=Walkers.People
 const Actor=People.Actor
 const Vehicle=preload("res://scripts/city_vehicle.gd")
+const Guest=preload("res://scripts/guest_meshes.gd")
 
 class PeerStreet extends Node:
 	var district=self
@@ -64,6 +65,39 @@ func walker(people:People,z:float) -> Dictionary:
 func _initialize() -> void:
 	create_timer(8.).timeout.connect(quit.bind(1))
 	run.call_deferred()
+
+class PausedOutfit:
+	var batch:=Guest.ClothingBatch.new()
+	var pause:=Semaphore.new()
+	var first:=Semaphore.new()
+	var cuts:Array[Guest.CutImport]=[]
+
+	func load_pair() -> void:
+		batch.read([cuts[0]])
+		first.post()
+		pause.wait()
+		batch.read([cuts[1]])
+
+func check_partial_delivery() -> void:
+	var renderer:=Vehicle.Look.new()
+	var work:=PausedOutfit.new()
+	for id in ["person","slacks"]:
+		var piece:=Guest.CutImport.new()
+		piece.path=Actor.PATH%id
+		piece.renderer_script=Vehicle.Look
+		work.cuts.append(piece)
+	var job:=Guest.OutfitImport.new([])
+	job.batch=work.batch
+	job.task=WorkerThreadPool.add_task(work.load_pair)
+	work.first.wait()
+	var finished:=job.advance(renderer)
+	var installed:bool=renderer.wardrobe_templates.has(work.cuts[0].path)
+	work.pause.post()
+	assert(not finished and installed and job.task>=0)
+	while not job.advance(renderer):await process_frame
+	assert(renderer.wardrobe_templates.has(work.cuts[1].path) and not job.batch)
+	renderer.free()
+	print("First cut installed before the second file finished")
 
 func start_outfit(peers:People,g:Dictionary) -> Actor:
 	# Load synchronously so worker timing cannot hide a cancellation.
@@ -163,6 +197,7 @@ func check_lookahead() -> void:
 	print("Interrupted shared outfit recovered and only named commuters received a label")
 
 func run() -> void:
+	await check_partial_delivery()
 	await check_retirement()
 	await check_lookahead()
 	var city:=Street.new()
@@ -200,6 +235,23 @@ func run() -> void:
 	near.target=near.point
 	local.animate(.01)
 	assert(city.surface_calls==25 and is_equal_approx(near.height,3.17))
+	# During an outfit import the lease is already valid. A quiet
+	# pedestrian expires before a reserved seat, but the authoritative
+	# roster always takes precedence over either fallback deadline.
+	var seated:=walker(peers,7.)
+	seated.home_pose={"kind":"sit"}
+	seated.erase("body")
+	reference.heard-=7.
+	seated.heard-=7.
+	peers.animate(.01)
+	assert(peers.others.size()==1 and is_same(peers.others.values()[0],seated))
+	seated.heard-=2.
+	peers.animate(.01)
+	assert(peers.others.is_empty())
+	var bather:=walker(peers,8.)
+	bather.home_pose={"kind":"bath"}
+	peers.sync([])
+	assert(peers.others.is_empty() and not bather.node.visible)
 	city.free()
 	print("City pedestrian cadence, terrain, stair sampling, instant turns and mirror views passed")
 	quit()

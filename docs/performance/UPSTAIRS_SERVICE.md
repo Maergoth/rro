@@ -54,3 +54,11 @@ The final four-diner Vulkan replay (`run/world-pass/rro-upstairs-o6RFCG/`) cover
 During an earlier launch (`run/world-pass/terrace-vulkan6.log`), the 4.4.1 lobby process exited once with a native access violation (signal 11) before acknowledging its initial snapshot. Its trace had no symbols or Vulkan device-loss message. The harness now prints room readiness, receipt, population and animation checkpoints at startup. Two subsequent full Vulkan replays passed. The cause of that one exit remains unconfirmed.
 
 The overlapping connection tests recovery while the session still exists. A full disconnect releases the station. A walk in two installed updated clients still needs review. The local captures use fixed observer positions and scripted snapshots. They do not cover multiple parties meeting on a single flight, every shoe mesh, human traffic, or a disconnected station being reclaimed.
+
+## Crowding beyond the upper landing
+
+The stair and post checks missed a collision a metre beyond the top of the flight. With the same four-guest service and both reconnects, two diners reached exactly the same position on the flat turn. A guest and the busser also passed within 27.3 cm (`run/world-pass/aisle-a1.log`).
+
+The client now traces connected aisle cells out to five metres from each landing when the layout changes. Diners and staff approaching that turn leave a half-metre cell clear for the person closer to the crossing. Staff still follow the server's route between reports. A person moving along an adjacent row can pass. The ramp retains its wider spacing. Keeping the flat bend when the host redirects a guest also avoids cutting the corner around the rail.
+
+The paired check now samples the upper aisle every tenth of a simulated second and fails at 49 cm or less between actor centres. Two headless replays with four diners completed in 1,872 and 1,800 simulated seconds (`aisle-a9.log` and `aisle-a10.log`). Both clients saw all four guests descend and the table reset. Across both runs the closest sampled distances were 50.0 cm between guests, 50.04 cm from a guest to the busser and 50.11 cm between staff. The four-storey check also passed the simultaneous turn, adjacent row and priority cases. The measurements cover centre spacing on this route. Verify arm and tray clearance in motion on the installed clients.

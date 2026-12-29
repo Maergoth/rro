@@ -59,6 +59,43 @@ vec3 street_case(int panel,vec2 uv,vec3 view_dir,vec3 n,vec3 environment,float d
 	return mix(body,environment,.10+.13*day+.55*grazing);
 }
 
+// Tags 207 and 208. The stair screen is pressed glass with a rolled
+// highlight and a darker return. Fade the relief before adjacent rows
+// or flutes occupy the same pixel. Preserve the uninterrupted upper glow.
+vec3 stair_glass(vec2 p,bool cast_block,vec3 ray,vec3 n,vec3 sky,float daylight,float grazing,vec3 tint){
+	vec2 aa=clamp(fwidth(p),vec2(.001),vec2(.34));
+	float side=ray.x*n.z-ray.z*n.x;
+	float slab=trim_line(abs(mod(p.y+.09,2.65)-1.325),.095,aa.y+.028);
+	float edge=smoothstep(1.37,1.55,abs(p.x));
+	vec3 body=mix(vec3(.055,.103,.151),tint,.27)*(.39+.82*daylight);
+	float pool=1.-smoothstep(.04,2.6,abs(p.x-.91));
+	body+=landing_wash(p.y,daylight)*(.56+.71*pool);
+	body*=1.-.39*slab-.31*edge;
+	vec3 pane=mix(body,sky,.165+.29*grazing);
+	if(detail_level>0){
+		// Twelve modules across align with either two or three bays.
+		// Six high meet each half landing. Reeds use a finer mould.
+		vec2 pitch=vec2(cast_block ? .255 : .085,cast_block ? 1.325/6. : 1.325);
+		vec2 q=mod(p,pitch);
+		vec2 rim=min(q,pitch-q);
+		float relief=1.-smoothstep(.13,.56,max(aa.x/pitch.x,aa.y/pitch.y));
+		float joint=trim_line(rim.y,.006,aa.y);
+		float shine=trim_line(abs(q.x-pitch.x*(.22+.092*side)),pitch.x*.074,aa.x);
+		if(cast_block){
+			joint=max(joint,trim_line(rim.x,.006,aa.x));
+			shine+=trim_line(abs(q.y-.029),.011,aa.y);
+			float bevel=1.-smoothstep(.007,.041,min(rim.x,rim.y));
+			pane*=1.-.28*relief*bevel;
+		}else{
+			float flute=abs(q.x-.053);
+			pane*=1.-.23*relief*(1.-smoothstep(.0,.033,flute));
+		}
+		pane+=relief*shine*(.25*sky+.12*body);
+		pane*=1.-.59*joint;
+	}
+	return pane;
+}
+
 // Tags 218–222 and 229–231 share the same facade at street and skyline distances.
 // Shade reveals inside each bay. Keep the frame fixed to the wall while
 // the blinds sit behind it and the city reflection moves with the lens.

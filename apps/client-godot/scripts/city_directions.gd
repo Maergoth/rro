@@ -213,8 +213,35 @@ static func property_stop(city,lot:Dictionary,unit:Dictionary={}) -> Dictionary:
 		var place:Dictionary=city.parcels.make_place(city,lot,unit if unit else city.houses.manors[lot.variant],0,true)
 		p.x+=Facade.entry_offset(place)
 		p.y+=lot.facing*(Facade.front_z(place)+1.)
-	var title:="My home" if unit.get("mine") else "Manor entrance" if lot.model=="manor" else "Building site"
-	return {"id":lot.id+"/gate","kind":"home","name":title,"address":lot.address,"x":p.x,"z":p.y}
+	var title:="My home" if unit.get("mine") else "Manor entrance" if lot.model=="manor" else "Home" if unit else "Building site"
+	var stop:={"id":lot.id+"/gate","kind":"home","name":title,"address":lot.address,"x":p.x,"z":p.y}
+	if unit.get("siteId") and (unit.get("mine") or unit.get("accessible")):stop.siteId=unit.siteId
+	if lot.model=="studio" and unit.get("apartmentFloor",0)>0:
+		stop.building=lot.id
+		stop.apartmentFloor=int(unit.apartmentFloor)
+		stop.name+="  ·  Unit %d01"%(stop.apartmentFloor+1)
+	return stop
+
+# A stop at the sale sign is complete at the kerb. For a private address
+# use the physical landing, including the block transform on side streets.
+# The same point on another floor never completes this route.
+static func stair_guide(city,here:Vector2,stop:Dictionary) -> String:
+	var block=city.active.get(stop.building)
+	if not block:return ""
+	var stair=block.apartments_by_id.get(stop.building)
+	if not stair:return ""
+	var q:Vector2=stair.local(city.flat(block.transform.affine_inverse()*city.world(here)))
+	var floor_index:=int(stop.apartmentFloor)
+	var rise:float=floor_index*Facade.STOREY+block.position.y-city.gallery
+	var unit:="Unit %d01"%(floor_index+1)
+	if absf(q.x)>stair.HALF+.12 or q.y>stair.END+.16:
+		if here.distance_squared_to(Vector2(stop.x,stop.z))>9.:return ""
+		return "%s    ·    Take the stairs to floor %d"%[unit,floor_index+1]
+	if q.y<-.15:
+		return "reached" if q.y>=-1. and absf(rise)<.24 else ""
+	if absf(rise)<.24:
+		return "reached" if absf(q.x)<.66 and q.y<=minf(stair.LAND,1.12) else "%s    ·    On this landing"%unit
+	return "%s    ·    %s to floor %d"%[unit,"Upstairs" if rise>0. else "Downstairs",floor_index+1]
 
 func _estate(p:Vector2) -> Dictionary:
 	for lot:Dictionary in estates.get(Terrain.tile_at(p),[]):
@@ -399,9 +426,13 @@ func advance(here:Vector2,goal:Vector2,driving:=false) -> void:
 func guide(here:Vector2,yaw:float,stop:Dictionary,driving:=false) -> String:
 	var goal:=Vector2(stop.x,stop.z)
 	advance(here,goal,driving)
-	if line.size()<2:return caption
+	if line.size()<2:
+		if not stop.get("apartmentFloor"):return caption
+		var unit:="Unit %d01"%(stop.apartmentFloor+1)
+		return "%s    ·    %s"%[unit,caption if not line else "At the entrance"]
 	var angle:=Vector2.UP.rotated(-yaw).angle_to(next_turn-here)
 	var arrow:String=["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(angle*4./PI),8)]
 	var label:String=stop.get("address","")
 	if not label:label=stop.name
+	if stop.get("apartmentFloor"):label+="    ·    Unit %d01"%(stop.apartmentFloor+1)
 	return "%s    %s    ·    %s"%[arrow,caption,label]

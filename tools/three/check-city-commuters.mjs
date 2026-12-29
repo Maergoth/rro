@@ -24,7 +24,9 @@ const region="jp-kanto",sku="boardwalk-surf-wagon-00",city=getCity(region);
 const server=createHttpServer(db,content,service);
 const clients=[];
 const varied=process.argv.includes("--varied");
-const releaseTicks=process.argv.includes("--late")?6:0;
+const during=process.argv.includes("--during")?6:0;
+const join=!!during||process.argv.includes("--join"),missed=process.argv.includes("--missed");
+const releaseTicks=missed?8:process.argv.includes("--late")?6:0;
 const read=file=>JSON.parse(readFileSync(resolve(base,file),"utf8"));
 function start(role){
   const {account:{characterId:id},sessionToken}=signup(db,content,{username:role+"View",password:"TestCommute123",displayName:role,email:role+"@test.invalid"});
@@ -52,7 +54,7 @@ try{
   const crew=[...publicCrew(service.snapshot(shift.id)).display.values()];
   const [x,z]=trip.access.path.at(-1);
   const ordinary=city.ordinary.filter(lot=>Math.hypot(lot.centerX-x,lot.centerZ-z)<450);
-  writeFileSync(resolve(base,"city.json"),JSON.stringify({...city,ordinary,walks:cityRestaurants(db,region),trip,crew,houses:cityHouses,sku,releaseTicks,varied}));
+  writeFileSync(resolve(base,"city.json"),JSON.stringify({...city,ordinary,walks:cityRestaurants(db,region),trip,crew,houses:cityHouses,sku,releaseTicks,varied,join,missed,during}));
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   const driver=start("driver"),observer=start("observer");
@@ -78,6 +80,15 @@ try{
   assert.equal(a.worker,b.worker);
   const difference=(x,y)=>Math.max(...Array.from({length:Math.max(x.length,y.length)},(_,i)=>
     Math.abs((x[i]??x.at(-1))-(y[i]??y.at(-1)))));
+  if(during){
+    // Only compare history shared by both clients. The ordinary car joined
+    // later too, so compare that car from the time both are stationary.
+    assert.ok(b.distance.length>30-during&&a.distance.slice(0,during).every(n=>n<.01));
+    b.distance.unshift(...Array(during).fill(0));
+    b.following.unshift(...Array(during).fill(0));
+    a.following.fill(0,0,30);
+    b.following.fill(0,0,30);
+  }
   const drift=Math.max(difference(a.distance,b.distance),difference(a.following,b.following));
   console.log(`Tokyo, ${a.worker} among ${a.names.length} commutes, ${a.distance.length} / ${b.distance.length} samples, max queue difference ${drift.toFixed(3)} m, arrival delay ${a.delay.toFixed(2)} / ${b.delay.toFixed(2)} s`);
   assert.equal(a.arrival,b.arrival,"The roster scheduled different arrivals");
@@ -85,7 +96,7 @@ try{
     const latency=releaseTicks*.05;
     const shifted=x=>x.slice(0,30).concat(x.slice(30+releaseTicks));
     const residual=Math.max(difference(a.distance,shifted(b.distance)),difference(a.following,shifted(b.following)));
-    console.log(`Observer release held ${releaseTicks} ticks, aligned difference ${residual.toFixed(3)} m, scheduled arrival ${a.arrival}s, actual ${(a.arrival+a.delay).toFixed(2)} / ${(b.arrival+b.delay).toFixed(2)}s`);
+    console.log(`Observer release ${missed?"missed and refreshed after":"held"} ${releaseTicks} ticks, aligned difference ${residual.toFixed(3)} m, scheduled arrival ${a.arrival}s, actual ${(a.arrival+a.delay).toFixed(2)} / ${(b.arrival+b.delay).toFixed(2)}s`);
     assert.ok(drift<=a.speed*latency+.5&&Math.abs(b.delay-a.delay-latency)<.11&&residual<.5,
       "A late release affected the queue beyond the missing report interval");
   }else assert.ok(drift<.5&&Math.abs(a.delay-b.delay)<.11,"Resuming the queue split the two clients");

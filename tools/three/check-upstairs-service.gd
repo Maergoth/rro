@@ -26,6 +26,9 @@ var previous:={}
 var separation:={}
 var closest:={}
 var sample:={}
+var aisle:={}
+var aisle_gap:={}
+var aisle_closest:={}
 
 func _initialize() -> void:
 	root.unfocusable=true
@@ -82,6 +85,9 @@ func run() -> void:
 	print("Upstairs ",flags.keys()," ramp errors ",errors)
 	print("Flights ",steps.keys())
 	print("Closest passes ",separation)
+	print("Top aisle ",aisle_gap)
+	for pair in aisle_gap:
+		expect(aisle_gap[pair]>.49,"Top aisle overlap "+pair+" "+str(aisle_gap[pair])+" at "+str(aisle_closest[pair]))
 	if role in ["lobby","reconnected"] and room.diners.guests:
 		for g in room.diners.guests.values():print("Pending exit ",g.seat," ",g.actor.position," ",g.path.slice(0,3))
 		for c in room.coworkers.crew.values():print("Colleague ",c.role," ",c.actor.position," ",c.path.slice(0,3))
@@ -205,6 +211,7 @@ func frame(data:Dictionary) -> void:
 	last=int(data.serverTime)
 	for i in 10:
 		sample.clear()
+		aisle.clear()
 		room.diners.animate(room,.1)
 		room.coworkers.animate(room,.1)
 		room._animate_players(.1)
@@ -248,6 +255,14 @@ func frame(data:Dictionary) -> void:
 	print("FRAME ",last)
 
 func check_ramp(p:Vector3,who:String,id:String) -> void:
+	if p.y>=2.45 and p.z<=3.05 and p.x<=5.5:
+		for other:Dictionary in aisle.values():
+			var key:String=other.who+" "+who
+			var gap:=Vector2(p.x-other.p.x,p.z-other.p.z).length()
+			if gap<aisle_gap.get(key,INF):
+				aisle_gap[key]=gap
+				aisle_closest[key]=[last,other.id,other.p,id,p]
+		aisle[id]={"id":id,"who":who,"p":p}
 	if p.y<.01 or p.y>2.99:
 		var floor_y:=roundi(p.y)
 		if flight_start.has(id) and previous[id]!=floor_y:

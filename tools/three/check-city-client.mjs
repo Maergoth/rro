@@ -252,6 +252,7 @@ try{
   }else if(apply){
     assert.ok(db.prepare("SELECT id FROM employments WHERE character_id=?").get(id));
   }else if(first){
+    assert.doesNotMatch(log,/City request failed:/);
     const moved=housing(db,id);
     assert.equal(moved.cashCents,9000000);
     if(first==="family"){

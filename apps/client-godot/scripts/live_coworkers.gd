@@ -321,10 +321,10 @@ func _pass_on_flight(view,g:Dictionary) -> void:
 func _stair_delta(view,g:Dictionary,delta:float) -> float:
 	var p:Vector3=g.actor.position
 	var near:=not is_zero_approx(fposmod(p.y,Walk.STOREY))
-	for i in mini(3,g.path.size()):
-		if view.diners.stair_stops.has(g.path[i]):
-			near=true
-			break
+	# Server snapshots may land between two aisle nodes. Keep the
+	# reservation until the last fraction of a step clears the merge.
+	if not near:
+		near=view.diners.merge_stops.has(Vector3(floorf(p.x*2.)*.5+.25,p.y,floorf(p.z*2.)*.5+.25))
 	if not near:return delta
 	# A short network footfall can use only a fraction of the frame.
 	# Preview the same remaining distance as advance_walk, around bends.
@@ -341,7 +341,11 @@ func _stair_delta(view,g:Dictionary,delta:float) -> float:
 		var diner:Dictionary=view.diners.guests[id]
 		if not diner.path:continue
 		var foot:Vector3=diner.actor.position
-		if absf(foot.y-next.y)>.8 or Vector2(foot.x-next.x,foot.z-next.z).length_squared()>.55*.55:continue
+		if absf(foot.y-next.y)>.8 or Vector2(foot.x-next.x,foot.z-next.z).length_squared()>.8*.8:continue
+		if is_equal_approx(next.y,foot.y) and is_equal_approx(next.y,p.y):
+			delta=minf(delta,view.diners.aisle_clearance(p,next,foot,diner.path[0]-foot,true)/speed)
+			continue
+		if Vector2(foot.x-next.x,foot.z-next.z).length_squared()>.55*.55:continue
 		# On a perpendicular crossing the diner yields to crew. Waiting
 		# on both sides of the same turn would trap them indefinitely.
 		if (foot-p).dot(next-p)<=0. or (diner.path[0]-foot).dot(next-p)<=0.:continue
@@ -363,7 +367,7 @@ func animate(view,delta: float,observer:Camera3D=null) -> void:
 			actor.position.x-=g.step_aside
 			g.erase("step_aside")
 		var dt:=delta
-		if g.path and view.diners.stair_stops and view.diners.guests:dt=_stair_delta(view,g,delta)
+		if g.path and view.diners.merge_stops and view.diners.guests:dt=_stair_delta(view,g,delta)
 		var facing:=Walk.advance_walk(g,dt)
 		if view.diners.flights and (g.path or g.travelled):_pass_on_flight(view,g)
 		g.weight=move_toward(g.weight,0. if dt==0. or g.path.is_empty() else 1.,delta*7.)

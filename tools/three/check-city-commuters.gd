@@ -27,6 +27,7 @@ var distance:Array[float]=[]
 var following:Array[float]=[]
 var release_ticks:=0
 var held_report:Array=[]
+var missed:=false
 
 func _initialize() -> void:
 	if DisplayServer.get_name()!="headless" or dir.is_empty() or role not in ["driver","observer"]:
@@ -74,7 +75,8 @@ func report(stage:String,pose:Dictionary) -> void:
 	# The observer can receive the driver's departure several ticks later.
 	# Keep the previous report in force until the new one actually arrives.
 	if not driver and stage=="clear" and release_ticks:
-		held_report=packet.players
+		# Simulate losing the entire response. A fresh HTTP request is required.
+		if not missed:held_report=packet.players
 	else:city.peers.sync(packet.players)
 	assert(city.peers.others.size()==1)
 	await barrier(stage+"-seen")
@@ -83,6 +85,8 @@ func run() -> void:
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("city.json")))
 	release_ticks=int(data.get("releaseTicks",0))
 	var varied:bool=data.get("varied",false)
+	var join:bool=data.get("join",false)
+	missed=data.get("missed",false)
 	var trip:Dictionary=data.trip
 	request_body={"regionId":data.region,"revision":data.revision,"journey":role+"-commute"}
 	root.add_child(city)
@@ -126,6 +130,11 @@ func run() -> void:
 	write(role+".json",plan)
 	write(role+".ready")
 	while not FileAccess.file_exists(dir.path_join("start")):await create_timer(.02).timeout
+	# Wait until the driver's stopped pose has reached the API before
+	# starting the observer session. No old report exists on this client.
+	if join and not driver:
+		await barrier("parked")
+		if data.during:await create_timer(data.during*.05).timeout
 	var started:=await post({"action":"start"})
 	await post(started.spawn.merged({"action":"presence","mode":"foot"}))
 	if driver:
@@ -139,9 +148,18 @@ func run() -> void:
 		city.car.size=Vector2(spec.length,spec.width)
 		city.car.body.half_width=spec.width*.5
 		city.car.body.half_length=spec.length*.5
-	await report("away",shoulder if driver else foot)
+	if not join:await report("away",shoulder if driver else foot)
+	elif driver:
+		city.player=Vector2(shoulder.x,shoulder.z)
+		city.car.center=city.player
+		await post(shoulder.merged({"action":"presence","mode":"car","vehicle":data.sku,"speed":0.}))
+	else:
+		await report("blocked",foot)
+		assert(city.peers.others.values()[0].halted)
+		print("First presence already blocked")
 	var start:float=job.arrival-job.length/job.speed+pool.last-pool.there/path.speed-4.
-	var clock:=start+3.
+	var joined:=0 if driver else int(data.get("during",0))
+	var clock:=start+3.+joined*.05
 	var flow:=city.traffic
 	flow.serve(job,clock,.1)
 	assert(flow.cars.size()==1)
@@ -155,15 +173,38 @@ func run() -> void:
 	var tail:={"id":Vector2i(-1,-2),"path":path,"span":Vector2(4.3,1.85),"d":behind,
 		"point":path.sample(behind),"dir":path.heading(behind),"pace":path.speed,"speed":path.speed}
 	flow.cars[tail.id]=tail
-	await report("blocked",stopped if driver else foot)
+	if join and driver:
+		await post(stopped.merged({"action":"presence","mode":"car","vehicle":data.sku,"speed":0.}))
+		await barrier("parked")
+	if driver or not join:await report("blocked",stopped if driver else foot)
 	var peer:Dictionary=city.peers.others.values()[0]
 	for frame in 30:city.peers.advance(peer,.05,Time.get_ticks_msec()*.001)
+	# Clear only the scheduled queue behind a stopped car. Never admit
+	# a crossing vehicle, a different lane, a tailgate or normal traffic.
+	flow.cars.clear()
+	assert(flow.clear_spawn(p,car.span,direction))
+	assert(not flow.clear_spawn(p,car.span))
+	assert(not flow.clear_spawn(p+direction*.10,car.span,direction))
+	assert(not flow.clear_spawn(p+side*.6,car.span,direction))
+	assert(not flow.clear_spawn(p,car.span,-direction))
+	assert(not flow.clear_spawn(p,car.span,side))
+	if driver:city.car.speed=.5
+	else:peer.halted=false
+	assert(not flow.clear_spawn(p,car.span,direction))
+	if driver:city.car.speed=0.
+	else:peer.halted=true
+	flow.cars[car.id]=car
+	flow.cars[tail.id]=tail
 	var initial:float=car.d
-	for frame in ceili((pool.there/path.speed+20.)*20.):
+	for frame in range(joined,ceili((pool.there/path.speed+20.)*20.)):
 		if frame==30:
 			# Leave the vehicle stopped for the same 1.5 s on the server.
-			await create_timer(1.5).timeout
+			await create_timer(1.5-joined*.05).timeout
 			await report("clear",shoulder if driver else foot)
+		if missed and frame==30+release_ticks:
+			await report("refresh",shoulder if driver else foot)
+			peer=city.peers.others.values()[0]
+			print("Refreshed after missed clearance")
 		if held_report and frame==30+release_ticks:
 			city.peers.sync(held_report)
 			held_report=[]
@@ -183,7 +224,7 @@ func run() -> void:
 			flow.time+=dt
 		distance.append(fposmod(car.d-initial,path.length))
 		following.append(fposmod(tail.d-behind,path.length))
-		if frame<30 or held_report:assert(car.point.distance_to(p)<.01,"Queue crossed the driver")
+		if frame<30 or held_report or (not driver and missed and frame<30+release_ticks):assert(car.point.distance_to(p)<.01,"Queue crossed the driver")
 		if frame==29:assert(following.back()>.5 and tail.speed<.01,"Following car did not wait behind the carpool")
 		clock+=.05
 	assert(not car.has("crew") and job.delay>.5,"Passenger left before the end of the queue")

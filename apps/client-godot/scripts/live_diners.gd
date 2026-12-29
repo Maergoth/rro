@@ -41,6 +41,7 @@ var ramp_points:={}
 const OUTER_LANE:=.28
 var flights:Array=[]
 var stair_stops:={}
+var merge_stops:={}
 var grid_width:=0
 var crumbs:MultiMesh
 var door:=Vector2i.ZERO
@@ -112,7 +113,7 @@ func _id(tile:Vector2i) -> int:
 func _tile(id:int) -> Vector2i:
 	return Vector2i(id%grid_width,floori(float(id)/grid_width))
 
-func _add_flights(cells:PackedByteArray,levels:int) -> Dictionary:
+func _add_flights(cells:PackedByteArray,levels:int,landings:Array[int]) -> Dictionary:
 	var links:={}
 	for flight in flights:
 		var bottom:=int(flight.level)
@@ -128,6 +129,8 @@ func _add_flights(cells:PackedByteArray,levels:int) -> Dictionary:
 			var high:=top+Vector2i(lane,0)
 			if cells[_id(low)]&(16|1) or cells[_id(high)]&(16|4):continue
 			var at:=low
+			landings.append(_id(low))
+			landings.append(_id(high))
 			stair_stops[_center(low)]=true
 			stair_stops[_center(high)]=true
 			for step in 8:
@@ -144,10 +147,28 @@ func _add_flights(cells:PackedByteArray,levels:int) -> Dictionary:
 				at=next
 	return links
 
+# Four diners and a busser can converge several cells before reaching
+# a post. Trace the walkable aisles once when the room changes. Neither
+# closed walls nor an unrelated floor should extend a landing's queue.
+func _mark_merges(landings:Array[int]) -> void:
+	merge_stops=stair_stops.duplicate()
+	for depth in 10:
+		var frontier:Array[int]=[]
+		for cell in landings:
+			if not aisles.has_point(cell):continue
+			for adjacent in aisles.get_point_connections(cell):
+				var point:=aisles.get_point_position(adjacent)
+				if merge_stops.has(point):continue
+				merge_stops[point]=true
+				frontier.append(adjacent)
+		if not frontier:break
+		landings=frontier
+
 func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	aisles.clear()
 	ramp_points.clear()
 	stair_stops.clear()
+	merge_stops.clear()
 	flights=[]
 	var collision:Dictionary=layout.get("collision",{})
 	if collision.is_empty():return {}
@@ -159,7 +180,8 @@ func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	for floor_map:Dictionary in upper:
 		cells.append_array(LotPaths.ground({"collision":floor_map.merged({"width":grid_width,"height":grid_height})}))
 	flights=collision.get("stairs",layout.get("site",{}).get("stairs",[]))
-	var links:=_add_flights(cells,upper.size()+1)
+	var landings:Array[int]=[]
+	var links:=_add_flights(cells,upper.size()+1,landings)
 	var queue:Array[Vector2i]=[origin]
 	var back:={origin:origin}
 	aisles.add_point(_id(origin),_center(origin))
@@ -191,6 +213,7 @@ func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 			# Only connect each undirected edge once, including shortcuts
 			# between aisles reached via different branches of the flood.
 			if next>here:aisles.connect_points(here,next)
+	if landings:_mark_merges(landings)
 	return back
 
 func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictionary:
@@ -368,7 +391,8 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 		path.push_front(street)
 	elif path and (Walk.landing_turn(g.actor.position,corner,path[0]) or
 		(stair_stops.has(corner) and not corner.is_equal_approx(g.actor.position) and
-		absf(corner.x-path[0].x)>.25 and absf(g.actor.position.z-corner.z)>.001)):
+		((absf(corner.x-path[0].x)>.25 and absf(g.actor.position.z-corner.z)>.001) or
+		(absf(corner.z-path[0].z)>.2 and absf(g.actor.position.x-corner.x)>.001)))):
 		# A host changing course can redirect us just before a landing.
 		# Keep both the edge and the flat turn around the post, including
 		# in the history used for departure.
@@ -1382,6 +1406,18 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		g.paper.ready_to_order=ready
 	_pose(g,smoothstep(0.,.55,g.sit),view.ACTOR_SCALE)
 
+# At a right-angle merge, reserve a whole grid cell before the turn.
+# Two people 40 cm short of the crossing are more than 50 cm apart,
+# but neither could then advance without passing through the other.
+func aisle_clearance(at:Vector3,next:Vector3,other:Vector3,ahead:Vector3,priority:bool) -> float:
+	var gap:=other-at
+	var axis:=(next-at).normalized()
+	var ours:=gap.dot(axis)
+	if ours<=0. or absf(gap.cross(axis).y)>=.49999:return INF
+	var theirs:=-gap.dot(ahead.normalized())
+	if theirs>0. and (ours<theirs-.001 or (absf(ours-theirs)<.001 and priority)):return INF
+	return maxf(0.,ours-.5)
+
 # The host's path describes a destination, not the space between followers.
 # Recheck the next step on the flight and both landing approaches, including
 # after a seat assignment replaces the escort path or a party stands to go.
@@ -1393,7 +1429,12 @@ func _yield_step(view,g:Dictionary,at:Vector3,next:Vector3) -> bool:
 			var other:Dictionary=occupants[id]
 			if other.actor==g.actor:continue
 			var p:Vector3=other.actor.position
-			if absf(next.y-p.y)>.8 or Vector2(next.x-p.x,next.z-p.z).length_squared()>.55*.55:continue
+			if absf(next.y-p.y)>.8 or Vector2(next.x-p.x,next.z-p.z).length_squared()>.8*.8:continue
+			if not other.path:continue
+			if is_equal_approx(next.y,p.y) and is_equal_approx(next.y,at.y) and not p.is_equal_approx(at):
+				if aisle_clearance(at,next,p,other.path[0]-p,g.identity<str(id))+.0001<travel.length():return true
+				continue
+			if Vector2(next.x-p.x,next.z-p.z).length_squared()>.55*.55:continue
 			# Several paths can merge at right angles to the same landing.
 			# A walker who is already separating has the right of way.
 			if p.is_equal_approx(at):
@@ -1401,7 +1442,7 @@ func _yield_step(view,g:Dictionary,at:Vector3,next:Vector3) -> bool:
 			elif next.distance_squared_to(p)>=at.distance_squared_to(p):continue
 			# A person waiting for an escort or walking into us must also
 			# be able to move. Keep priority deterministic on a deadlock.
-			if not other.path or (travel.dot(other.path[0]-p)<=0. and g.identity<str(id)):continue
+			if travel.dot(other.path[0]-p)<=0. and g.identity<str(id):continue
 			return true
 	return false
 
@@ -1451,7 +1492,7 @@ func animate(view,delta: float,observer:Camera3D=null,warm_wardrobe:=true) -> vo
 			var heading:=target-before
 			Turn.advance(g,atan2(heading.x,heading.z) if heading.length_squared()>.0001 else actor.rotation.y,delta)
 			var next:=before.move_toward(target,SPEED*delta)
-			if stair_stops.has(target) and _yield_step(view,g,before,next):
+			if merge_stops.has(target) and _yield_step(view,g,before,next):
 				if cadence.due(g,delta,false):
 					actor.pose(0,0.,1.,sin(g.clock*2.2))
 					plant_feet(actor)

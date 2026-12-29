@@ -38,6 +38,7 @@ var shop:Block.Shop
 var host:Transform2D
 var dining:Room
 var retiring:Room
+var retired_visuals:Array[Node3D]=[]
 var solver:=preload("res://scripts/movement.gd").new()
 var apartment:Block
 var carpark:Block
@@ -222,7 +223,34 @@ func _drain_room() -> void:
 	Room.Hitches.record(&"room_retire",start)
 	if not is_instance_valid(retiring):get_tree().process_frame.disconnect(_drain_room)
 
+# Visibility and gameplay membership end together. Freeing every old
+# car, pedestrian rig and map page in a single deletion flush can spend
+# many milliseconds outside the measured stream callbacks.
+func retire_visual(node:Node3D) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		node.queue_free()
+		return
+	node.hide()
+	node.process_mode=PROCESS_MODE_DISABLED
+	if not retired_visuals:get_tree().process_frame.connect(_drain_visuals)
+	retired_visuals.append(node)
+
+func _drain_visuals() -> void:
+	var start:=Time.get_ticks_usec()
+	# A rig retires with its skeleton, including unmounted clothing.
+	# Cap the trivial pages too, to avoid a burst of GPU resource frees.
+	for i in mini(8,retired_visuals.size()):
+		var node:Node3D=retired_visuals.pop_front()
+		if is_instance_valid(node) and not node.is_queued_for_deletion():node.free()
+		if Time.get_ticks_usec()-start>=360:break
+	Room.Hitches.record(&"street_retire",start)
+	if not retired_visuals:get_tree().process_frame.disconnect(_drain_visuals)
+
 func _exit_tree() -> void:
+	if get_tree().process_frame.is_connected(_drain_visuals):get_tree().process_frame.disconnect(_drain_visuals)
+	for node in retired_visuals:
+		if is_instance_valid(node):node.queue_free()
+	retired_visuals.clear()
 	if get_tree().process_frame.is_connected(_drain_room):
 		get_tree().process_frame.disconnect(_drain_room)
 
@@ -494,12 +522,19 @@ func walk(p:Vector2,step:Vector2) -> Vector2:
 func stream(at:Vector2,riding:=false,incremental:=false) -> void:
 	if project.has("revision"):
 		var rolling:bool=riding or (car and car.driver)
+		var started:=Time.get_ticks_usec()
 		ground.refresh(at,rolling or incremental)
+		started=Room.Hitches.record(&"street_ground",started)
 		parcels.stream(self,at,rolling,incremental)
+		started=Room.Hitches.record(&"street_deeds",started)
 		skyline.stream(self,at,rolling or incremental,parcels.shell_revision)
+		started=Room.Hitches.record(&"street_skyline",started)
 		low_roofs.stream(self,at,rolling or incremental,parcels.shell_revision)
+		started=Room.Hitches.record(&"street_roofs",started)
 		blocks.stream(self,at,rolling or incremental)
+		started=Room.Hitches.record(&"street_blocks",started)
 		copses.stream(self,at,rolling or incremental)
+		Room.Hitches.record(&"street_trees",started)
 		return
 	ground.refresh(at)
 	if at.distance_squared_to(focus)<100.:return
@@ -543,7 +578,7 @@ func retire(group:Dictionary,id:String) -> void:
 	group.erase(id)
 	tours.erase(id)
 	buildings.erase(block)
-	block.queue_free()
+	retire_visual(block)
 
 func at_host(p:Vector2,aim:float,pitch:float) -> bool:
 	if not plan.restaurant_bounds.has_point(p) or absf(gallery-street_level)>.2 or host==Transform2D.IDENTITY:return false

@@ -164,13 +164,22 @@ static func surface_map(finish:String,prepared:Image=null) -> Texture2D:
 		if image:material_maps[finish]=weakref(image)
 	return image
 
-func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1) -> Node3D:
-	var model:=_model(path,parsed)
+static func vehicle_key(path:String,trim:int) -> String:
+	# Family exports contain multiple trims in the same file.
+	return path+"#"+str(trim)
+
+func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1,traffic:Variant=null) -> Node3D:
+	var key:=vehicle_key(path,only_variant) if traffic!=null else ""
+	var cached:PackedScene=traffic.get(key) if traffic!=null else null
+	var model:=cached.instantiate() as Node3D if cached else _model(path,parsed)
 	# A street car can fall back to a six-car file. Discard the other trims
 	# before registering materials so tint and brake lights target the chosen car.
-	if only_variant>=0:
+	if only_variant>=0 and not cached:
 		for variant in model.get_children():
 			if variant.name!="V"+str(only_variant):variant.free()
+		if traffic!=null and model.get_child_count():
+			var shell:=PackedScene.new()
+			if shell.pack(model)==OK:traffic[key]=shell
 	var coaches:Dictionary={}
 	var wearable:=path.contains("wardrobe/") or path.get_file().begins_with("wear-")
 	var stock:=path.contains("operations/") or path.contains("supply-")
@@ -1004,7 +1013,7 @@ void fragment(){
 			}
 		}
 	}
-	// Only the light rim fades. Distance changes ink width, never its opacity.
+	// Preserve solid ink on nearby silhouettes even as its width shrinks.
 	float edge_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
 	float visibility=perspective?1.-smoothstep(18.,70.,edge_z):1.;
 	float line=smoothstep(.026,.114,depth_delta(farther,curve));
@@ -1012,6 +1021,11 @@ void fragment(){
 		float width=perspective?max(1.,px*8./max(8.,edge_z)):round(px);
 		if(dot(gradient,frontier)>.15*nearest_step)frontier=normalize(gradient);
 		if(street_ink && perspective){
+			// A depth break in distant haze must not draw the square end
+			// of the terrain. Convert optical depth to radial metres so
+			// the edge softens equally at the corners of a wide view.
+			vec2 sky_ray=(SCREEN_UV-.5)*cone;
+			line*=1.-smoothstep(360.*360.,460.*460.,edge_z*edge_z*(1.+dot(sky_ray,sky_ray)));
 			float pitch_m=edge_z*cone.y*texel.y;
 			line*=smoothstep(.13,.24,depth_delta(farther,curve)-pitch_m*3.);
 			vec2 near_coeff=coeff/(1.+nearest_step*coeff.y);

@@ -19,7 +19,7 @@ func stream(city,at:Vector2,incremental:bool) -> void:
 			if area.has_point(old):continue
 			if live[old]:
 				city.buildings.erase(live[old])
-				live[old].queue_free()
+				city.retire_visual(live[old])
 			live.erase(old)
 		for z in range(area.position.y,area.end.y):
 			for x in range(area.position.x,area.end.x):

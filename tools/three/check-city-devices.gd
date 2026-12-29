@@ -208,16 +208,20 @@ func run() -> void:
 				assert(not model.has_node("InUse"))
 				var anchor:=Node3D.new()
 				var actor:=Node3D.new()
+				var tag:=Label3D.new()
 				city.add_child(anchor)
 				anchor.add_child(actor)
-				var peer:={"node":anchor,"body":actor,"style":{},"target":host.player,"target_height":city.gallery,"home_pose":pose.homePose}
+				anchor.add_child(tag)
+				tag.visible=shower
+				var peer:={"node":anchor,"tag":tag,"body":actor,"style":{},"target":host.player,"target_height":city.gallery,"home_pose":pose.homePose}
 				assert(use.show_peer(peer,.016) and not actor.visible)
+				assert(not tag.visible)
 				assert(peer.washing.cover.bars.size()==2 and peer.washing.cover.water==shower)
 				assert(use.hint().contains("in use"))
 				use.use("")
 				assert(not model.has_node("InUse") and not use.active())
 				use.end_wash(peer)
-				assert(actor.visible and not peer.has("washing"))
+				assert(actor.visible and tag.visible==shower and not peer.has("washing"))
 				assert(not use.washing_here(model))
 				anchor.free()
 		await process_frame

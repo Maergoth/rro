@@ -209,6 +209,7 @@ vec3 tower_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys,float dayli
 	if (front) lit*=smoothstep(1.45,1.86,abs(x-offset));
 	vec3 glass=mix(vec3(.069,.105,.136),vec3(.30,.43,.54),daylight);
 	glass+=lit*mix(vec3(.71,.55,.31),vec3(.45,.54,.61),room*room);
+	if(front) glass+=landing_wash(y*2.65,daylight)*(1.-smoothstep(1.45,1.86,abs(x-offset)));
 	float cap=smoothstep(floors-aa.y,floors+aa.y,y);
 	return mix(mix(wall,glass,pane),light*vec3(.32,.36,.41),cap);
 }
@@ -267,6 +268,13 @@ void fragment() {
 		color=mix(color,light*vec3(.32,.33,.39),step(.96,uv.y));
 	}
 	if (!OUTPUT_IS_SRGB) color=pow(max(color,vec3(0.)),vec3(2.2));
-	float fog=smoothstep(.075,1.,length(VERTEX)/max(1.,visibility_km*1000.));
+	float metres=length(VERTEX);
+	float fog=smoothstep(.075,1.,metres/max(1.,visibility_km*1000.));
+	// The far street dissolves under its low roofs. Preserve high windows,
+	// mechanical crowns and the depth of the skyline above this layer.
+	if(levels>=64. || (levels>.5 && fract(levels)>0.)){
+		float height=levels>=64. ? 0. : (relative.y+.5)*floor(levels)*2.65;
+		fog=mix(fog,1.,survey_haze(metres)*(1.-smoothstep(0.,19.,height)));
+	}
 	ALBEDO=mix(color,horizon,fog);
 }

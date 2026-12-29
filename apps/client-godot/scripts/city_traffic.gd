@@ -7,7 +7,8 @@ const Vehicle=preload("res://scripts/city_vehicle.gd")
 const Activity=preload("res://scripts/commute_activity.gd")
 const Residents=preload("res://scripts/city_residents.gd")
 const Art=preload("res://scripts/vehicle_art.gd")
-const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
+const Look=preload("res://runtime3d/look_render.gd")
+const ArtImport=Look.ArtImport
 const RADIUS:=205.
 const LANE:=1.95
 const TURN:=5.
@@ -31,6 +32,9 @@ var cars:={}
 var junctions:={}
 var junction_exits:={}
 var fleet:Array[Dictionary]=[]
+var templates:={}
+var imports:=0
+var reused:=0
 var time:=0.
 var refresh:=0.
 var pending:ArtImport
@@ -285,11 +289,22 @@ func serve(record:Dictionary,seconds:float,span:float) -> void:
 		if p.distance_to(city.player)>RADIUS:return
 		var spec:Dictionary=fleet[hash(record.identity)%fleet.size()]
 		var size:=Vector2(spec.length,spec.width)
-		if not clear_spawn(p,size):
-			if phase>=0.:record.delay+=span
-			return
+		var pace:=path.speed
+		if not clear_spawn(p,size,path.heading(d)):
+			# A late observer can see a scheduled position inside the
+			# driver. Recover only the unambiguous same-lane queue pose.
+			var behind:=queue_offset(p,path.heading(d),size)
+			if behind<=0. or behind>progress*path.speed:
+				if phase>=0.:record.delay+=span
+				return
+			d=fposmod(d-behind,path.length)
+			p=path.sample(d)
+			if not clear_spawn(p,size,path.heading(d)):
+				record.delay+=span
+				return
+			pace=0.
 		car={"id":key,"path":path,"spec":spec,"span":size,"d":d,"point":p,
-			"dir":path.heading(d),"pace":path.speed,"speed":path.speed,"phase":0.,
+			"dir":path.heading(d),"pace":pace,"speed":pace,"phase":0.,
 			"braking":false,"brake_hold":0.}
 		cars[key]=car
 	if car.path!=path:return
@@ -337,7 +352,7 @@ func populate(at:Vector2) -> void:
 	for id in cars.keys():
 		var car:Dictionary=cars[id]
 		if at.distance_to(car.point)<=RADIUS+45.:continue
-		if car.has("node"):car.node.queue_free()
+		if car.has("node"):city.district.retire_visual(car.node)
 		cars.erase(id)
 	# Only evaluate slots whose current edge can be within the visible
 	# neighbourhood. Remote districts have no active agents or timers.
@@ -372,16 +387,50 @@ static func obstacle_point(peer:Dictionary) -> Vector2:
 static func obstacle_yaw(peer:Dictionary) -> float:
 	return peer.yaw if peer.get("halted",false) else peer.heading
 
-func clear_spawn(p:Vector2,span:Vector2) -> bool:
+# A scheduled carpool may already be waiting at the bumper of a
+# stopped driver when an observer joins. Only allow that same-lane
+# pose if a plane perpendicular to the lane separates both bodies.
+# Project both dimensions of the other car in case it is slightly turned.
+static func queued_behind(delta:Vector2,heading:Vector2,span:Vector2,other:Vector2,size:Vector2) -> bool:
+	var alignment:=heading.dot(other)
+	if alignment<.98 or absf(delta.cross(heading))>.45:return false
+	var rear:float=(size.x*alignment+size.y*absf(heading.cross(other)))*.5
+	return delta.dot(heading)>=span.x*.5+rear+.10
+
+static func rear_offset(delta:Vector2,heading:Vector2,span:Vector2,other:Vector2,size:Vector2) -> float:
+	# Full length along an almost parallel lane, with a 15 cm gap.
+	if heading.dot(other)<.98 or absf(delta.cross(heading))>.45:return 0.
+	var along:=delta.dot(heading)
+	var half:=(span.x+size.x)*.5
+	if along<0. or along>=half:return 0.
+	return half+.15-along
+
+func queue_offset(p:Vector2,heading:Vector2,span:Vector2) -> float:
+	if city.car and city.car.driver and absf(city.car.speed)<=.05:
+		var offset:=rear_offset(city.car.center-p,heading,span,city.car.direction(),city.car.size)
+		if offset>0.:return offset
+	for g:Dictionary in city.peers.others.values():
+		if g.mode=="car" and g.get("halted",false) and g.has("size"):
+			var shift:=rear_offset(obstacle_point(g)-p,heading,span,Vector2.UP.rotated(-obstacle_yaw(g)),Vector2(g.size.z,g.size.x))
+			if shift>0.:return shift
+	return 0.
+
+func clear_spawn(p:Vector2,span:Vector2,heading:=Vector2.ZERO) -> bool:
 	var radius_squared:=(span.x+1.)*(span.x+1.)
-	if p.distance_squared_to(city.player)<radius_squared:return false
-	if city.car and p.distance_squared_to(city.car.center)<radius_squared:return false
+	var driver:bool=city.car and city.car.driver
+	if (not driver or heading==Vector2.ZERO) and p.distance_squared_to(city.player)<radius_squared:return false
+	if city.car and p.distance_squared_to(city.car.center)<radius_squared:
+		if not driver or absf(city.car.speed)>.05 or not queued_behind(city.car.center-p,heading,span,city.car.direction(),city.car.size):return false
 	# The observer must leave the same gap as the driver when admitting a car.
 	var peers=city.get("peers")
 	if peers:
 		for key in peers.others:
 			var peer:Dictionary=peers.others[key]
-			if (peer.mode=="foot" or peer.mode=="car") and p.distance_squared_to(obstacle_point(peer))<radius_squared:return false
+			if peer.mode not in ["foot","car"]:continue
+			var delta:=obstacle_point(peer)-p
+			if delta.length_squared()>=radius_squared:continue
+			if peer.mode!="car" or not peer.get("halted",false) or not peer.has("size"):return false
+			if not queued_behind(delta,heading,span,Vector2.UP.rotated(-obstacle_yaw(peer)),Vector2(peer.size.z,peer.size.x)):return false
 	for key in cars:
 		if p.distance_squared_to(cars[key].point)<radius_squared:return false
 	return true
@@ -396,11 +445,17 @@ func build_step() -> void:
 				nearest=dist
 				loading=car
 		if not loading:return
-		pending=ArtImport.new(Art.path(loading.spec.code,loading.spec.trim))
-		task=WorkerThreadPool.add_task(pending.parse,false,"City traffic")
-	if not WorkerThreadPool.is_task_completed(task):return
-	WorkerThreadPool.wait_for_task_completion(task)
-	task=-1
+		var path:=Art.path(loading.spec.code,loading.spec.trim)
+		if templates.has(Look.vehicle_key(path,loading.spec.trim)):
+			reused+=1
+		else:
+			pending=ArtImport.new(path)
+			task=WorkerThreadPool.add_task(pending.parse,false,"City traffic")
+			imports+=1
+	if task>=0:
+		if not WorkerThreadPool.is_task_completed(task):return
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
 	var car:=loading
 	loading={}
 	if not is_same(cars.get(car.id),car):
@@ -408,7 +463,7 @@ func build_step() -> void:
 		return
 	var renderer=city.peers.renderer()
 	var root:=Node3D.new()
-	var model:=Art.instance(renderer,car.spec.code,car.spec.trim,pending,hash(car.id))
+	var model:=Art.instance(renderer,car.spec.code,car.spec.trim,pending,hash(car.id),templates)
 	pending=null
 	model.rotation.y=PI*.5
 	model.position.y=.027

@@ -292,6 +292,14 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	else:capture()
 
 func build_district(data:Dictionary) -> void:
+	# Overlap the first four vehicle effects with world setup. This
+	# synchronous loading section has no yields or early returns.
+	const CarAudio=preload("res://scripts/car_audio.gd")
+	var mixer=get_tree().get_first_node_in_group("rro_audio")
+	var samples:={}
+	var audio_job:=-1
+	if mixer and not mixer.library.has(CarAudio.HORN):
+		audio_job=WorkerThreadPool.add_task(CarAudio.synthesize.bind(samples),false,"Vehicle effects")
 	revision=data.revision
 	district=Neighborhood.new()
 	view.add_child(district)
@@ -311,6 +319,9 @@ func build_district(data:Dictionary) -> void:
 	parcels=district.parcels.parcels
 	for lot:Dictionary in parcels.values():add_sign(lot)
 	sync_homes(data.get("homes",[]))
+	if audio_job>=0:
+		WorkerThreadPool.wait_for_task_completion(audio_job)
+		CarAudio.install(mixer.library,samples)
 
 func build_activity(data:Dictionary) -> void:
 	# The street still needs its single contact/ink pass when arriving on foot.
@@ -366,8 +377,48 @@ func _prime_servings() -> void:
 	ice.mesh=room.bar_art._cubes(1)
 	ice.position=Vector3(.21,.035,.12)
 	target.add_child(ice)
+	_prime_rig(target,vehicle_renderer,room.renderer)
+	_prime_trim(preview)
 	district.parcels.prime_home(district,preview,room)
 	RenderingServer.frame_post_draw.connect(target.queue_free,CONNECT_ONE_SHOT)
+
+# Submit one vent slider and one pane. The opaque trim and windscreen
+# use different formats. No cabin, mirror or second viewport is needed.
+static func _prime_trim(preview:Node3D) -> void:
+	const Cabin=preload("res://scripts/car_cabin.gd")
+	const Trim=preload("res://scripts/car_trim.gd")
+	const Normals=preload("res://runtime3d/normal_pages.gd")
+	var trim:=Trim.new()
+	trim.plate(Vector3.ZERO,.036,.009,.011,Cabin.STEEL)
+	var steel:=ShaderMaterial.new()
+	steel.shader=Trim.MATERIAL
+	Normals.bind(steel,Normals.TRIM)
+	var slider:=trim.build(preview,steel,"VentSlider")
+	slider.position=Vector3(-.086,.067,-.32)
+	var pane:=Cabin.fixed_glass(PackedVector3Array([
+		Vector3(-.04,0.,0.),Vector3(.04,0.,0.),Vector3(.038,.03,.01),Vector3(-.038,.03,.01)]),
+		PackedInt32Array([0,1,2,0,2,3]))
+	pane.position=Vector3(-.086,.055,-.30)
+	preview.add_child(pane)
+
+# The first skinned street material can halt an invitation or a walk.
+# Use the same single-draw target as the plate. Share just the neutral
+# cut between room and street, never a live skeleton or its dye overrides.
+static func _prime_rig(target:Node,street:Look,room:Look) -> void:
+	const Actor=preload("res://runtime3d/wardrobe.gd")
+	var path:=Actor.PATH%"person"
+	if not street.wardrobe_templates.has(path) and room.wardrobe_templates.has(path):
+		street.wardrobe_templates[path]=room.wardrobe_templates[path]
+	var actor:=Actor.new()
+	var first:=street.contours.size()
+	actor.setup(street.load_art)
+	street.contours.resize(first)
+	if not room.wardrobe_templates.has(path) and street.wardrobe_templates.has(path):
+		room.wardrobe_templates[path]=street.wardrobe_templates[path]
+	actor.position=Vector3(.092,0.,0.)
+	actor.scale=Vector3.ONE*.065
+	actor.tree_exiting.connect(Peers.discard_partial.bind(actor),CONNECT_ONE_SHOT)
+	target.add_child(actor)
 
 func finish_report() -> void:
 	game.career_view.queue_free()
@@ -397,10 +448,13 @@ func route_to(stop:Dictionary) -> void:
 		return
 	for home:Dictionary in homes:
 		if not home.accessible:continue
-		if id!=home.siteId and (not stop.get("ownerId") or stop.ownerId!=home.ownerId):continue
+		if id!=home.siteId and stop.get("siteId")!=home.siteId and (not stop.get("ownerId") or stop.ownerId!=home.ownerId):continue
 		var parcel:Dictionary=parcels[int(home.lot)]
-		if parcel.width>100.:destination=directions.property_stop(district,parcel,home)
-		else:destination={"id":parcel.id,"x":parcel.sign[0],"z":parcel.sign[1],"name":"My home" if home.get("mine") else "Home","address":parcel.address}
+		destination=directions.property_stop(district,parcel,home)
+		return
+	if stop.get("siteId"):
+		destination={}
+		tell("This home is no longer available. Choose another stop in Maps.")
 		return
 	for listing:Dictionary in commercial:
 		if id!=listing.id:continue
@@ -432,6 +486,10 @@ func surface_at(point:Vector2,height:float) -> float:
 
 func sync_homes(list:Array) -> void:
 	homes=list
+	if destination.get("siteId") and destination.get("kind")=="home":
+		var site_id:String=destination.siteId
+		if not homes.any(func(h:Dictionary):return h.get("siteId")==site_id and h.get("accessible",false)):
+			destination={}
 	var previous:String=owned.get("id","")
 	owned={}
 	for home:Dictionary in homes:
@@ -793,6 +851,9 @@ func start_tour(data:Dictionary) -> void:
 		tell("Follow the driveway to the front door. Return to the sign to move in.",6.)
 	elif data.home.get("apartmentFloor"):
 		toured={"lot":selected.lot,"floor":data.home.apartmentFloor}
+		destination=directions.property_stop(district,selected,{"apartmentFloor":toured.floor})
+		destination.tour=true
+		destination.name="Tour  ·  Unit %d01"%(int(toured.floor)+1)
 		tell("Take the shared stairs to unit %d01. Return to the sign to move in."%(int(toured.floor)+1),6.)
 	else:tell("Follow the path and walk through the front door. Return to the sign to move in.",6.)
 
@@ -1008,5 +1069,20 @@ func update_hud(dt:float) -> void:
 	if not on_property() and not furniture.active() and not stops.refuel.busy_hands() and service.owned_site():
 		if hint.text:hint.text+="        "
 		hint.text+=Bindings.hint("B    Build restaurant")
-	if destination and player.distance_to(Vector2(destination.x,destination.z))<2.5:destination={}
-	guide.text=directions.guide(player,car.yaw if driving() else aim,destination,driving()) if destination else ""
+	guide.text=route_guide()
+
+func route_guide() -> String:
+	if not destination:return ""
+	if destination.get("apartmentFloor") and destination.get("building"):
+		if not driving():
+			var cue:=directions.stair_guide(district,player,destination)
+			if cue=="reached":
+				if destination.get("tour"):
+					tell("Unit %d01    ·    Return to the sale sign to move in."%(destination.apartmentFloor+1),5.)
+				destination={}
+				return ""
+			if cue:return cue
+	elif player.distance_to(Vector2(destination.x,destination.z))<2.5:
+		destination={}
+		return ""
+	return directions.guide(player,car.yaw if driving() else aim,destination,driving())

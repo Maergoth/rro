@@ -14,6 +14,7 @@ func run() -> void:
 	var renderer:=Renderer.new()
 	root.add_child(renderer)
 	renderer.shaders(false,false,true)
+	check_warmup()
 	await check_interruptions(renderer)
 	await check_trim(renderer)
 	var driver:=Actor.new()
@@ -61,6 +62,79 @@ func run() -> void:
 	assert(stripped>=3)
 	print("Checked ",modules.size()," outfit modules, ",stripped," stripped meshes and two sets of local dyes.")
 	quit()
+
+class Listener extends Node:
+	var library:={}
+	var heard:Array[String]=[]
+	func play_effect(key:String) -> void:
+		assert(library.has(key))
+		heard.append(key)
+
+func check_effects() -> void:
+	const Effects=preload("res://scripts/car_audio.gd")
+	var listener:=Listener.new()
+	root.add_child(listener)
+	listener.add_to_group("rro_audio")
+	var audio:=Effects.new()
+	root.add_child(audio)
+	var samples:={}
+	var job:=WorkerThreadPool.add_task(Effects.synthesize.bind(samples))
+	var start:=Time.get_ticks_usec()
+	audio.setup()
+	var first:=Time.get_ticks_usec()-start
+	WorkerThreadPool.wait_for_task_completion(job)
+	var original:=listener.library.duplicate()
+	listener.library.clear()
+	start=Time.get_ticks_usec()
+	Effects.install(listener.library,samples)
+	var install:=Time.get_ticks_usec()-start
+	var warmed:=listener.library.duplicate()
+	start=Time.get_ticks_usec()
+	audio.setup()
+	var repeat:=Time.get_ticks_usec()-start
+	assert(warmed.size()==4 and warmed==listener.library)
+	for key in warmed:
+		assert(warmed[key].data==original[key].data and warmed[key].mix_rate==Effects.RATE)
+	audio.door(true)
+	audio.click()
+	audio.door(false)
+	audio.last_horn=-1000
+	audio.horn()
+	assert(listener.heard==[Effects.OPEN,Effects.CLICK,Effects.SHUT,Effects.HORN])
+	print("Vehicle effects, standalone / worker install / boarding us ",[first,install,repeat])
+	audio.free()
+	listener.free()
+
+func check_warmup() -> void:
+	check_effects()
+	var room:=Renderer.new()
+	var path:=Actor.PATH%"person"
+	var template:PackedScene
+	for i in 2:
+		var street:=Renderer.new()
+		root.add_child(street)
+		street.shaders(false,false,true)
+		var target:=Node3D.new()
+		root.add_child(target)
+		preload("res://scripts/city_play.gd")._prime_rig(target,street,room)
+		if not template:template=street.wardrobe_templates[path]
+		assert(street.wardrobe_templates[path]==template and room.wardrobe_templates[path]==template)
+		assert(street.contours.is_empty() and target.get_child_count()==1)
+		var retired:WeakRef=weakref(target.get_child(0))
+		preload("res://scripts/city_play.gd")._prime_trim(target)
+		var slider:MeshInstance3D=target.get_node("VentSlider")
+		assert(slider.material_override.shader==preload("res://scripts/car_trim.gdshader"))
+		assert(slider.mesh.surface_get_format(0)&Mesh.ARRAY_FORMAT_COLOR)
+		var pane:MeshInstance3D=target.get_node("FixedPanes")
+		assert(pane.mesh.surface_get_array_index_len(0)==6)
+		assert(pane.material_override.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
+		assert(pane.material_override.cull_mode==BaseMaterial3D.CULL_DISABLED)
+		assert(target.get_child_count()==3)
+		target.free()
+		assert(not retired.get_ref() and not is_instance_valid(slider) and not is_instance_valid(pane))
+		street.free()
+	room.free()
+	print("One shared rig template, no live preview actor, trim or glass.")
 
 func check_interruptions(renderer) -> void:
 	var city:={"vehicle_renderer":renderer,"game":{"bootstrap":{"character":{}}}}

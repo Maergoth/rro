@@ -139,6 +139,21 @@ Run `node tools/three/check-home-pair.mjs --fixtures` with the same local setup.
 | 151 Danneel Street | laundry | The guest started and paused a wash upstairs, walked through the bedroom doorway and opened the dresser. The host's fixtures stayed idle. The guest rejoined upstairs with the drawer closed and the washer idle. |
 | 151 Danneel Street | bath | After installing a Brook bath, the visitor filled it and soaked. The host saw the covers and an occupied prompt. A second tap could no longer start a fill under the visitor. The host filled and used the bath after reconnect. |
 
+Use `node tools/three/check-home-pair.mjs --fixtures --offline=guest` and repeat with `--offline=host` to keep one process offline until the other player has claimed the fixture. Each invocation checks the Danneel bath and Shiro shower. Append `us-gulf-coast` or `jp-kanto` for a single address.
+
+In the first Shiro run the guest disappeared after six seconds without a position report. The owner saw an available shower and still got “That fixture is in use.” The city keeps a seat, shower or bath reserved for eight seconds. The local observer now waits for the same deadline on those activities. A fresh standing pose or a roster that removes that person supersedes the deadline. Ordinary walkers keep the shorter timeout. The indoor name label stays hidden when the temporary washing actor gives way to the dressed pedestrian.
+
+Both roles passed on a loopback server using development scripts and the Godot 4.4.1 executable from 44.1. The observer pressed the interaction key again after 6.25 seconds of silence. The prompt stayed occupied and the tap could not run. Both privacy panels remained visible in the scene tree until the actor disappeared. The checks also confirmed that the actor, panels and water were gone before the observer took the fixture. Times below start at process termination, partway through the last heartbeat interval.
+
+| Address | Player disconnected | Frames observed with both panels | Time until release |
+| --- | --- | ---: | ---: |
+| 151 Danneel Street | Owner | 449 | 7.534 s |
+| 151 Danneel Street | Key holder | 446 | 7.531 s |
+| 17 Shiro Way | Owner | 438 | 7.460 s |
+| 17 Shiro Way | Key holder | 451 | 7.621 s |
+
+In each case the server confirmed the second occupant while the first process was still offline. The returning player stood beside the occupied fixture, could not interrupt it, and saw the dressed character again on receipt of the standing report. The regional device and walker animation checks covered label restoration, ordinary pedestrian expiry, seated occupants and immediate removal by a fresh roster. These were headless checks. Confirm the camera view and coverage on two updated installations.
+
 The studio previously had a refrigerator and burner without a serving surface. A one-metre counter now sits end-on beside the computer desk. `node tools/three/build-city-world.mjs --check` verified the generated catalog for 13 regions. The survey revision stayed `48be5cd719e91b2f`. Existing fitted studios receive the extra deed fixture on a server upgrade only when the saved layout exactly matches the old stock design and there is inventory space. The migration test in `tests/city-housing.test.mjs` checks unchanged storage, existing IDs, edits, a full inventory and repeated startup. A player with a custom layout can place a counter or table without changing the rest of the home.
 
 Run `node tools/three/check-home-entry.mjs --rooms` for the camera checks. With explicit approval and `GODOT_VULKAN` set, add `--render` for the isolated room captures. The follow-up Vulkan review showed the counter clear of the entry at 17 Shiro Way and the shower visible past the vanity. At 151 Danneel Street the wood floor stayed continuous in the bedroom and the stair landing remained visible by day and at night. The upstairs reading lamps cast warm pools of light after dark. The edited bath and toilet fit closely together. The installed client, surrounding buildings, moving occupants and the observer's view of privacy coverage during a connection loss still need review.

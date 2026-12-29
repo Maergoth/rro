@@ -23,3 +23,20 @@ float tower_address(float across, float bottom) {
 float tower_room(float address, vec2 bay) {
 	return fract(address+bay.x*.413+bay.y*.769+bay.x*bay.x*.057);
 }
+
+// The survey has three 160 m tiles beyond the current tile in every
+// direction. Only the distant ground layer disappears before that edge.
+// Leave the street and its detailed buildings under the weather alone.
+float survey_haze(float metres) {
+	return smoothstep(305.,462.,metres);
+}
+
+// A sconce above the plaque washes the public stair. Keep the slab
+// shadow on the half landing and the warmth under the next turn.
+vec3 landing_wash(float height_m,float daylight){
+	// The lamp sits 2.03 m over each floor. Measure from the nearest
+	// lamp across the floor boundary so there is no hard line on glass.
+	float offset=abs(mod(height_m-2.03+1.325,2.65)-1.325);
+	float wash=1.-smoothstep(.03,1.31,offset);
+	return vec3(.29,.182,.082)*(.09+.91*wash)*(.08+.92*(1.-smoothstep(.08,.81,daylight)));
+}

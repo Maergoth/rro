@@ -10,8 +10,8 @@ static func path(code:String,index:int) -> String:
 	var single:=BASE+code+"-V"+str(index)+".bin"
 	return single if FileAccess.file_exists(single) else BASE+code+".bin"
 
-static func instance(renderer,code:String,index:int,parsed=null,paint_seed:=0) -> Node3D:
-	var model:Node3D=renderer.load_art(path(code,index),0,parsed,index)
+static func instance(renderer,code:String,index:int,parsed=null,paint_seed:=0,traffic:Variant=null) -> Node3D:
+	var model:Node3D=renderer.load_art(path(code,index),0,parsed,index,traffic)
 	preload("res://scripts/street_radiance.gd").caster(model)
 	var key:=code+"-V"+str(index)
 	var profile:=Coach.for_car(key)

@@ -221,6 +221,9 @@ func bodywork(t,model:Node3D) -> void:
 			points.append_array([Vector3(x,.96,PILLAR_Z),Vector3(x,.96,hatch),
 				Vector3(x-s*.055,roof,liner),Vector3(x-s*.03,roof,PILLAR_Z)])
 			for i in [0,1,2,0,2,3]:indices.append(start+i)
+	add_child(fixed_glass(points,indices))
+
+static func fixed_glass(points:PackedVector3Array,indices:PackedInt32Array) -> MeshInstance3D:
 	var arrays:=[]
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=points
@@ -232,7 +235,7 @@ func bodywork(t,model:Node3D) -> void:
 	screen.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	screen.layers=Mirrors.MAIN_ONLY
 	screen.material_override=window_tint(Color("8ab3c713"))
-	add_child(screen)
+	return screen
 
 func seat(t,x:float) -> void:
 	t.place(Vector3(x,0.,.34))
@@ -528,7 +531,7 @@ func build_door(i:int) -> void:
 	door.add_child(pane)
 	windows.append(pane)
 
-func window_tint(color:Color) -> StandardMaterial3D:
+static func window_tint(color:Color) -> StandardMaterial3D:
 	var tint:=StandardMaterial3D.new()
 	tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA

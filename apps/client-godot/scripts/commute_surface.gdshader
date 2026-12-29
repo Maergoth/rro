@@ -3,10 +3,10 @@ render_mode ambient_light_disabled, specular_disabled, fog_disabled;
 #include "res://scripts/outdoor_detail.gdshaderinc"
 #include "res://scripts/street_shadows.gdshaderinc"
 #include "res://scripts/street_radiance.gdshaderinc"
+#include "res://scripts/street_transition.gdshaderinc"
 #include "res://scripts/street_residences.gdshaderinc"
 #include "res://scripts/forecourt_light.gdshaderinc"
 #include "res://scripts/street_arbor.gdshaderinc"
-#include "res://scripts/street_transition.gdshaderinc"
 
 // One material for the entire district. Red stores terrain overrides, green
 // the surveyed street arms, blue arterials and alpha the active junctions.
@@ -78,6 +78,11 @@ void vertex() {
 			saved_floor=vec3(((along ? VERTEX.x : VERTEX.z)+.5)*bays,(VERTEX.y+.5)*levels,
 				dot(MODEL_MATRIX[3].xz,vec2(.071,.31)));
 		}
+	}else if(COLOR.a>206.5/255. && COLOR.a<208.5/255.){
+		// Local metres in the public stair. Both faces share the same
+		// landing heights even on translated or quarter-turned lots.
+		saved_floor=vec3(VERTEX.x*NORMAL.z*length(MODEL_MATRIX[0].xyz),
+			(VERTEX.y+.5)*length(MODEL_MATRIX[1].xyz),abs(NORMAL.z));
 	}else if(COLOR.a>222.5/255. && COLOR.a<223.5/255.){
 		// Four brushed doors per full row, with an exact partial row
 		// for the last flats. The recess follows the street rotation.
@@ -221,7 +226,8 @@ void fragment() {
 	bool sash=skin==233 || skin==234 || skin==241 || skin==242;
 	bool city_pane=((skin>=218 && skin<=222) || (skin>=229 && skin<=231)) && abs(n.y)<.5;
 	bool exhibit=skin>=225 && skin<=228 && saved_floor.z>.5;
-	bool house_pane=skin==214 || skin==215 || sash || city_pane || exhibit;
+	bool lantern=(skin==207 || skin==208) && saved_floor.z>.5;
+	bool house_pane=skin==214 || skin==215 || sash || city_pane || exhibit || lantern;
 	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
 	if(skin==236)kind=6; // sawn sandstone
 	if(skin==237)kind=9; // folded zinc
@@ -618,6 +624,9 @@ void fragment() {
 		}else if(exhibit){
 			lit=street_case(skin-225,saved_floor.xy,view_dir,n,reflection,day,grazing,base);
 			direct*=.046;
+		}else if(lantern){
+			lit=stair_glass(saved_floor.xy,skin==208,reflected,n,reflection,day,grazing,base);
+			direct*=.067;
 		}else if(sash){
 			vec2 pane=skin>=241?saved_floor.xy*vec2(1.19*sign(n.z),1.527):saved_floor.xy;
 			lit=sash_glass(world,pane,n,eye,day,skin==234 || skin==242,reflection,base);
@@ -677,7 +686,9 @@ void fragment() {
 		lit=pow(max(lit,vec3(0.)),vec3(2.2));
 		direct=full-lit;
 	}
-	float fog=smoothstep(.075,1.,length(VERTEX)/max(1.,visibility_km*1000.));
+	float metres=length(VERTEX);
+	float fog=smoothstep(.075,1.,metres/max(1.,visibility_km*1000.));
+	if(ground && atlas_ground) fog=mix(fog,1.,survey_haze(metres));
 	EMISSION=mix(lit,horizon,fog);
 	ALBEDO=direct*(1.-fog);
 	SPECULAR=.78*water_coat;

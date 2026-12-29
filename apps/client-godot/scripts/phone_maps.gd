@@ -141,7 +141,7 @@ func _city_map() -> void:
 	for home:Dictionary in city.homes:
 		claimed[int(home.lot)]=int(claimed.get(int(home.lot),0))+1
 		var site:Dictionary=city.parcels.get(int(home.lot),{})
-		if site and site.width>100. and (home.get("accessible") or site.model=="manor"):
+		if site and (home.get("mine") or (site.width>100. and (home.get("accessible") or site.model=="manor"))):
 			places.push_front(city.directions.property_stop(survey,site,home))
 	for parcel:Dictionary in city.parcels.values():
 		var kind:String=parcel.model
@@ -150,8 +150,6 @@ func _city_map() -> void:
 		var available:=count<(int(parcel.stories)-1 if kind=="studio" else 1)
 		if available:title+=" for sale"
 		var item:={"id":parcel.id,"name":title,"kind":kind,"address":parcel.address,"x":parcel.sign[0],"z":parcel.sign[1]}
-		if city.owned.get("id")==parcel.id and parcel.width<=100.:
-			places.push_front(item.merged({"name":"My home","kind":"home"},true))
 		if available and kind=="manor":places.append(city.directions.property_stop(survey,parcel))
 		if available:city_parcels.append(item)
 		elif city.owned.get("id")!=parcel.id:
@@ -316,7 +314,7 @@ func _select(place:Dictionary) -> void:
 	host.notice.text=place.name+"   "+place.get("address","")
 	if city:
 		preview=city.directions.path(source,center,not city is IndoorMap and city.driving())
-		cancel_route=not city.destination.is_empty() and center==Vector2(city.destination.x,city.destination.z)
+		cancel_route=not city.destination.is_empty() and center==Vector2(city.destination.x,city.destination.z) and city.destination.get("apartmentFloor",0)==place.get("apartmentFloor",0)
 		if preview:
 			var bounds:=Rect2(source,Vector2.ZERO)
 			for p in preview:bounds=bounds.expand(p)
@@ -345,7 +343,9 @@ func _go() -> void:
 		host.phone.refresh()
 		return
 	city.service.visit={}
-	city.destination={} if cancel_route else chosen
+	if cancel_route:city.destination={}
+	elif chosen.get("siteId"):city.route_to(chosen)
+	else:city.destination=chosen
 	host.close()
 
 static func scale_length(factor:float) -> float:

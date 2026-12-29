@@ -105,6 +105,18 @@ func passing(diners:Diners) -> void:
 	check(not diners._yield_step(room,guest,corner,corner+Vector3.FORWARD*.15),"Neither overlapping walker could move")
 	diners.guests.clear()
 	check(not diners._yield_step(room,guest,foot,next),"Empty flight is blocked")
+	# The queue continues into the adjoining flat aisle. Reserve a
+	# whole square on a perpendicular turn and leave parallel rows free.
+	var merge:=Vector3(3.25,3.,1.25)
+	check(diners.merge_stops.has(merge) and not diners.stair_stops.has(merge),"Unprotected turn after the landing")
+	var leader:=merge+Vector3.BACK*.4
+	var follower:=merge+Vector3.RIGHT*.6
+	check(is_inf(diners.aisle_clearance(leader,merge,follower,Vector3.LEFT,false)),"Leader blocked at merge")
+	check(is_equal_approx(diners.aisle_clearance(follower,merge,leader,Vector3.FORWARD,true),.1),"Crossing cuts into a reserved cell")
+	check(is_inf(diners.aisle_clearance(follower,merge,merge+Vector3.BACK*.5,Vector3.LEFT,false)),"Adjacent aisle blocked")
+	follower=merge+Vector3.RIGHT*.4
+	check(diners.aisle_clearance(follower,merge,leader,Vector3.FORWARD,false)==0.,"No tie breaker on a simultaneous approach")
+	check(is_inf(diners.aisle_clearance(follower,merge,leader,Vector3.FORWARD,true)),"Both walkers waiting for priority")
 	# A coworker walks against the server clock and may catch the last
 	# departing guest before both reach the bottom of the flight.
 	var lane:=center+Vector3.RIGHT*diners.OUTER_LANE

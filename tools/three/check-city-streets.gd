@@ -52,6 +52,9 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 	var warmup:=9 if config.render else 1
 	if play:warmup=90 if name=="spawn" else 20
 	var walks:={}
+	var milestones:=[]
+	var clock:=Time.get_ticks_usec()
+	var count:=0
 	for i in warmup:
 		district.stream(p)
 		if play:
@@ -61,6 +64,13 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 			var start:=Time.get_ticks_usec()
 			play.walkers.step(.03)
 			var elapsed:=Time.get_ticks_usec()-start
+			if name in ["spawn","street-day"]:
+				var shown:=0
+				for resident:Dictionary in people.others.values():
+					if resident.has("body"):shown+=1
+				if count!=shown:
+					milestones.append([i+1,Time.get_ticks_usec()-clock,shown])
+					count=shown
 			if not walks.has(stage):walks[stage]=[]
 			walks[stage].append(elapsed)
 		district.tick(p,.03,camera)
@@ -69,7 +79,18 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 		"time":district.clock.localTime,"daylight":district.daylight.daylight,"rain":district.daylight.rain}
 	if play:
 		frames[name].walk_us=walks
+		frames[name].walk_elapsed_us=Time.get_ticks_usec()-clock
+		if name in ["spawn","street-day"]:
+			frames[name].walk_ready=milestones
+			var trace:=play.walkers.people.clothing_trace
+			frames[name].outfit_us=trace.cuts
+			trace.cuts=[]
+			if name=="street-day":trace.clear()
 		frames[name].cars=play.traffic.cars.values().filter(func(c):return c.has("node")).size()
+		frames[name].traffic_imports=play.traffic.imports
+		frames[name].traffic_reuse=play.traffic.reused
+		frames[name].traffic_templates=play.traffic.templates.size()
+		assert(play.traffic.templates.size()<=play.traffic.fleet.size())
 		frames[name].pedestrians=play.walkers.visible.size()
 		# This counts camera candidates only. Buildings and passing cars
 		# can still obscure them, which must be checked in the actual PNG.
@@ -212,15 +233,21 @@ func walk_tokyo(phase:String) -> void:
 		for q:Vector2 in [Vector2(-.77,.85),Vector2(-.77,stair.TURN+.66),Vector2(.77,stair.TURN+.66),Vector2(.77,.85),Vector2(0.,.85)]:
 			course.append(district.flat(block.transform*district.world(stair.point(q.x,q.y))))
 	var height:=block.position.y+levels*stair.Facade.STOREY
+	play.destination=play.directions.property_stop(district,lot,{"apartmentFloor":levels,"mine":true})
+	assert(Vector2(play.destination.x,play.destination.z)==course[2])
 	await follow(course)
+	assert(not play.destination,"Apartment directions did not finish at unit 501")
 	assert(absf(district.gallery-height)<.02 and stair.end_flight>levels)
 	var look:=district.flat(block.transform*district.world(stair.point(-.77,stair.TURN+.66)))
 	var p:=course[-1]
 	var eyes:=height+Neighborhood.EYE
 	await capture("landing-"+phase,p,look,eyes-district.ground.height_at(p),eyes+.3-district.ground.height_at(look))
 	district.gallery=height
+	play.destination=play.directions.property_stop(district,lot,{"apartmentFloor":1})
+	assert(play.route_guide().contains("Downstairs"),"No guide to a lower door")
 	course.reverse()
 	await follow(course)
+	assert(not play.destination,"Apartment directions did not finish at unit 201")
 	assert(absf(district.gallery-district.ground.height_at(path[-1]))<.03)
 
 func follow(path:PackedVector2Array) -> float:
@@ -247,6 +274,14 @@ func follow(path:PackedVector2Array) -> float:
 			camera.look_at(district.world(p+direction,district.gallery+Neighborhood.EYE))
 			play.aim=camera.rotation.y
 			district.stream(p,false,true)
+			if play.destination:
+				var floor_index:=int(play.destination.apartmentFloor)
+				var gate=play.destination.building
+				var cue:=play.route_guide()
+				if not play.destination:
+					var base:float=district.active[gate].position.y
+					assert(absf(district.gallery-base-floor_index*play.directions.Facade.STOREY)<.24,"Route ended on another floor")
+				else:assert(cue.contains("Unit %d01"%(floor_index+1)),cue)
 			play.traffic.tick(.05)
 			play.walkers.step(.05)
 			district.tick(p,.05,camera)
@@ -358,6 +393,7 @@ func sample(id:String,houses:Dictionary) -> void:
 		camera=play.camera
 		district.stream(p)
 		play.build_activity({})
+		play.walkers.people.clothing_trace={"origin":Time.get_ticks_usec(),"cuts":[]}
 		play.traffic.sync_time(1720000000000)
 		# Both clocks come from the same reply in play. Starting walkers at
 		# zero used to jump all their routes on the first change of light.

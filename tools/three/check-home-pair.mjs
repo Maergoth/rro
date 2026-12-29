@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {mkdirSync,mkdtempSync} from "node:fs";
+import {existsSync,mkdirSync,mkdtempSync,writeFileSync} from "node:fs";
+import {setTimeout as delay} from "node:timers/promises";
 import {resolve} from "node:path";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
@@ -15,7 +16,7 @@ import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {startingDevice} from "../../dist/server/personal-devices.js";
 import {getCity} from "../../dist/server/city-world.js";
-import {cityPresence,leaveCity} from "../../dist/server/city-presence.js";
+import {cityPlayer,cityPresence,leaveCity} from "../../dist/server/city-presence.js";
 import {ensureCityPresence,saveReturn,resumeCity} from "../../dist/server/city-presence-store.js";
 import {cityWakePoint} from "../../dist/server/city-home-frame.js";
 import {housing,housingCheckout,retrofitStockHomes} from "../../dist/server/housing.js";
@@ -26,11 +27,18 @@ const root=resolve("run/world-pass/home-pair");
 mkdirSync(root,{recursive:true});
 const cases={"us-gulf-coast":"151 Danneel Street","jp-kanto":"17 Shiro Way"};
 const fixtures=process.argv.find(arg=>arg==="--fixtures"||arg.startsWith("--fixtures="));
-const regions=process.argv.slice(2).filter(r=>r!==fixtures);
+// Stay offline through presence expiry, then reconnect while the other
+// player holds the fixture. Keep the existing quick-reconnect check too.
+const offline=process.argv.find(arg=>arg.startsWith("--offline="));
+const dropped=offline?.slice("--offline=".length)??"";
+if(offline)assert(fixtures&&["guest","host"].includes(dropped),"Use --fixtures --offline=guest or --fixtures --offline=host");
+const regions=process.argv.slice(2).filter(r=>r!==fixtures&&r!==offline);
 for(const region of regions.length?regions:Object.keys(cases)){
   assert(Object.hasOwn(cases,region));
   const checks=region==="jp-kanto"?["shower","studio"]:["breakfast","lounge","laundry","bath"];
-  const only=fixtures?.split("=")[1];
+  const soak=region==="jp-kanto"?"shower":"bath";
+  const only=fixtures?.split("=")[1]||(offline?soak:"");
+  if(offline)assert.equal(only,soak);
   if(only)assert(checks.includes(only));
   for(const check of only?[only]:fixtures?checks:["doors"])await exercise(region,cases[region],check);
 }
@@ -48,6 +56,7 @@ function checkRetrofit(db,id){
 
 async function exercise(regionId,address,check){
   const shared=mkdtempSync(resolve(root,regionId+"-"));
+  const disconnectRole=dropped||(["breakfast","studio"].includes(check)?"host":"guest");
   const db=createDatabase(":memory:",content),city=getCity(regionId);
   ensureCityPresence(db);
   const lot=city.ordinary.find(l=>l.address===address);
@@ -102,7 +111,8 @@ async function exercise(regionId,address,check){
       const role=who===host?"host":"guest",profile=resolve(shared,role);
       mkdirSync(profile,{recursive:true});
       const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("RRO_TEST_")));
-      Object.assign(env,{APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,
+      Object.assign(env,{APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,XDG_CACHE_HOME:profile,
+        USERPROFILE:profile,HOME:profile,TEMP:profile,TMP:profile,PAIR_OFFLINE:dropped,
         RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:who.sessionToken,
         PAIR_CHECK:check,PAIR_ROLE:role,PAIR_DIR:shared,PAIR_HOST:host.id,PAIR_GUEST:guest.id,PAIR_LOT:lot.id,PAIR_ADDRESS:address,PAIR_RETURN:again?"1":""});
       const child=spawn(process.env.GODOT??"godot",["--headless","--max-fps","60","--audio-driver","Dummy",
@@ -132,9 +142,23 @@ async function exercise(regionId,address,check){
       running.delete(child);
       if(editFailed)throw editFailed;
       assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
-      if(who===(["breakfast","studio"].includes(check)?host:guest)&&!again){
+      if(role===disconnectRole&&!again){
         assert(cut);
         assert.equal(currentPresence(db,guest.id),host.id);
+        if(offline){
+          const occupant=cityPlayer(db,who.id)?.homePose;
+          assert.equal(occupant?.kind,check);
+          writeFileSync(resolve(shared,"offline"),"");
+          const deadline=performance.now()+28000;
+          while(!existsSync(resolve(shared,"reclaimed"))){
+            assert(running.size&&performance.now()<deadline,"Observer could not reclaim the fixture");
+            await delay(50);
+          }
+          assert(!cityPlayer(db,who.id),"Disconnected bather is still active");
+          const held=cityPlayer(db,who===guest?host.id:guest.id)?.homePose;
+          assert.equal(held?.objectId,occupant.objectId);
+          assert.equal(held.kind,check);
+        }
         if(lot.tower&&!fixtures)access("none");
         return launch(who,true);
       }
@@ -142,7 +166,7 @@ async function exercise(regionId,address,check){
       assert(log.includes(role+" complete"));
     }
     await Promise.all([launch(host),launch(guest)]);
-    console.log("Paired home check passed",address,check);
+    console.log("Paired home check passed",address,check,dropped&&dropped+" offline");
   }finally{
     await Promise.all([...running].map(async child=>{const closed=once(child,"close");child.kill();await closed;}));
     await sockets.close();
