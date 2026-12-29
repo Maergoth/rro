@@ -19,9 +19,17 @@ var packed_fixtures:={}
 var selection_eye:=Vector3.INF
 var last_fill:=-1.
 var room_ref:WeakRef
+var pending_room:={}
+var pending_doors:={}
+var pending_people:={}
 
 func stop(view) -> void:
 	if not effect:return
+	if RenderingServer.frame_pre_draw.is_connected(_submit_scene):
+		RenderingServer.frame_pre_draw.disconnect(_submit_scene)
+	pending_room={}
+	pending_doors={}
+	pending_people={}
 	view.lens.compositor=null
 	effect.unavailable.disconnect(_disable)
 	RenderingServer.call_on_render_thread(effect.release)
@@ -176,4 +184,18 @@ func update(view,_delta:float) -> void:
 	if previous==persons:persons={}
 	else:previous=persons
 	if not room and not doors and not persons:return
-	RenderingServer.call_on_render_thread(effect.update_scene.bind(room,doors,persons))
+	# Showing a floor and replacing its layout can both happen before the
+	# next draw. Never queue a second build that can replace buffers the
+	# first build still references. Each packet is a complete replacement
+	# for its group. A packet with zero triangles explicitly clears it.
+	if room:pending_room=room
+	if doors:pending_doors=doors
+	if persons:pending_people=persons
+	if not RenderingServer.frame_pre_draw.is_connected(_submit_scene):
+		RenderingServer.frame_pre_draw.connect(_submit_scene,CONNECT_ONE_SHOT)
+
+func _submit_scene() -> void:
+	RenderingServer.call_on_render_thread(effect.update_scene.bind(pending_room,pending_doors,pending_people))
+	pending_room={}
+	pending_doors={}
+	pending_people={}

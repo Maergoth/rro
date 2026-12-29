@@ -463,11 +463,23 @@ function passengerReport(db:Database,id:string,city:City,p:Entry,data:Input,now:
   return nearby(db,id,city,p);
 }
 
+// A passenger's first cockpit draw can outlast public pose visibility.
+// Only an accepted seat can retain the rider until citySeat expires.
+// A driver's report never refreshes the rider's clock or public pose.
+function seatPassenger(db:Database,seat:NonNullable<ReturnType<typeof citySeat>>,now:number){
+  const {id,session}=seat.passenger;
+  const rider=roster(db).get(id);
+  if(!rider?.reported||rider.session!==session||rider.revision!==CITY_REVISION||
+    rider.regionId!==seat.region||now<rider.at)return;
+  if(rider.mode==="passenger"&&rider.pickup)return rider;
+  return rider.mode==="foot"&&now-rider.at<=STALE?rider:undefined;
+}
+
 function driverReport(db:Database,id:string,car:Entry){
   const seat=citySeat(db,id,car.at);
   if(!seat)return;
-  const rider=cityPlayer(db,seat.passenger.id,car.at);
-  if(!rider||rider.session!==seat.passenger.session||car.vehicle!==seat.vehicle){
+  const rider=seatPassenger(db,seat,car.at);
+  if(!rider||car.vehicle!==seat.vehicle){
     withdrawCitySeat(db,id);
     return;
   }
@@ -491,7 +503,7 @@ function park(db:Database,id:string,city:City,driver:Entry,data:Input){
     throw new ApiError(409,"Step out beside a car door.");
   const walker:Entry={...driver,...exit,...ON_FOOT,mode:"foot"};
   const seat=citySeat(db,id,driver.at);
-  const rider=seat&&cityPlayer(db,seat.passenger.id,driver.at);
+  const rider=seat&&seatPassenger(db,seat,driver.at);
   const second=rider&&passengerDoor(db,city,driver,driver.at,exit);
   transaction(db,()=>{
     const guests=cityGuestBodies(db,city.region,driver.at);
@@ -587,7 +599,7 @@ export function cityPresence(db:Database,id:string,session:string,data:Input,now
     list.set(id,p);
     if(result.tow){
       const seat=citySeat(db,id,now);
-      const rider=seat&&cityPlayer(db,seat.passenger.id,now);
+      const rider=seat&&seatPassenger(db,seat,now);
       if(seat&&rider)dropOff(db,seat.passenger.id,rider,{...p,z:p.z+1.15},now,"flooded");
       withdrawCitySeat(db,id);
     }else driverReport(db,id,p);

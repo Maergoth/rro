@@ -807,8 +807,10 @@ function Test-VulkanFailure($log, $stderr) {
     if ($text -match 'Client v.+ started|Title menu ready|Vulkan [\d.]+ - Forward\+ - (?:Streamline - )?Using Device') { return $false }
     if ($text -match 'SCRIPT ERROR:|project\.godot|\.pck\b|project data|failed to load (?:script|resource)|main scene') { return $false }
     $driver = 'vulkan|vkCreateInstance|display driver|rendering device|graphics driver|video (?:card )?driver'
-    $failure = 'error|fail|unable|cannot|could not|no suitable|not supported|not available|not found|not to support'
-    return $text -match "(?m)\bVK_ERROR_\w+|^(?=.*($driver)).*($failure)"
+    $failure = 'error|fail|unable|cannot|could not|no suitable|does not support|not supported|not available|not found|not to support'
+    # The legacy loader and optional features do not prevent Vulkan startup.
+    $optional = 'vkEnumerateInstanceVersion not available, assuming Vulkan|Vulkan (?:Variable Rate Shading|multiview) not supported'
+    return $text -match "(?m)\bVK_ERROR_\w+|^(?!.*($optional))(?=.*($driver)).*($failure)"
 }
 
 function Start-Client($build) {

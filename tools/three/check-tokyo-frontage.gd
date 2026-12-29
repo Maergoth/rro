@@ -79,6 +79,8 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 		var blades:=0
 		var liners:=0
 		var mailboxes:=0
+		var plinths:=0
+		var entry_width:float=lot.width*.5-.16+(lot.centerX-stair.origin.x)*lot.facing
 		for row:Array in block._boxes:
 			var bounds:AABB=row[0]*UNIT
 			var middle:=bounds.get_center()
@@ -86,9 +88,15 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 			bounds.position=Vector3(at.x,middle.y-Tower.Facade.FLOOR,at.y)-bounds.size*.5
 			assert(not walk.intersects(bounds),site.address+" blocked passage "+str(bounds))
 			var tag:String=row[1]
+			if tag in Street.PLINTHS:
+				assert(jp and tag==Street.PLINTHS[kind])
+				assert(bounds.position.x>3.51 and bounds.end.x<entry_width+.005)
+				assert(bounds.end.z<Tower.FACE+.25 and bounds.end.y<Tower.H)
+				plinths+=1
 			if tag==Tower.MAIL:
 				var count:=roundi(bounds.size.x/.245)
 				assert(count in [1,2,3,4] and bounds.position.x>3.32)
+				assert(bounds.position.y>.57 and bounds.end.y<1.86)
 				mailboxes+=count
 			if tag.ends_with("fe"):
 				assert(absf(bounds.get_center().x)-bounds.size.x*.5>stair.HALF)
@@ -111,7 +119,7 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 			assert(bounds.end.x< -1.59 and bounds.end.y<Tower.H)
 			assert(absf(at.x+profile.z-(profile.z-1.59-profile.x+.41)*.5)<.004)
 		assert(displays==int(jp) and portals==int(jp) and blades==int(jp) and liners==2)
-		var entry_width:float=lot.width*.5-.16+(lot.centerX-stair.origin.x)*lot.facing
+		assert(plinths==((2 if entry_width>=5.30 else 1) if jp and entry_width>4.5 else 0))
 		assert(mailboxes==(mini(stair.levels-1,20) if entry_width>4.5 else 0))
 		block.free()
 	if project.region=="jp-kanto":

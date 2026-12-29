@@ -34,25 +34,61 @@ var training:={}
 # Only the fixed, optically finished parts are identical across venues.
 # Pivots, liquid, rail slots, dispenser hose and tickets stay per well.
 static var _millwork:={}
+static var _pan:Array=[]
+const CHIPS:=36
+var prepared_parts:={}
+
+# Only the private CPU builder calls this method. Neither the static mesh
+# cache nor any material or scene is touched on a worker.
+func bake_part(key:String) -> Array:
+	if key=="clear_glass":_build_glassware(true)
+	else:_build_counter(key=="bar-display")
+	surface.index()
+	var arrays:=surface.commit_to_arrays()
+	surface=null
+	return arrays
+
+func missing_parts(rank:int) -> Array[String]:
+	var keys:Array[String]=[]
+	for key:String in ["bar-display" if rank>=2 else "bar","clear_glass"]:
+		if not _millwork.has(key) and not meshes.has(key):keys.append(key)
+	return keys
+
+func _mount_part(key:String) -> ArrayMesh:
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,prepared_parts[key])
+	if key=="clear_glass":mesh.surface_set_material(0,Optics.glass())
+	else:mesh.surface_set_material(0,Optics.coat())
+	prepared_parts.erase(key)
+	meshes[key]=mesh
+	_millwork[key]=mesh
+	return mesh
 
 func prepare(rank:int,until:int) -> bool:
 	# Every step is a cache hit on the next slice. A cancelled approach
 	# retains no partially built nodes and a direct entry can call place().
 	meshes.merge(_millwork)
+	var start:=Time.get_ticks_usec()
 	_counter(rank>=2)
+	start=Hitches.record(&"well_counter",start)
 	if Time.get_ticks_usec()>=until:return false
 	for i in 7:
 		_bottle(i)
+		start=Hitches.record(&"well_bottles",start)
 		if Time.get_ticks_usec()>=until:return false
 	_glassware()
+	start=Hitches.record(&"well_glassware",start)
 	if Time.get_ticks_usec()>=until:return false
-	_cubes(36)
+	_cubes(CHIPS)
+	start=Hitches.record(&"well_bin",start)
 	if Time.get_ticks_usec()>=until:return false
 	_shaker()
 	scoop_mesh()
+	start=Hitches.record(&"well_tools",start)
 	if Time.get_ticks_usec()>=until:return false
 	_jar(true)
 	_jar(false)
+	Hitches.record(&"well_jar",start)
 	return Time.get_ticks_usec()<until
 
 func reconnect() -> void:
@@ -105,6 +141,14 @@ func _glass_rack() -> void:
 func _glassware(include_pitcher:=true) -> ArrayMesh:
 	var key:="clear_glass" if include_pitcher else "rack_glass"
 	if meshes.has(key):return meshes[key]
+	if prepared_parts.has(key):return _mount_part(key)
+	_build_glassware(include_pitcher)
+	var mesh:=_finish(key)
+	mesh.surface_set_material(0,Optics.glass())
+	_millwork[key]=mesh
+	return mesh
+
+func _build_glassware(include_pitcher:bool) -> void:
 	_start()
 	# Stagger pressed highballs behind short rocks glasses. Keep the mouth
 	# open, thicken the heel and recess the punt in the upturned base.
@@ -120,10 +164,6 @@ func _glassware(include_pitcher:=true) -> ArrayMesh:
 	# All empty glass shares one translucent draw including the jug.
 	# Graduations, drive, blade and lid stay on the opaque hardware.
 	if include_pitcher:_jug_wall(JUG)
-	var mesh:=_finish(key)
-	mesh.surface_set_material(0,Optics.glass())
-	_millwork[key]=mesh
-	return mesh
 
 func _jug_wall(origin:Vector3) -> void:
 	Optics.turn(surface,origin,[Vector3(-84,64,.74),Vector3(-78,72,.56),
@@ -144,16 +184,22 @@ func _cold_well() -> void:
 	surface.set_uv(Optics.METAL)
 	_block(base+Vector3.UP*.009,Vector3(.491,.018,.391),STEEL)
 	_block(base+Vector3.UP*.017,Vector3(.455,.008,.352),GLINT)
+	# Keep the frosted liner diffuse. A polished edge in the opaque
+	# pass would streak straight across the clear chips above it.
+	surface.set_uv(Vector2(1.,.10))
 	_block(base+Vector3.UP*.021,Vector3(.433,.003,.335),"24465b")
-	_disc(base+Vector3(0.,.024,0.),.045,.004,STEEL)
+	_disc(base+Vector3(0.,.024,0.),.045,.004,"809ba4")
 	for i in 7:
 		var angle:=TAU*i/7.
 		_disc(base+Vector3(.026*cos(angle),.027,.026*sin(angle)),.006,.003,DARK)
 	for x in [-.221,.221]:
 		_block(base+Vector3(x,.034,0.),Vector3(.011,.032,.355),STEEL)
-		_block(base+Vector3(x,.052,0.),Vector3(.013,.004,.355),GLINT)
 	for z in [-.172,.172]:
 		_block(base+Vector3(0.,.034,z),Vector3(.433,.032,.011),STEEL)
+	surface.set_uv(Optics.METAL)
+	for x in [-.221,.221]:
+		_block(base+Vector3(x,.052,0.),Vector3(.013,.004,.355),GLINT)
+	for z in [-.172,.172]:
 		_block(base+Vector3(0.,.052,z),Vector3(.434,.004,.013),GLINT)
 	# The scoop hangs beside the bin where the ticket rail cannot cover it.
 	surface.set_uv(Optics.ENAMEL)
@@ -203,16 +249,17 @@ func _shaker() -> ArrayMesh:
 	_disc(Vector3.UP*.115,.017,.003,ENAMEL)
 	return _finish_gloss("shaker")
 
-func _cubes(count:int) -> ArrayMesh:
-	var key:="ice%d"%count
-	if meshes.has(key):return meshes[key]
-	var batch:=SurfaceTool.new()
-	var chip:=Optics.ice_chip()
-	# Compute the lowest point of each rotated piece so stock even at one
-	# scoop rests on the pan. Append an indexed chip per serving only once.
-	var corners:PackedVector3Array=chip.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for i in count:
-		var cell:=(13*i)%36
+static func _fill_pan() -> void:
+	# A scoop always takes the last pieces. Transform the whole pan once
+	# instead of reading a mesh back from the GPU for every remaining chip.
+	var chip:=Optics.ice_chip().surface_get_arrays(0)
+	var corners:PackedVector3Array=chip[Mesh.ARRAY_VERTEX]
+	var vertices:=PackedVector3Array()
+	var normals:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	var indices:=PackedInt32Array()
+	for i in CHIPS:
+		var cell:=(13*i)%CHIPS
 		var p:=Vector3((cell%6-2.5)*.065,.024,(floorf(cell/6.)-2.5)*.05)
 		p+=Vector3(.013*sin(7.2*i),0.,.008*cos(1.8*i))
 		var angle:=Vector3(.48*sin(i*2.4),i*1.46,.53*cos(i*1.37))
@@ -220,11 +267,31 @@ func _cubes(count:int) -> ArrayMesh:
 		var height:=0.
 		for v in corners:height=maxf(height,-(basis*v).y)
 		p.y+=height
-		batch.append_from(chip,0,Transform3D(basis,p))
-	batch.set_material(Optics.glass())
-	meshes[key]=batch.commit()
-	if count==36:_millwork[key]=meshes[key]
-	return meshes[key]
+		var offset:=vertices.size()
+		vertices.append_array(Transform3D(basis,p)*corners)
+		normals.append_array(Transform3D(basis,Vector3.ZERO)*chip[Mesh.ARRAY_NORMAL])
+		colors.append_array(chip[Mesh.ARRAY_COLOR])
+		for index:int in chip[Mesh.ARRAY_INDEX]:indices.append(offset+index)
+	_pan.resize(Mesh.ARRAY_MAX)
+	_pan[Mesh.ARRAY_VERTEX]=vertices
+	_pan[Mesh.ARRAY_NORMAL]=normals
+	_pan[Mesh.ARRAY_COLOR]=colors
+	_pan[Mesh.ARRAY_INDEX]=indices
+
+func _cubes(count:int) -> ArrayMesh:
+	var key:="ice%d"%count
+	if meshes.has(key):return meshes[key]
+	if _pan.is_empty():_fill_pan()
+	var arrays:=_pan.duplicate()
+	if count<CHIPS:
+		for slot in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_INDEX]:
+			arrays[slot]=_pan[slot].slice(0,_pan[slot].size()*count/CHIPS)
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.surface_set_material(0,Optics.glass())
+	meshes[key]=mesh
+	if count==CHIPS:_millwork[key]=mesh
+	return mesh
 
 func _glass_fragments() -> ArrayMesh:
 	if meshes.has("fragments"):return meshes.fragments
@@ -328,6 +395,11 @@ func _display() -> void:
 func _counter(digital:bool) -> ArrayMesh:
 	var key:="bar-display" if digital else "bar"
 	if meshes.has(key):return meshes[key]
+	if prepared_parts.has(key):return _mount_part(key)
+	_build_counter(digital)
+	return _finish_gloss(key)
+
+func _build_counter(digital:bool) -> void:
 	_start()
 	surface.set_uv(Optics.RUBBER)
 	for x in [-.83,.83]:
@@ -385,7 +457,6 @@ func _counter(digital:bool) -> ArrayMesh:
 	for i in 3:_block(Vector3(.72+i*.019,1.006,.238),Vector3(.01,.016,.005),"83e2d3" if i==0 else GLINT)
 	_printer()
 	if digital:_display()
-	return _finish_gloss(key)
 
 # The worktop, band and cabinet leave the same opening. Build the whole
 # inset, including the strainer and tap, into the counter's cached mesh.

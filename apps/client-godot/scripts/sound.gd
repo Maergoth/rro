@@ -11,7 +11,8 @@ const EFFECTS := ["tap","back","page","select","credit","complete","miss","door"
 	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
 	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
 const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,"fish_caught":.72,
-	"scour":.44,"sweep":.50,"vacuum":.36,"soda_pour":.33,"bottle_pour":.35,"ice_drop":.55,"shaker":.38,
+	# The bottle recording has 6.4 dB more sustained energy than the valve.
+	"scour":.44,"sweep":.50,"vacuum":.36,"soda_pour":.33,"bottle_pour":.16,"ice_drop":.55,"shaker":.38,
 	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
 	"handwash":.54,"bucket":.93,"wind":.25,"timer":.47,"sponge":.72,"splash":.68}
 const COOLDOWN := {"alert":600,"wind":100,"tap":50,"chop":50,"sponge":128,"splash":140,"ceramic":55,

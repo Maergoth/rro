@@ -72,6 +72,15 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 			if p.distance_squared_to(walker)>60.*60.:continue
 			if camera.is_position_in_frustum(district.world(walker,district.ground.height_at(walker)+1.)):candidates+=1
 		frames[name].pedestrians_in_frustum_60m=candidates
+		var drawn:=0
+		var framed:=0
+		for walker:Dictionary in play.walkers.people.others.values():
+			if not walker.has("body") or not walker.body.is_visible_in_tree():continue
+			drawn+=1
+			var foot:Vector3=walker.node.global_position
+			if p.distance_squared_to(Vector2(foot.x,foot.z))<=3600. and camera.is_position_in_frustum(foot+Vector3.UP):framed+=1
+		frames[name].pedestrian_bodies=drawn
+		frames[name].bodies_in_frustum_60m=framed
 		frames[name].foot_positions=feet
 	if not config.render:return
 	await RenderingServer.frame_post_draw

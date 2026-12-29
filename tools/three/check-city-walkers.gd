@@ -7,6 +7,7 @@ var issues:=[]
 var crossings:=0
 var walks:=0
 var visits:=0
+var separated:=0
 var commutes:=0
 var carpools:=0
 var arrivals:=0
@@ -81,6 +82,18 @@ func wait_visits(walkers:People) -> void:
 		OS.delay_msec(1)
 
 func check_tile_change(street:Street) -> void:
+	var arrivals_queue:=People.Pedestrians.new()
+	arrivals_queue.others={"far":{"point":Vector2(0,-81)},"behind":{"point":Vector2(0,11)},
+		"approaching":{"point":Vector2(0,-13)},"close":{"point":Vector2(0,3)}}
+	arrivals_queue.queue.assign(["far","behind","approaching","close"])
+	for expected_first:String in ["close","approaching","behind","far"]:
+		arrivals_queue.prioritize(Vector2.ZERO,Vector2.UP)
+		check(arrivals_queue.queue.pop_front()==expected_first,"Pedestrian arrival order")
+	arrivals_queue.queue.assign(["far","close"])
+	arrivals_queue.prioritize(Vector2.ZERO,Vector2.UP)
+	check(arrivals_queue.queue[0]=="far","Pedestrian request starved")
+	arrivals_queue.others.clear()
+	arrivals_queue.free()
 	var sample:=[]
 	for i in 32:sample.append({"model":"plot","stories":20})
 	check(Routes.visit_limit(sample)==2,"Vacant plots created foot traffic")
@@ -455,7 +468,21 @@ func run() -> void:
 		var block:=Routes.Terrain.tile_at(street.service_door)
 		for path:PackedVector2Array in planner.visits(street.origins.get(block,[])).values():
 			visits+=1
-			for i in range(1,path.size()):check_leg(street,path[i-1],path[i])
+			var visit:=planner.visit_journey("passing",path)
+			var lanes:PackedVector2Array=visit.lanes
+			check(lanes[0]==Vector2.ZERO and lanes[-1]==Vector2.ZERO,"Offset at porch")
+			for i in range(1,path.size()):
+				if lanes[i]==Vector2.ZERO and lanes[i-1]==Vector2.ZERO:
+					check_leg(street,path[i-1],path[i])
+					continue
+				for side in [-1.,1.]:
+					check_leg(street,path[i-1]+lanes[i-1]*side,path[i]+lanes[i]*side)
+				if lanes[i]!=Vector2.ZERO:
+					var t:float=visit.stops[i]/visit.speed
+					var outgoing:=People.at_time(visit,t-visit.offset)
+					var incoming:=People.at_time(visit,2.*visit.length/visit.speed+visit.pause-t-visit.offset)
+					check(outgoing.point.distance_to(incoming.point)>.73,"Walkers did not pass on opposite sides")
+					separated+=1
 		count+=1
 		street.queue_free()
 		await process_frame
@@ -467,5 +494,7 @@ func run() -> void:
 	check(arrivals>=commutes and queues==carpools and crossings_held>0,"Exercise shared shift and street")
 	check(carpools>0,"Exercise mapped worker commutes")
 	check(visits>0,"Exercise public routes between neighbouring homes")
+	print("Separated ",separated," two-way sidewalk samples")
+	check(separated>0,"Exercise two-way sidewalks")
 	for issue in issues:print(issue)
 	quit(int(not issues.is_empty()))

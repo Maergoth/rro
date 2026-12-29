@@ -73,3 +73,9 @@ Rendered observation on two installed clients remains open. Check dusk and rain,
 ### Wheel contact during motion
 
 Each rolling tyre retains the four exact corner heights of its current terrain cell. Interpolation still follows the mesh diagonal. Crossing a cell boundary or changing the pad revision forces another lookup. A stationary car keeps its pose until the terrain changes or it moves. The traffic grid check compared 3,442 driving poses and 512 random samples to direct terrain queries, alongside the 6,336 braking comparisons. The cached and direct heights agreed. Traffic and vehicle poses remain local to each client.
+
+## Passing another resident on the pavement
+
+The local travel planner builds the distance table, walking speed, turning points and passing offsets on its worker. A straight run of ordinary 4.5 m pavement segments now has two travel lines 0.76 m apart. The offset tapers back to the mapped route before bends, intersections, doorways and narrow approaches. Only an active walk keeps its changing delay and current clock position. The server still owns job assignments and shift rosters.
+
+The 13-region walker check sampled 905 two-way positions and 82 arrivals, including 24 carpool queues and 51 waits at crossings. The independent Tokyo clients in `check-city-commuters.mjs` also agreed at 674 samples and measured a 3.70 second delay on both sides. Neither exercise simulates variable network latency.

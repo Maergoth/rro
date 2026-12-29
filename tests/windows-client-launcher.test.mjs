@@ -16,7 +16,8 @@ test("Windows client launch, settings, full scan and retry", {skip: process.plat
   const controls = launcher.slice(launcher.indexOf("    sealed class VersionLabel"));
   const fixture = join(root, "Fixture.cs"), exe = join(root, "Fixture.exe");
   writeFileSync(fixture, imports + "namespace RushRevenueLauncher {\n" + harness + controls);
-  const env = {...process.env, APPDATA: root, LOCALAPPDATA: root};
+  const env = {...process.env, APPDATA: root, LOCALAPPDATA: root,
+    TEST_UPDATER: resolve("tools/three/share-update.ps1")};
   delete env.RRO_FULL_SCAN;
   delete env.RRO_WAIT_FOR_PLAY;
   const options = {cwd: root, env, windowsHide: true, timeout: 20000, encoding: "utf8"};
@@ -139,6 +140,9 @@ test("Windows requires Vulkan, ignores old renderer choices and reports graphics
   }
   launch("NVIDIA",1,"OpenGL","rtx-game",{driver:true});
   launch("AMD",1,"RTX","game",{driver:true,marker:"Failed to initialize Vulkan",diagnostic:"engine diagnostic"});
+  launch("NVIDIA",1,"Vulkan","rtx-game",{driver:true,diagnostic:"Your GPU (test) does not support RenderingDevice, as it does not support Vulkan, Direct3D 12, or Metal."});
+  launch("AMD",0,"Vulkan","game",{diagnostic:"vkEnumerateInstanceVersion not available, assuming Vulkan 1.0."});
+  launch("NVIDIA",1,"Vulkan","rtx-game",{marker:"- Vulkan multiview not supported",diagnostic:"Unknown initialization failure"});
   launch("NVIDIA",0,"RTX","game",{marker:"Title menu ready"});
   launch("NVIDIA",1,"Vulkan","rtx-game",{marker:"Client v42.1 started"});
   launch("NVIDIA",1,"Vulkan","rtx-game",{exit:75});
@@ -172,8 +176,24 @@ const harness = String.raw`
         public static readonly string DefaultGameDirectory = Path.GetFullPath("Game path");
         public static string Resource(string file) { return "{\"tag\":\"playtest-1-1\"}"; }
         public static string Hash(byte[] bytes) { return Convert.ToBase64String(bytes); }
+        static string driverCase;
         public static ProcessStartInfo StartupProcess(string destination) {
             Check(destination == DefaultGameDirectory, "Updater received the wrong installation folder.");
+            if (driverCase != null) {
+                // The real PowerShell-to-WinForms path, with updates and network disabled.
+                string command = "$env:PSModulePath=Join-Path $PSHOME 'Modules'; . $env:TEST_UPDATER; exit (Start-Client (Get-CachedInstall))";
+                var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " +
+                    Convert.ToBase64String(Encoding.Unicode.GetBytes(command))) {
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                info.EnvironmentVariables["RRO_KIND"] = "Client";
+                info.EnvironmentVariables["RRO_CLIENT_ROOT"] = destination;
+                info.EnvironmentVariables["RRO_UPDATE_LIBRARY"] = "1";
+                info.EnvironmentVariables["RRO_RUN_LOCAL"] = "1";
+                info.EnvironmentVariables["RRO_GUI_LAUNCHER"] = "1";
+                info.EnvironmentVariables["TEST_DRIVER"] = driverCase;
+                return info;
+            }
             return new ProcessStartInfo(Application.ExecutablePath, "--updater") {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
             };
@@ -372,6 +392,26 @@ const harness = String.raw`
                 Ready(later);
                 Check(File.ReadAllText("checks") == checks && Status(later, "play again"), "Play after Cancel must reuse the prepared client.");
             }
+            // Stand in only for Godot. Fail before a log opens, then from the log,
+            // then after device startup. The last case must clear the driver warning.
+            File.Copy(Application.ExecutablePath, Path.Combine(build, "godot.exe"), true);
+            using (var warning = Open(true)) {
+                Ready(warning);
+                foreach (var scenario in new[] { "missing", "unsupported", "started" }) {
+                    driverCase = scenario;
+                    Raise(Button(warning, "play"), "OnClick");
+                    Ready(warning);
+                    string expected = scenario == "started" ? "See client-launch.log for details." : "Vulkan required. Update your graphics driver.";
+                    var label = warning.Controls.OfType<Label>().Single(c => c.Text.StartsWith("Game stopped"));
+                    Check(label.Text.EndsWith(expected), scenario + " reported " + label.Text);
+                    var size = TextRenderer.MeasureText(label.Text, label.Font, new Size(label.Width, 0),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                    Check(size.Height <= label.Height && Button(warning, "scan").Enabled, "Clipped warning or retry unavailable.");
+                }
+                Check(File.ReadAllLines(Path.Combine(build, "engine-attempts")).SequenceEqual(new[] { "missing", "unsupported", "started" }),
+                    "A driver error triggered an extra launch.");
+                driverCase = null;
+            }
             ShellUpdate.Update = Application.ExecutablePath;
             ShellUpdate.Resume.Reset();
             using (var pending = new LauncherForm()) {
@@ -393,6 +433,20 @@ const harness = String.raw`
         [STAThread]
         static int Main(string[] args) {
             try {
+                if (args.Contains("--path")) {
+                    string scenario = System.Environment.GetEnvironmentVariable("TEST_DRIVER");
+                    Check(args.Length == 8 && args[2] == "--rendering-method" && args[3] == "forward_plus" &&
+                        args[4] == "--rendering-driver" && args[5] == "vulkan" && args[6] == "--log-file", "Non-Vulkan startup");
+                    File.AppendAllText("engine-attempts", scenario + Environment.NewLine);
+                    if (scenario == "missing") Console.Error.WriteLine("Cannot find a compatible Vulkan installable client driver (ICD).");
+                    else if (scenario == "unsupported") File.WriteAllText(args[7],
+                        "Your GPU (test) does not support the following features which are required to use Vulkan-based renderers in Godot:");
+                    else {
+                        File.WriteAllText(args[7], "Vulkan 1.4.357 - Forward+ - Streamline - Using Device #0: NVIDIA");
+                        Console.Error.WriteLine("VK_ERROR_DEVICE_LOST");
+                    }
+                    return 9;
+                }
                 if (args.Contains("--updater")) {
                     bool scan = System.Environment.GetEnvironmentVariable("RRO_FULL_SCAN") == "1";
                     bool wait = System.Environment.GetEnvironmentVariable("RRO_WAIT_FOR_PLAY") == "1";

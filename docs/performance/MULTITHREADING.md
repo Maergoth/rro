@@ -62,6 +62,8 @@ Repeated the same 4K Vulkan route in fresh profiles. Floor pages now decode on t
 | Tyre contact reuse and static service fittings, `vulkan-2Cxy8F` | 27.33 ms | 28.56 ms | 7 and 0 |
 | Ice cabinet and cooler parts, `vulkan-eUB2hw` | 23.41 ms | 26.24 ms | 11 and 0 |
 | Separate room setup, `vulkan-Tl6zWp` with concurrent route checks | 28.58 ms | 34.94 ms | 11 and 0 |
+| Background counter geometry and staged racks, `vulkan-Ae7xGg` | 27.35 ms | 28.90 ms | 11 and 0 |
+| Private wall plan and shared ice geometry, `vulkan-bN9UWJ` | 28.79 ms | 26.54 ms | 11 and 0 |
 
 In `vulkan-v6bcTa` the Cypress publication frame spent 21.79 ms before the draw callback and 11.91 ms drawing. The previous run spent 30.04 and 220.28 ms respectively. Callback timings include CPU and driver work. Return publication took 17.69 ms. The bar well reached 9.09 ms. Moving pictures, shelves and sconces to a queue with a deadline reduced peak fitting work from 19.92 to 7.34 ms on the following run.
 
@@ -72,8 +74,10 @@ In `vulkan-v6bcTa` the Cypress publication frame spent 21.79 ms before the draw 
 | `vulkan-2Cxy8F` | 171 / 115 | 175 / 117 | 1,534 / 87 |
 | `vulkan-eUB2hw` | 172 / 113 | 178 / 123 | 1,571 / 112 |
 | `vulkan-Tl6zWp` with concurrent route checks | 155 / 93 | 156 / 98 | 1,433 / 109 |
+| `vulkan-Ae7xGg` with other game checks paused | 166 / 115 | 165 / 109 | 1,511 / 103 |
+| `vulkan-bN9UWJ` | 172 / 116 | 175 / 117 | 1,486 / 120 |
 
-The last run used up to 41 traffic cars and 10 walkers. Across 5,369 outbound and return walking frames, the average frame took 5.77 ms. The slowest 54 averaged 8.61 ms. The GPU readings were similar at 2.00 and 2.01 ms. Time before draw averaged 0.86 and 2.88 ms, including 0.65 and 1.08 ms for peers, walkers and traffic and 0.05 and 0.88 ms for streaming. The previous run measured 0.91 and 1.53 ms for peers, walkers and traffic. Captures and each forced restaurant move are separate from those walking frames.
+One run used up to 41 traffic cars and 10 walkers. Across 5,369 outbound and return walking frames, the average frame took 5.77 ms. The slowest 54 averaged 8.61 ms. The GPU readings were similar at 2.00 and 2.01 ms. Time before draw averaged 0.86 and 2.88 ms, including 0.65 and 1.08 ms for peers, walkers and traffic and 0.05 and 0.88 ms for streaming. The previous run measured 0.91 and 1.53 ms for peers, walkers and traffic. Captures and each forced restaurant move are separate from those walking frames.
 
 The 4.17 ms target remains open. A cold initial crowd frame took 50.21 ms. The forced jumps still took 27–29 ms with fresh profiles. The preparation slice starting at a banquette cost 14.07 ms and the one starting at a register on return took 10.80 ms. A slice may contain several objects. Reusing the fixed POS enclosure, display and wall fittings preserves the room-specific paint, lights, clocks and handles. The cancellation and re-entry test checks the mesh identities and both finishes. These timings do not isolate the benefit of an individual change.
 
@@ -108,6 +112,12 @@ In the separate `check-hardware-rt.gd` fixture, the lighting, reflection and com
 The bar shader stores sRGB pigment and packs the finish separately in UV. The hardware path now reads both, keeps movable transparent shapes out of the static blockers and preserves the curved normals on very smooth glass. A bright line through the back row of ice in `vulkan-Aq0ARM` came from lighting the opaque rim behind the clear chips. A frosted insert now separates that surface from the polished lip. The chips remain translucent, with direct highlights that travel when viewed from the other side.
 
 In `run/world-pass/bar-pair/vulkan-8IAlGg`, standard High and NVIDIA Ultra RT both kept ambient fill at 0.32 and its tint stable at every step. The view from the kitchen retained the people, furnishings and evening lights. Between successive poses at least 58,515 sampled glass pixels and 49,075 plate pixels changed in each mode, including direct lighting. At a fixed pose the reflection rays alone changed 52,144–59,622 pixels on the drink and 20,833–21,470 on the plate. The ice crop lost the false streak. Zero pixels there changed with reflection rays alone because the transparent chips do not supply the normal and depth buffers. This covered development data on both 44.1 engines. An installed-client repeat remains open.
+
+#### Restaging the vanity mirrors
+
+In a separate NVIDIA hardware test, `check-mirrors.gd` captured the single sink and occlusion checks, then reported Vulkan device loss (`VkResult -4`) while switching to a two-sink layout after hiding and showing the room. See `run/world-pass/check-mirrors-X9GZq4/app.log`. The failure occurred before the paired reflection image was saved. The log does not establish a cause.
+
+Showing a room and replacing its geometry could queue two acceleration structure builds before a draw. `room_rt.gd` now submits the latest room, door and person geometry together immediately before drawing. An empty group clears its previous geometry. Stopping the effect cancels queued work. In `check-rt-scene.gd`, a recorder saw a single submission across three updates, with 2,782 final room triangles, 36 door triangles and no people. Stopping before the next draw sent nothing. The headless mirror lifecycle, kitchen lighting, bar well and two-client reflection route (`headless-YiPmDS`) also passed. The earlier GPU evidence predates this scheduling change. An isolated hardware repeat of the mirror transition and the paired bar route is still required.
 
 #### Host service across shifts
 
@@ -317,3 +327,17 @@ Distances are from the entrance. Both rooms were complete through the 64 m appro
 The first fixture in a slice was a misleading label. The per-object timers in `vulkan-eUB2hw` measured 1.14 ms for the banquette and 0.12 ms for the register. Installing the restroom within those slices took 11.96 and 10.21 ms. Reusing the vanity and dispenser geometry, keeping the material and quantities local and separating viewport creation from layout staging brought the restroom calls to 4.73 and 3.37 ms in `vulkan-Tl6zWp`. The cooler on return went from 7.22 to 0.17 ms. The cold pair of bar stools took 7.32 ms. Other CPU checks were running during the latter sample. Repeat without competing work before attributing a change in frame rate.
 
 `node tools/three/check-city-access.mjs --dining` cancels the private viewport before and after staging, then completes the replacement. It checks distinct doors, dispensers, counters and bins, two POS finishes and geometry reuse. The commercial cooler test changes the door offset and visits a compact kitchen before returning to the larger one. The previous room stays visible until the swap.
+
+On the isolated repeat `vulkan-Ae7xGg`, building the first bar pair took 0.30 ms on the main thread, down from 5.62 ms in `vulkan-eUB2hw`. Mounting the break area took 1.81 ms going out and 0.10 ms back, down from 5.07 and 7.22 ms. The restroom took 4.01 and 3.73 ms. The first crowd still had a 53.34 ms frame. The shorter individual calls did not translate into a faster overall walk.
+
+The bar worker receives private copies of catalog entries and shape arrays. It prepares seats, counter shells and glassware while the room is loading. The main thread uploads each result and assigns the room finish. Cancellation retires the task without waiting on it. `check-bar-seating.gd` compares the synchronous and worker arrays across both finishes, including colour, normal and UV data, and checks interruption.
+
+After this run, ice stock changes stopped fetching every chip back from the renderer. A single indexed pan supplies the visible subset for each scoop. A headless comparison against the previous full pan matched all 6,912 vertices, normals, colours and indices exactly. Building all 36 levels in sequence took 4.9 ms compared with 18.1 ms in that diagnostic. `check-bar-well.gd` tests all 36 portions and emptying and refilling the bin. These times exclude hardware rendering.
+
+### Applying the next room plan
+
+The worker reads a pending public room response and prepares its signature, the venue finishes, wall spans and doorway cuts. For a commercial plan, classifying the outside of a doorway still waits for the editable roof coverage. A live edit at the active venue remains synchronous. Reversing direction retires the job and its private data without changing the room in view.
+
+In `vulkan-bN9UWJ` the bin took 0.22 ms. The outgoing and return plan stages measured 5.31 and 0.74 ms, down from 7.05 and 2.73 ms. Creating each room still took 6.48 and 6.38 ms. Both rosters completed, with 104 diners and 32 diners. The first crowd peaked at 52.46 ms with 46 pipeline compilations across that initial phase. The two forced relocations remain above the 4.17 ms budget. These are development measurements on the same Windows machine, with an isolated profile and locally supplied shifts.
+
+The next headless trace, `headless-P9xxZD`, identified repeated work on the supply book and finish aliases. The replacement now inherits read-only supply tables and keeps new local finish bindings. The checkout model bounds remain private to each room. The public room cancellation test verifies these identities before and after staging. In the repeat `headless-BArFWT`, setup fell from 5.11 to 3.88 ms going out and 6.05 to 3.74 ms on return. These are individual CPU samples. The 4K results above predate this last change.

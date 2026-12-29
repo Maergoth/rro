@@ -7,7 +7,7 @@ const Traffic=preload("res://scripts/city_traffic.gd")
 const People=preload("res://scripts/street_players.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Retirement=preload("res://scripts/worker_retirement.gd")
-const RANGE:=112.
+const RANGE:float=Routes.RANGE
 const INTERVAL:=.1
 const UNSET:=Vector2i(-999,-999)
 
@@ -31,7 +31,10 @@ class Visits:
 		if not request or center.distance_to(request.door)>125.:
 			planner=Routes.new()
 			planner.build_network(survey,center,365.)
-		for page in homes:paths.merge(planner.visits(page))
+		for page in homes:
+			var visits:=planner.visits(page)
+			for id:String in visits:
+				paths[id]=planner.visit_journey(id+"/visit",visits[id])
 
 # Only local pedestrians follow a known set of pavement and restaurant
 # routes. Networked players can be anywhere, including apartment stairs.
@@ -40,6 +43,33 @@ class Pedestrians extends People:
 	var eye:=Vector3.ZERO
 	var back:=Vector3.ZERO
 	var next_back:=Vector3.ZERO
+	var admissions:=0
+
+	func prioritize(at:Vector2,forward:Vector2) -> void:
+		# One resident at a time. Give a nearby pedestrian on the walk
+		# ahead priority over distant arrivals at the edge of the page.
+		# Every fourth start drains the oldest request even on a fast turn.
+		if job or queue.size()<2:return
+		admissions=(admissions+1)%4
+		if not admissions:return
+		var chosen:=0
+		var best:=INF
+		for i in queue.size():
+			var person:Dictionary=others.get(queue[i],{})
+			if not person:continue
+			var delta:Vector2=person.point-at
+			var score:=delta.length_squared()
+			if score>25. and delta.dot(forward)<0.:score+=625.
+			if score<best:
+				best=score
+				chosen=i
+		if chosen:queue.push_front(queue.pop_at(chosen))
+
+	func start(g:Dictionary) -> void:
+		super.start(g)
+		# Decode the selected outfit in one background task. Installation
+		# and rig attachment still advance one slice per rendered frame.
+		if job.has("import"):job.import.prefetch(renderer())
 
 	func animate(dt:float) -> void:
 		if departed or not is_instance_valid(street):return
@@ -52,6 +82,8 @@ class Pedestrians extends People:
 			back=camera.basis.z
 			# The walking camera updates later in this same frame.
 			next_back=Basis.from_euler(Vector3(street.tilt,street.aim,0.)).z
+		if not job and queue.size()>1:
+			prioritize(street.player,Vector2.UP.rotated(-street.aim) if check_rear else Vector2.ZERO)
 		super.animate(dt)
 
 	func foot_surface(point:Vector2,height:float) -> float:
@@ -104,16 +136,7 @@ func obstacles() -> Array[Vector2]:
 	return visible
 
 static func journey(id:String,path:PackedVector2Array) -> Dictionary:
-	var length:=0.
-	var stops:=PackedFloat32Array([0.])
-	var bounds:=Rect2(path[0],Vector2.ZERO)
-	for i in range(1,path.size()):
-		bounds=bounds.expand(path[i])
-		length+=path[i-1].distance_to(path[i])
-		stops.append(length)
-	var initial_routes_value:=hash(id)
-	return {"id":id,"path":path,"stops":stops,"reach":bounds.grow(RANGE+.5),"length":length,"speed":1.18+(initial_routes_value%47)*.01,
-		"offset":initial_routes_value%1799,"pause":3.+initial_routes_value%4,"delay":0.}
+	return Routes.journey(id,path)
 
 static func at_time(record:Dictionary,seconds:float) -> Dictionary:
 	var path:PackedVector2Array=record.path
@@ -140,6 +163,10 @@ static func at_time(record:Dictionary,seconds:float) -> Dictionary:
 	# the path centre for the narrower porches, gates and turns.
 	if a.distance_to(b)>=12.:
 		p-=facing.orthogonal()*.4*smoothstep(0.,1.65,minf(p.distance_to(a),p.distance_to(b)))
+	elif record.has("lanes"):
+		var lanes:PackedVector2Array=record.lanes
+		var portion:=clampf((distance-stops[index-1])/maxf(.001,stops[index]-stops[index-1]),0.,1.)
+		p+=lanes[index-1].lerp(lanes[index],portion)*(1. if inbound else -1.)
 	return {"point":p,"yaw":-Vector2.UP.angle_to(facing),"inbound":inbound,
 		"start":a if inbound else b,"end":b if inbound else a}
 
@@ -183,7 +210,7 @@ func neighborhood(street,tile:Vector2i,request:Dictionary={}) -> void:
 		if pending.tile==tile:
 			var next_errands:={}
 			for id:String in pending.paths:
-				next_errands[id]=errands[id] if errands.has(id) else journey(id+"/visit",pending.paths[id])
+				next_errands[id]=errands[id] if errands.has(id) else pending.paths[id]
 			errands=next_errands
 			block=tile
 		pending=null

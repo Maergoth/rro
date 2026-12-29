@@ -46,3 +46,9 @@ sh tools/three/check-linux.sh /path/to/RushRevenue
 ```
 
 The default check runs headlessly with a disposable profile. It verifies character creation against the bundled server and SQLite database, then simulates a Vulkan startup failure and verifies a single launch attempt and clean server shutdown. The script prints the location of the temporary save and logs. Only append `--graphics` for a requested rendered test. That check verifies the active Vulkan driver, Forward+ rendering and the absence of a renderer picker in Options.
+
+### December 29 Linux smoke check
+
+Ubuntu 24.04.4 on WSL2 ran the existing `run/world-pass/linux-vulkan-smoke/package` headlessly with `DISPLAY` and `WAYLAND_DISPLAY` unset. The check saved three characters in a disposable SQLite world. The deliberate incompatible-driver failure produced one Vulkan launch, the driver message and a clean host shutdown. Logs were written to `/tmp/rro-linux.XdT2znN0`. This package identifies itself as 0.2.0-alpha.2.
+
+A separate Vulkan 1.2 instance queried the available physical devices with `vkEnumeratePhysicalDevices` and `vkGetPhysicalDeviceProperties`. The only device was the CPU renderer `llvmpipe (LLVM 20.1.2, 256 bits)`, reporting Vulkan 1.4.318. WSL exposed `/dev/dxg`, but there was no `/dev/dri` and no NVIDIA Vulkan driver manifest. No drivers were changed. The rendered Linux check remains open on a machine that exposes a Vulkan GPU.

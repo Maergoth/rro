@@ -78,6 +78,40 @@ static func entrance(block,stair:Stair,kind:int,band:String) -> void:
 	stair.part(block,3.412,1.687,FACE+.291,.117,.678,.096,FRAME)
 	stair.part(block,3.412,1.687,FACE+.34,.089,.57,.046,OPAL)
 
+# Carry the upper bay's mullion rhythm down to the tiled splash course.
+# Set the screen back from the corner cap and keep the existing passage,
+# box faces and sale sign clear. The diffuser uses the street lamp finish.
+const PLINTHS:=["463332"+Tag.SLATE,"39655f"+Tag.TILE,"243b4d"+Tag.TILE,"684335"+Tag.BRICK]
+static func plinth(block,stair:Stair,kind:int,edge:float,box_top:float) -> void:
+	var wood:=kind==Kind.REEDS or kind==Kind.TERRACE
+	var lip:=BRONZE if wood else STEEL
+	var body:String=PLINTHS[kind]
+	var width:=edge-3.52
+	stair.part(block,3.52+width*.5,.156,FACE+.101,width,.312,.213,body)
+	stair.part(block,3.52+width*.5,.323,FACE+.19,width,.031,.057,lip)
+	stair.part(block,4.042,box_top,FACE+.153,1.077,.044,.166,lip)
+	var span:=edge-4.60-.38
+	if span<.32:return
+	var mid:=4.60+span*.5
+	var h:=H-.54
+	var y:=.338+h*.5
+	stair.part(block,mid,y,FACE+.042,span,h,.11,body)
+	var vertical:=kind!=Kind.LOGGIA
+	var n:=clampi(roundi(span/.161),3,9) if vertical else 6
+	var lath:=CEDAR if wood else FRAME
+	var pitch:=(span if vertical else h)/n
+	for i in n:
+		var at:=(i-.5*(n-1))*pitch
+		if vertical:
+			stair.part(block,mid+at,y,FACE+.132,minf(.093,pitch*.56),h,.105,lath)
+		else:
+			stair.part(block,mid,y+at,FACE+.132,span,.079,.105,lath)
+	# A narrow recessed side light or an illuminated transom.
+	if vertical:
+		stair.part(block,4.60+pitch,y,FACE+.105,minf(.065,pitch*.39),h-.097,.029,OPAL)
+	else:
+		stair.part(block,mid,.338+h-pitch,FACE+.105,span-.082,.089,.029,OPAL)
+
 static func display(block,stair:Stair,mid:float,w:float,band:String,accent:String) -> void:
 	# The left wing has no door. Glazed street displays let passers-by see
 	# local work without advertising a shop the player can't walk into.

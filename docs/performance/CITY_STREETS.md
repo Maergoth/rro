@@ -58,6 +58,26 @@ The third review (`atlas-3`) showed the revised entrances in all 13 regions. Mea
 
 The two Provence passes (`porch-1` and `porch-2`) showed the same addresses after dark. The warm wall wash now follows the individual fixture position, including houses sharing one mesh. The check covered both frontages, the approach to the garage and the comparison house on Danneel. There is no additional light node per doorway.
 
+## Regional apartment windows
+
+The [Shore Walk recovery](CITY_VEHICLES.md#watching-a-flood-from-shore-walk) exposed generic square windows beyond the first row of homes. The two `curb-flood/driver/first.png` captures under `run/world-pass/playtest-52363936005-1/captures/{view,cut1}` show the same Relay car park before and after the change. Compare the tall block on the left and the parallel walls at the right. The distant sides now carry the long window band and narrow return of the actual room. Fronts keep the stair ribbon, grouped panes, contrasting sills and the solid rail where fitted.
+
+The same cladding selection serves the detailed shell and the skyline. The street test with `--render --activity --pairs --resolution=1280x720` covered the Mid-Atlantic, Île-de-France, London, central Mexico and Kanto on standard Vulkan. The `skyline-1` and `skyline-2` captures show neutral stone, limestone, brick, painted render and Tokyo's separate design. The street views had 140, 134, 150, 129 and 123 detailed properties within 185 m respectively. The repeated window spacing is clearest on the two long London walls. These captures predate the final change to the night window pattern.
+
+Non-Japanese towers retain one instance per building. The existing custom data holds the street orientation and stair offset along with the frame finish. The balcony pattern repeats every three seeds and the front and side frame colours every five and seven, so 105 sequences cover all three. No lights, nodes or server fields are added per window.
+
+The `skyline-3` review found identical lit panes on every floor of several buildings. Each detailed strip had its own local floor zero. The near shader now uses the strip’s actual world position. The skyline reconstructs that position from the floor, wing, facing and bay order, including the small side window. In `skyline-4/us-mid-atlantic-street-night.png` the building straight across the crossing has different lit rooms at each level. Compare the distant side walls and the illuminated rooms near the junction in `skyline-4/gb-london-roofs-night.png`. The lower-detail buildings still omit the recessed shades and curtain detail.
+
+The headless `check-city-skyline.gd` exercises 120 regional towers. On both Vulkan builds, the opt-in `check-skyline-precision.gd` probe sent all 105 finish combinations through the real skyline instance buffer and vertex shader at 18 storeys and again at 20. All 420 samples read back correctly on the RTX 5090. The probe requires a dedicated local test project, an offscreen window and `-- --readback` after the script path. See `run/world-pass/playtest-52363936005-1/precision-{standard,nvidia}.log`. Confirm the visual handoff on the installed update and on a second GPU.
+
+## From Takada Station Avenue to Haruno Crossing Way
+
+In the standard Vulkan development pack, compare `run/world-pass/review/pack-8` and `pack-9`. Both use High at 1920 × 1080 with the in-game street camera, local traffic and residents. The scripted clock sets 15:30 and 21:00 on identical sight lines, then 18:18 for rain. The latest 26 images include the fifth landing and the Relay stop. These use an exported resource pack on the playtest engine with an isolated profile.
+
+The post-box cabinet now fits the actual number of flats. The screen beside it continues the building's vertical or horizontal divisions in cedar, ceramic or metal over a stone or brick base. Compare the vertical light at 6 Takada with the sheltered transom at 18 Haruno. The small diffusers use the batched street material. None adds a light node, collision shape or network field.
+
+The frontage test checks the stair approach, tenant slots and limits of every new screen on 117 Kanto and 54 Kansai towers, plus 31 Gulf Coast controls. Kanto used 45,129 boxes and 1,053 solids in these fixtures. The street test found 123 detailed properties within 185 m and 166 more to 300 m, with no missing or doubled buildings. It walked the 64 m pavement route and the stairs under all three conditions. The clear afternoon had 37 cars and 20 resident positions. Only four resident positions were in the camera's field within 60 m. At night those counts were 44, 17 and five. Position counts alone cannot verify that the character has finished loading or is visible through the buildings.
+
 ## Route regression checks
 
 `node tools/three/check-city-route.mjs jp-kanto us-gulf-coast fr-provence` inspected 743,243 deeds, 733,051 walkways, 29,674 drives, 650 venues and 8,371 sampled streets with crossings across 13 regions. The suite checked 2,088 ordinary lots including 164 vacant groves and 468 walk-ups, 130 bay-to-host walks and 801,946 lanes with zero reported lane failures. The apartment, restaurant, manor and shore round trip passed in all three selected regions. These checks use the movement and vehicle solvers. They do not cover the installed client after an update or two people sharing a vehicle.

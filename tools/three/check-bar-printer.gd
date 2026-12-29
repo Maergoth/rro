@@ -106,6 +106,10 @@ func pointer(point:Vector2,button:int,down:bool) -> void:
 	root.push_input(mouse,true)
 
 func check_gun() -> void:
+	var sound:=preload("res://scripts/sound.gd").new()
+	root.add_child(sound)
+	sound.settings.muted=false
+	sound.settings.effects=100
 	var taps:=[]
 	for i in 10:taps.append({"id":"pop"+str(i),"label":"Lemonade "+str(i),"ml":270,"msPerMl":6,"color":"ebc742"})
 	latest_snapshot.softDrinks=taps
@@ -147,12 +151,16 @@ func check_gun() -> void:
 		root.push_input(drag,true)
 		assert(device.camera.aimed and absf(gun.position.x-Taps.CUP.x)<.001)
 		assert(not (gun.transform*gun.get_aabb()).intersects(Orders.SLIP))
+		var voice:AudioStreamPlayer=sound.voices[sound.voice]
 		pointer(drag.position,MOUSE_BUTTON_RIGHT,true)
+		assert(voice.playing and voice.stream==sound.library.soda_pour)
 		assert(device.pressing() and sent.back()[0]=="floor.pour" and sent.back()[1].line==1)
 		device.pressed-=810
 		device._process(.016)
 		assert(device.measure.visible and device.camera.stream.visible and device.camera.liquid.visible)
+		assert(" / 270 ml" in device.measure.text)
 		pointer(drag.position,MOUSE_BUTTON_RIGHT,false)
+		assert(not voice.playing)
 		assert(device.camera.held and not device.pressing())
 		pointer(drag.position,MOUSE_BUTTON_LEFT,false)
 		device._process(.6)
@@ -161,6 +169,7 @@ func check_gun() -> void:
 		await process_frame
 	shift_bar.free()
 	fps_counter.free()
+	sound.free()
 	sent.clear()
 	latest_snapshot.erase("softDrinks")
 	update()

@@ -138,9 +138,19 @@ func run() -> void:
 		Video.values.aa=4
 		Video.apply_quality(root)
 		room.viewport_3d.size=Vector2i(641,399)
+		room.lens.position=Vector3(2.84,1.36,2.28)
+		room.lens.look_at(Vector3(3.,.82,1.3))
+		room.hardware.update(room,.016)
 		var frames:int=effect.dispatches
-		await sample("msaa")
+		var msaa:=await sample("msaa")
 		check(effect.dispatches>frames and not effect.failed,"MSAA or resize broke hardware RT")
+		# An early compute pass can report valid dispatches whose result
+		# is entirely overwritten by the final multisample resolve.
+		Video.values.reflections=0
+		room.hardware.update(room,.016)
+		var difference:=changed(msaa,await sample("msaa-light-only"))
+		check(effect.mask==1 and difference>50,"MSAA lost the reflection pass")
+		print("MSAA reflection changed pixels ",difference)
 		Video.preset("High")
 		Video.apply_quality(root)
 		await process_frame

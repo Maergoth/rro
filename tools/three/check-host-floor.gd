@@ -543,8 +543,13 @@ func check_crew_mop(data:Dictionary) -> void:
 	for i in 75:view.coworkers.animate(view,1./60.)
 	var start:=mop.global_position
 	assert(start.y<.04 and start.distance_to(crew.actor.global_position)>.45)
-	for i in 35:view.coworkers.animate(view,1./60.)
-	assert(start.distance_to(mop.global_position)>.05)
+	# Each worker has a different phase. Two samples can straddle a turn
+	# and land in the same spot even when the mop covered the whole floor.
+	var sweep:=AABB(start,Vector3.ZERO)
+	for i in 120:
+		view.coworkers.animate(view,1./60.)
+		sweep=sweep.expand(mop.global_position)
+	assert(sweep.size.length()>.4 and sweep.end.y<.04)
 	await capture("npc-mop")
 	data.layout.tools=[]
 	view.update_snapshot(data,room.local_id)

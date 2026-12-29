@@ -77,6 +77,10 @@ test("driver notices require a failed Vulkan startup, never a later crash or mis
   assert.ok(driverFailed([],driver));
   assert.ok(driverFailed(["Your video card drivers seem not to support the required Vulkan version."],[]));
   assert.ok(driverFailed([],["vkCreateInstance returned VK_ERROR_INCOMPATIBLE_DRIVER"]));
+  assert.ok(driverFailed([],["Cannot find a compatible Vulkan installable client driver (ICD)."]));
+  assert.ok(driverFailed([],["Your GPU (test) does not support the following features which are required to use Vul","kan-based renderers in Godot:"]));
+  assert.ok(!driverFailed(["vkEnumerateInstanceVersion not available, assuming Vulkan 1.0."],[]));
+  assert.ok(!driverFailed(["- Vulkan Variable Rate Shading not supported\n- Vulkan multiview not supported"],[]));
   assert.ok(!driverFailed(["Vulkan 1.4.357 - Forward+ - Using Dev","ice #0: NVIDIA"],driver));
   assert.ok(!driverFailed(["Vulkan 1.4.357 - Forward+ - Streamline - Using Device #0: NVIDIA"],driver));
   assert.ok(!driverFailed(["Client v42.1 sta","rted"],driver));

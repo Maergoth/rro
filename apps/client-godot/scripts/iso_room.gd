@@ -9,7 +9,9 @@ const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
 const DoorCuts=preload("res://scripts/home_door.gd")
 var doorway_fit:=1.
 var wall_cuts:={}
-const OPENINGS:=["door","service-door","arch"]
+const RoomPlan=preload("res://scripts/room_plan.gd")
+const OPENINGS:Array=RoomPlan.OPENINGS
+var incoming:RoomPlan
 const WALL_HEIGHT:=2.65
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
@@ -46,6 +48,7 @@ var dressing := Node3D.new()
 var lens := Camera3D.new()
 var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
+var street_catalog:Dictionary={}
 var walls: Array = []
 var wall_occluder:OccluderInstance3D
 var passages: Array = []
@@ -181,6 +184,7 @@ func _camera_visibility() -> void:
 		hardware.stop(self)
 
 func _ready() -> void:
+	var before:=Time.get_ticks_usec()
 	chatter.turn.connect(diners.converse)
 	cutaway.vertex_color_use_as_albedo=true
 	cutaway.albedo_color=Color(1,1,1,.18)
@@ -217,6 +221,7 @@ func _ready() -> void:
 	room.add_child(sunlight)
 	add_to_group("room_lights")
 	refresh_lighting()
+	if street_room:before=Hitches.record(&"venue_world",before)
 	library=load(LIBRARY).new(MODEL_ROOT)
 	library.resource_time=Hitches.record
 	room.relief=library.relief
@@ -227,13 +232,28 @@ func _ready() -> void:
 	gear=OutfitGear.new(library)
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
+	if street_room:before=Hitches.record(&"venue_library",before)
 	renderer.shaders(playable or residential,residential)
 	if playable and not residential:diners.outfits.prefetch(true)
+	if street_room:before=Hitches.record(&"venue_programs",before)
 	renderer.strokes.set_shader_parameter("enabled",true)
 	# Never project the main lens's screen effects into a secondary view.
 	for node in renderer.get_children():
 		if node is MeshInstance3D and node.material_override==renderer.strokes:node.layers=MirrorBank.MAIN_ONLY
 	lens.cull_mask&=~MirrorBank.REFLECTION_ONLY
+	_register_models()
+	resized.connect(refresh_camera)
+	if street_room:Hitches.record(&"venue_registry",before)
+
+func _register_models() -> void:
+	# Only catalog definitions are reused. The library has already made
+	# private POS bounds, so merge missing definitions without replacing
+	# stock records. Never transfer room meshes, paint or light uniforms.
+	if street_room and street_catalog:
+		ids=street_catalog.ids.duplicate()
+		library.index.merge(street_catalog.models)
+		finishes._aliases=street_catalog.aliases.duplicate()
+		return
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
 	dining_art.register(ids,library.index)
@@ -248,7 +268,8 @@ func _ready() -> void:
 	ids["bar-well"]="bar-well"
 	for key in ["bar-well","bar-well-alt"]:
 		library.index[key]={"id":"bar-well","footprint":[4,2],"max":[1.,.5,1.29],"min":[-1.,-.5,0.],"seats":[]}
-	resized.connect(refresh_camera)
+	if street_room:
+		street_catalog={"ids":ids.duplicate(),"models":library.index.duplicate(),"aliases":finishes._aliases.duplicate()}
 
 func refresh_lighting() -> void:
 	if library:
@@ -456,30 +477,11 @@ static func center_furniture(model:Node3D,center:Vector3) -> void:
 	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))+Vector3.UP*lift
 
 func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=null,cover:Dictionary={},deferred:Dictionary={}) -> void:
-	# Work in quarter-metres so opposite edge labels share a centre. The
-	# server's half-metre cells mark traversable centre lines, not jambs.
-	var spans:={}
-	for edge in edges:
-		if edge.get("walkIn"):continue
-		# These short partitions have dedicated meshes and moving privacy panels.
-		if restroom.get("stalls") and edge.edge=="east" and edge.y==1 and edge.x>=restroom.x and edge.x<restroom.x+restroom.width-1:continue
-		var normal: Vector3={"north":Vector3.FORWARD,"south":Vector3.BACK,"west":Vector3.LEFT,"east":Vector3.RIGHT}[edge.edge]
-		var at:=Vector2i(2*edge.x+1+normal.x,2*edge.y+1+normal.z)
-		var key: String=ids.get("wall-"+str(edge.wallStyleId)+"-"+str(edge.openingType),"")
-		if key.is_empty():continue
-		spans[at]={"key":key,"normal":normal,"open":edge.openingType in OPENINGS,
-			"window":edge.openingType=="window",
-			"glass":edge.wallStyleId=="glass-partition",
-			"solid":edge.openingType=="solid" and edge.wallStyleId!="glass-partition",
-			"axis":Vector2i(2,0) if normal.x==0. else Vector2i(0,2)}
-		if commercial:
-			# Doors can be saved from either side. Face daylight away from
-			# the enclosed tile even if the builder clicked from the yard.
-			var tile:=Vector2i(edge.x,edge.y)
-			var other:=tile+Vector2i(normal.x,normal.z)
-			spans[at].exterior=cover.has(tile)!=cover.has(other)
-			if cover.has(other) and not cover.has(tile):spans[at].normal=-normal
-	var cuts:=DoorCuts.for_spans(spans,Vector2i((map_size*2.).round()),doorway_fit)
+	var job:Dictionary=deferred.get("walls",{})
+	if not job:
+		job=RoomPlan.wall_plan(edges,restroom,ids,Vector2i((map_size*2.).round()),doorway_fit,commercial!=null,cover)
+	var spans:Dictionary=job.spans
+	var cuts:Dictionary=job.cuts
 	if not preview:
 		wall_cuts=cuts
 		library.relief.place_walls(map_size,spans)
@@ -490,7 +492,6 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 		wall_occluder=panels.occluder(self,spans)
 	# Keep all neighbours available for exact cuts, even when the next
 	# frame starts partway through a contiguous run of doors.
-	var job:={"spans":spans,"keys":spans.keys(),"cursor":0,"cuts":cuts}
 	if deferred:deferred.walls=job
 	else:_wall_slice(job,panels,preview,0)
 
@@ -581,26 +582,21 @@ func surface_finishes(layout:Dictionary,venue:Dictionary) -> Dictionary:
 	return preload("res://scripts/venue_finishes.gd").materials(layout,venue)
 
 func layout_signature(layout:Dictionary,venue:Dictionary) -> int:
-	# Dish cycles change machine wear during service. Only the builder uses
-	# its state for a repair badge. Neither should rebuild the live room.
-	var fixtures:=[]
-	for obj in layout.objects:
-		var fixture:Dictionary=obj.duplicate()
-		fixture.erase("wear")
-		if playable:fixture.erase("state")
-		fixtures.append(fixture)
-	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("iceMachine"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
-	if layout.has("site"):
-		signature=hash([signature,venue.get("name"),layout.site,layout.get("editLevel"),layout.get("belowCells"),layout.get("entrance")])
-	return signature
+	return RoomPlan.signature(layout,venue,playable)
 
 func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	if layout.is_empty():return
+	var before:=Time.get_ticks_usec()
 	# Only compact socket packets reuse this exact array. A full replacement,
 	# preview, or in-place edit in the builder still checks the full signature.
 	if playable and layout.get("_compact_geometry",false) and is_same(staged_cells,layout.cells):return
 	staged_cells=layout.cells if playable or residential else []
-	var signature:=layout_signature(layout,venue)
+	var plan:Dictionary={}
+	if incoming:
+		if incremental and incoming.ready():plan=incoming.result
+		else:incoming.cancel()
+		incoming=null
+	var signature:int=plan.signature if plan else layout_signature(layout,venue)
 	if signature==map_hash:return
 	fixed_shadows.stage(self,venue)
 	_stop_imports()
@@ -619,6 +615,7 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	map_size=Vector2(layout.width,layout.height)*.5
 	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
 	if map_size==Vector2.ZERO:return
+	if incremental:before=Hitches.record(&"venue_reset",before)
 	if incremental and playable and not residential:
 		imports=RoomImports.new()
 		imports.prepare(self,layout.objects)
@@ -630,8 +627,9 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		dressing.add_child(base)
 		base.position=Vector3(focus.x,-.119,focus.z)
 	var panels=preload("res://scripts/wall_tiles.gd").new() if playable else null
-	var finishes_for_room:=surface_finishes(layout,venue)
+	var finishes_for_room:Dictionary=plan.finishes if plan else surface_finishes(layout,venue)
 	if imports:imports.prepare_floors(self,finishes_for_room.cells)
+	if incremental:before=Hitches.record(&"venue_imports",before)
 	if commercial:
 		commercial.start(self,layout,venue,finishes_for_room)
 		# The district can stage the public layout without a shift snapshot.
@@ -639,7 +637,10 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 			load_supplies()
 			set_frontage(venue.get("frontage",{}),layout.get("parking",[]),layout.get("outside",[]),layout.lot,layout.get("restaurantId",""))
 	prepared_room={"plan":layout,"panels":panels,"finishes":finishes_for_room,"cursor":0,"phase":0}
+	if plan.has("walls"):prepared_room.walls=plan.walls
+	if incremental:before=Hitches.record(&"venue_slabs",before)
 	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels,null,commercial.roof if commercial else {},prepared_room if incremental else {})
+	if incremental:before=Hitches.record(&"venue_walls",before)
 	for zone in layout.get("rooms",[]):
 		var plaque:=Node3D.new()
 		dressing.add_child(plaque)
@@ -649,6 +650,7 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		var width:=1.5 if zone.name=="Private dining" else 1.04
 		# Set the face just proud of the lintel so oblique views stay legible.
 		washroom.sign_at(plaque,Vector3(-.12,0,0),zone.name.to_upper(),Color("193b52"),width)
+	if incremental:Hitches.record(&"venue_plaques",before)
 	if not incremental:
 		while not furnish_slice(0):pass
 
@@ -705,6 +707,8 @@ func furnish_slice(budget:int) -> bool:
 		if budget and Time.get_ticks_usec()>=until:return false
 	while prepared_room.cursor<layout.objects.size():
 		var fixture:Dictionary=layout.objects[prepared_room.cursor]
+		if budget and imports and (fixture.definitionId=="bar-well" or fixture.definitionId in bar_seating.SIZES):
+			if not imports.counters_ready(self):return false
 		if budget and fixture.definitionId=="bar-well" and not bar_art.prepare(int(fixture.get("rank",1)),until):return false
 		if budget and imports and imports.fixtures.has(prepared_room.cursor):
 			if not imports.ready(imports.fixtures[prepared_room.cursor],until):return false
@@ -719,6 +723,7 @@ func furnish_slice(budget:int) -> bool:
 		if not prepared_room.has("interior"):
 			while int(prepared_room.get("fitting",0))<4:
 				var index:=int(prepared_room.get("fitting",0))
+				if budget and index==1 and not breaks.prepare(layout,until):return false
 				var mounting:=Time.get_ticks_usec()
 				_fitting(layout,index)
 				if budget:Hitches.record([&"mount_restroom",&"mount_breaks",&"mount_ice",&"mount_spaces"][index],mounting)
@@ -909,6 +914,10 @@ func load_supplies() -> void:
 			supply_goods[item.code]=item
 			for v in item.variants.size():
 				supply_index[item.variants[v].key]={"code":item.code,"index":v,"size":item.variants[v].size,"recipe":item.recipe}
+		# The book contains definitions only. Purchases, installed fixtures
+		# and quantities all belong to separate venue and shift records.
+		supply_index.make_read_only()
+		supply_goods.make_read_only()
 
 # Both variants are packed into one file. Keep only their mesh references for
 # the duration of this build. Clearing a plot releases every unused variant.
@@ -1231,6 +1240,7 @@ func _animate_players(delta:float) -> void:
 		if entry.has("stumble"):_stumble(entry)
 
 func _exit_tree() -> void:
+	if incoming:incoming.cancel()
 	_stop_imports()
 	hardware.stop(self)
 	reflections.disable()

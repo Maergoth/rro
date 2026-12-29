@@ -122,6 +122,29 @@ func roofs(city:City) -> void:
 			seen[index]=true
 	print("64 Tokyo roof envelopes matched. One page scan in 13 stable frames, one slot per handoff.")
 
+func regional_shell(site:Dictionary,seed_id:int) -> void:
+	var lot:=Frontage.local_lot(site)
+	var block:=City.Block.new()
+	var place:={"kind":"scenery","residential":true,"id":lot.id,"x":lot.centerX,"z":lot.centerZ,
+		"facing":lot.facing,"apartmentStories":lot.stories,"sharedFloors":[],"landing":0}
+	Frontage.Tower.build(block,lot,place)
+	var stair=block.apartments_by_id[lot.id]
+	var windows:=0
+	for row:Array in block._boxes:
+		if row[1] not in [Frontage.Tower.BAY,Frontage.Tower.BAY_WARM]:continue
+		assert(row[1].ends_with("e6"))
+		var point:Vector3=row[0].origin
+		var local:Vector2=stair.local(City.flat(point))
+		var floor_id:=floori(point.y/Frontage.Tower.H)
+		var side:=signi(roundi(local.x*10.))
+		var warm:=posmod(seed_id+floor_id*13+side,7)<3
+		if local.y>=Frontage.Tower.FACE:
+			warm=posmod(seed_id+floor_id*7+side,5)==0
+		assert((row[1]==Frontage.Tower.BAY_WARM)==warm)
+		windows+=1
+	assert(windows==8*lot.stories-1)
+	block.free()
+
 func regional_walls(city:City) -> void:
 	# Check the custom data prepared for upload, including the fractional
 	# flags. Keep one body instance per tower on non-Japanese pages.
@@ -132,7 +155,8 @@ func regional_walls(city:City) -> void:
 		var lots:=[]
 		for i in 24:
 			lots.append({"region":region,"id":region+"/home/%d/0"%(173+i*7919),
-				"centerX":50.+i*18.,"centerZ":80.+i,"width":14.,"depth":16.,
+				"centerX":50.+i*18.,"centerZ":80.+i,"x":43.+i*18.,"z":72.+i,
+				"width":14.,"depth":16.,"address":region,
 				"padCm":0.,"facing":-1 if i%2 else 1,"lateral":bool(i&2),"stories":i%17+4})
 		var page:=Skyline.Page.new(lots,city.skyline.shell,city.skyline.material)
 		assert(page.stride==1 and page.batch.multimesh.instance_count==lots.size())
@@ -141,18 +165,21 @@ func regional_walls(city:City) -> void:
 			var lot:Dictionary=lots[i]
 			var color:Color=page.colors[i]
 			var seed_id:=posmod(hash(lot.id),100001)
-			var code:=roundi(fposmod(color.a,1.)*128.)
-			assert(floori(color.a)==lot.stories and ((code&63)>>3)==names[region])
-			assert(bool(code&1)==(seed_id%3==1))
-			assert(bool(code&2)==(lot.facing<0) and bool(code&4)==lot.lateral)
+			var code:=roundi(fposmod(color.a,1.)*8192.)
+			var flags:=code>>7
+			var room_seed:=code&127
+			assert(floori(color.a)==lot.stories and ((flags&31)>>2)==names[region])
+			assert(room_seed==seed_id%105)
+			assert(bool(flags&1)==(lot.facing<0) and bool(flags&2)==lot.lateral)
 			var local_x:float=-lot.centerZ if lot.lateral else lot.centerX
-			assert(bool(code&64)==((fposmod(local_x,40.)<20.)==(lot.facing>0)))
+			assert(bool(flags&32)==((fposmod(local_x,40.)<20.)==(lot.facing>0)))
 			var wall:String=Frontage.Tower.KEY[posmod(hash(lot.id),4)][0]
 			if region=="gb-london":wall="ad6951"
 			elif region=="fr-idf":wall="d9c7a4"
 			elif region=="mx-central":wall=Frontage.Tower.MEXICO[seed_id%4]
 			assert(color.to_html(false)==wall)
-			rails[code&1]=true
+			if i<4 or lot.stories==20:regional_shell(lot,room_seed)
+			rails[room_seed%3==1]=true
 			signature=posmod(signature*257+code*31+color.to_rgba32(),2147483647)
 			count+=1
 		assert(rails.size()==2)

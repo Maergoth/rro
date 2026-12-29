@@ -255,18 +255,20 @@ func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
 func restaurant_node(data:Dictionary) -> Room:
 	var start:=Time.get_ticks_usec()
 	var next:=Room.new()
+	var before:=Room.Hitches.record(&"venue_create",start)
 	# Reuse neutral meshes and unpainted templates, never identities,
 	# skeletons, in-flight worker state or scene nodes from the old venue.
 	if is_instance_valid(dining):
-		next.supply_index=dining.supply_index.duplicate()
-		next.supply_goods=dining.supply_goods.duplicate()
+		next.street_catalog=dining.street_catalog
+		next.supply_index=dining.supply_index
+		next.supply_goods=dining.supply_goods
 		next.diners.outfits.meshes=dining.diners.outfits.meshes.duplicate()
 		next.diners.outfits.separates=dining.diners.outfits.separates.duplicate()
 		next.interiors.reuse_fittings(dining.interiors.meshes)
 		next.washroom.reuse_fittings(dining.washroom)
 		next.breaks.reuse_models(dining.breaks)
 		next.ice_machine.meshes=dining.ice_machine.meshes.duplicate()
-		next.bar_seating.meshes=dining.bar_seating.meshes.duplicate()
+		next.bar_seating.geometry=dining.bar_seating.geometry.duplicate()
 		# The bounded serving cache keys include recipe, modifiers, cooking
 		# finish and fill level. Reuse only the geometry, never live trays.
 		for key:String in dining.serving_trays.meshes:
@@ -279,7 +281,9 @@ func restaurant_node(data:Dictionary) -> Room:
 	next.weather.own_sky=false
 	next.process_mode=PROCESS_MODE_DISABLED
 	next.hide()
+	before=Room.Hitches.record(&"venue_reuse",before)
 	add_child(next)
+	before=Room.Hitches.record(&"venue_attach",before)
 	# Homes use the same wall, floor and furniture programs. Keep the
 	# mutable wall footprint, texture bindings and transforms on this room.
 	next.library.relief.share_programs(parcels.shell_models.programs)
@@ -292,13 +296,14 @@ func restaurant_node(data:Dictionary) -> Room:
 	next.eye_level(true)
 	next.light_level=int(data.get("lightLevel",2))
 	next.load_supplies()
+	Room.Hitches.record(&"venue_camera",before)
 	Room.Hitches.record(&"venue_node",start)
 	return next
 
 func stage_restaurant(next:Room,data:Dictionary,incremental:bool) -> void:
 	var start:=Time.get_ticks_usec()
 	if data.layout.has("site"):next.scenery._paint=paint
-	if not incremental:next.library.prepared_geometry=parcels.shell_models.venue_loader(next)
+	if not incremental:next.library.prepared_geometry=parcels.shell_models.venue_loader(next,houses.get("studio",{}).get("layout",{}))
 	next.stage(data.layout,data.restaurant,incremental)
 	if not incremental:next.library.prepared_geometry=Callable()
 	Room.Hitches.record(&"venue_stage",start)

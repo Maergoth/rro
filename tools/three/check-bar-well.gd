@@ -62,6 +62,17 @@ func check_optics(model:Node3D) -> void:
 	assert(ice.mesh==art._cubes(36))
 	var bounds:=ice.mesh.get_aabb()
 	assert(is_equal_approx(bounds.position.y,.024) and bounds.end.y<.11)
+	var full:=ice.mesh.surface_get_arrays(0)
+	for count in range(35,0,-1):
+		art._ice_state(model,{"remaining":count})
+		assert(ice.visible and ice.mesh.surface_get_material(0)==optics.glass())
+		var stock:=ice.mesh.surface_get_arrays(0)
+		for slot in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_INDEX]:
+			assert(stock[slot]==full[slot].slice(0,full[slot].size()*count/36))
+	art._ice_state(model,{"remaining":0})
+	assert(not ice.visible)
+	art._ice_state(model,{"remaining":36})
+	assert(ice.visible and ice.mesh==art._cubes(36))
 	var profiles:={}
 	for i in 7:
 		var bottle:MeshInstance3D=model.get_node("Bottle%d"%i)

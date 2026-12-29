@@ -6,6 +6,7 @@ const WALK:=8.25
 const STEP:=4.5
 const REACH:=7.5
 const SAFE:=6.65
+const RANGE:=112.
 var graph:=AStar2D.new()
 var buckets:={}
 var survey:Terrain.Survey
@@ -275,6 +276,36 @@ static func visit_pairs(points:Array,limit:int) -> Array:
 			pairs.append(extra)
 			extra=[]
 	return pairs
+
+static func journey(id:String,path:PackedVector2Array) -> Dictionary:
+	var length:=0.
+	var stops:=PackedFloat32Array([0.])
+	var bounds:=Rect2(path[0],Vector2.ZERO)
+	for i in range(1,path.size()):
+		bounds=bounds.expand(path[i])
+		length+=path[i-1].distance_to(path[i])
+		stops.append(length)
+	var seed_id:=hash(id)
+	return {"id":id,"path":path,"stops":stops,"reach":bounds.grow(RANGE+.5),"length":length,"speed":1.18+(seed_id%47)*.01,
+		"offset":seed_id%1799,"pause":3.+seed_id%4,"delay":0.}
+
+func visit_journey(id:String,path:PackedVector2Array) -> Dictionary:
+	var trip:=journey(id,path)
+	# The survey samples sidewalks every 4.5 m. Move to one side over a
+	# continuous run, without weaving back to centre at each sample. Keep
+	# thresholds, bends, crossing endpoints and narrow corners clear.
+	var lanes:=PackedVector2Array()
+	lanes.resize(path.size())
+	for i in range(3,path.size()-3):
+		var p:=path[i]
+		var a:=p-path[i-1]
+		var b:=path[i+1]-p
+		if minf(a.length_squared(),b.length_squared())<1. or maxf(a.length_squared(),b.length_squared())>REACH*REACH:continue
+		if a.normalized().dot(b.normalized())<.98:continue
+		if survey.inside_road(p,SAFE+.45):continue
+		lanes[i]=-(a+b).normalized().orthogonal()*.38
+	trip.lanes=lanes
+	return trip
 
 func visits(homes:Array) -> Dictionary:
 	# Follow mapped sidewalks for local visits too. Avoid a straight line

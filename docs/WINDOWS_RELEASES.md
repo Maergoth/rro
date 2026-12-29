@@ -100,6 +100,10 @@ python tools/three/check-share-windows.py --notices-only --out $output
 
 Windows requires Forward+ with Vulkan. Both the standard and NVIDIA runtimes use that same renderer and driver. The launcher selects the NVIDIA runtime when available on supported hardware. DLSS, frame generation and hardware ray queries still require device support. Ignore legacy renderer preferences and keep the other display settings. Verify both packaged runtimes with a profile that previously selected OpenGL. Neither the title nor shift settings should offer a renderer switch. A Vulkan initialization failure should stop with driver guidance, without relaunching in a different graphics API.
 
+For a controlled startup failure on Windows, run `node --test tests/desktop-launcher.test.mjs tests/windows-client-launcher.test.mjs`. The native test compiles the real launcher controls in a temporary folder. The form stays hidden. The PowerShell client launch function starts a substitute executable that emits the 44.1 engine diagnostics without touching a driver, game installation or network.
+
+On December 29 the missing Vulkan driver diagnostic reached the launcher before a log existed. The unsupported GPU case initially showed only “See client-launch.log for details.” Both launch paths now recognize the engine’s “does not support” wording and ignore notices about an older loader, optional variable rate shading and multiview. All ten tests passed. The native status label fit the driver guidance, allowed repair and retry, and reverted to the ordinary log message on a simulated failure after device startup. Three presses of Play produced exactly three Vulkan starts. A physical Windows PC with a missing or broken Vulkan driver and an older non-RTX card still need separate checks.
+
 The client reads [the world directory](../config/public-world.json) from `master`, with a wiki mirror and local cache as fallbacks. Players connect directly to the configured HTTPS origin. The directory has no gameplay or login traffic. See [host configuration and backups](SERVER_README.md).
 
 ## Version-tagged V1 distribution

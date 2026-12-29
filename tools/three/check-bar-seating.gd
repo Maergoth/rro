@@ -48,6 +48,38 @@ func run() -> void:
 	var well:={"id":"well","definitionId":"bar-well","rotation":0,"x":4,"y":7}
 	var one:={"id":"one","definitionId":"bar-seat","rotation":0,"variant":"alternate","x":2,"y":7}
 	var pair:={"id":"pair","definitionId":"bar-pair","rotation":0,"x":8,"y":7}
+	# A cancelled walk past the venue must leave the next room with its
+	# own counters. Compare all four worker meshes to the synchronous build.
+	var counters:=[one,pair,one,{"definitionId":"bar-seat"},{"definitionId":"bar-pair","variant":"alternate"}]
+	var jobs:=preload("res://scripts/room_imports.gd").new()
+	jobs.prepare(view,counters)
+	assert(jobs.counters.entries.size()==4)
+	jobs.cancel()
+	assert(not jobs.counters and not view.bar_seating.geometry)
+	jobs.prepare(view,counters)
+	while not jobs.counters_ready(view):await process_frame
+	assert(view.bar_seating.geometry.size()==4)
+	jobs.cancel()
+	var original:=preload("res://scripts/bar_seating.gd").new()
+	for key in view.bar_seating.geometry:
+		var entry:Dictionary=view.library.index[key]
+		var direct:=original._counter(key,entry)
+		var baked:=view.bar_seating._counter(key,entry)
+		assert(baked.surface_get_arrays(0)==direct.surface_get_arrays(0))
+		assert(baked.get_aabb()==direct.get_aabb())
+	jobs.prepare(view,counters)
+	assert(not jobs.counters)
+	jobs.prepare(view,[well,{"definitionId":"bar-well","rank":2}])
+	assert(jobs.counters.parts.size()==3)
+	while not jobs.counters_ready(view):await process_frame
+	var reference:=preload("res://scripts/bar_well.gd").new()
+	for key in ["bar","bar-display","clear_glass"]:
+		var baked:=view.bar_art._mount_part(key)
+		var direct:=reference._glassware() if key=="clear_glass" else reference._counter(key=="bar-display")
+		assert(baked.surface_get_arrays(0)==direct.surface_get_arrays(0))
+		assert(baked.surface_get_material(0)==direct.surface_get_material(0))
+	assert(not view.bar_art.prepared_parts)
+	jobs.cancel()
 	var cells:=[]
 	var flags:=[]
 	var editor:=Editor.new()
@@ -76,6 +108,8 @@ func run() -> void:
 		"collision":{"width":16,"height":16,"boxes":[],"cells":flags},
 		"entrance":{"x":.5,"y":.5,"edge":"north"},"lot":{"area":"City","width":16,"height":16}}
 	view.update_snapshot({"layout":layout,"parties":[]})
+	for key in ["bar-seat-alt","bar-pair"]:
+		assert(view.bar_seating.meshes[key].surface_get_material(0) is ShaderMaterial)
 	view.diners._routes(view,layout)
 	for table in ["one","pair","pair/2"]:
 		var entry:Dictionary=view.diners.tables[table].entry

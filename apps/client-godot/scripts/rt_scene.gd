@@ -182,10 +182,14 @@ func _surface(batch:Batch,mesh:Mesh,i:int) -> void:
 	if mesh is ArrayMesh and mesh.surface_get_primitive_type(i)!=Mesh.PRIMITIVE_TRIANGLES:return
 	var material:=mesh.surface_get_material(i)
 	var name_key:=material.resource_name if material else ""
-	var srgb:bool=name_key=="Worktop" or (material is BaseMaterial3D and material.vertex_color_is_srgb)
+	# These thin transmitting shapes move with service. Treating them as
+	# opaque blockers would leave a ghost in the empty well or blender.
+	if name_key=="Pressed glass":return
+	var srgb:bool=name_key in ["Worktop","Barware"] or (material is BaseMaterial3D and material.vertex_color_is_srgb)
 	var base:=Color(.4,.36,.32,0.)
 	if material is BaseMaterial3D:base=Color(material.albedo_color.srgb_to_linear(),0.)
 	var arrays:=mesh.surface_get_arrays(i)
+	var finishes:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV] if name_key=="Barware" and arrays[Mesh.ARRAY_TEX_UV]!=null else PackedVector2Array()
 	var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
 	var tints:PackedColorArray=arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR]!=null else PackedColorArray()
@@ -208,7 +212,14 @@ func _surface(batch:Batch,mesh:Mesh,i:int) -> void:
 		else:
 			var raw:=tints[idx]
 			if not palette.has(raw):palette[raw]=_pigment(raw,name_key,srgb)
-			batch.colors.append(palette[raw])
+			var pigment:Color=palette[raw]
+			# Barware packs roughness and metal in UV, independent of the
+			# swatch. A blue enamel drawer can share a tint with a glass.
+			if finishes:
+				var finish:=finishes[idx]
+				if finish.x<.16:pigment.a=GLASS
+				elif finish.y>.45 and pigment.b>.22:pigment.a=STEEL
+			batch.colors.append(pigment)
 
 func _mesh(out:Batch,piece:MeshInstance3D,pose:Transform3D,key:String) -> void:
 	if not piece.mesh:return

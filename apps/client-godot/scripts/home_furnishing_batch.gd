@@ -59,47 +59,100 @@ class Shells:
 	var programs:={}
 	var fixtures:={}
 
+	# Map finish aliases to the underlying catalog files. Adjacent cells
+	# and two paint options may all resolve to the same unpainted donor.
+	static func construction(view,plan:Dictionary) -> Dictionary:
+		var keys:={}
+		for wall:Dictionary in plan.get("walls",[]):
+			var label:String="wall-"+wall.wallStyleId+"-"+wall.openingType
+			if view.ids.has(label):keys[view.ids[label]]=true
+		for cell:Dictionary in plan.get("cells",[]):
+			var surface:String="site-earth" if cell.get("unfinished",false) else cell.surfaceId
+			keys[view.ids.get(surface,"B001")]=false
+		var files:={}
+		for key:String in keys:
+			var path:String=view.library.base_path+view.library.index[key].file
+			if path.get_file().begins_with("B"):files[path]=keys[key]
+		return files
+
 	# Retain the unpainted donor when the initial restaurant already
 	# imports a model used at home. A one-shot callback captures only
 	# filenames. The later restaurant approach keeps its worker queue.
-	func venue_loader(view) -> Callable:
+	func venue_loader(view,plan:Dictionary) -> Callable:
 		var allowed:={}
 		for id:String in Furniture.PREFABS.values():
 			var key:String=view.ids.get(id,"")
 			if key:allowed[view.library.base_path+view.library.index[key].file]=true
-		return _venue_model.bind(allowed)
+		return _venue_model.bind(allowed,construction(view,plan))
 
-	func _venue_model(path:String,allowed:Dictionary) -> Node3D:
-		if not allowed.has(path):return null
-		return take(path,Library.geometry)
+	func _venue_model(path:String,allowed:Dictionary,building:Dictionary) -> Node3D:
+		if allowed.has(path):return take(path,Library.geometry)
+		if building.has(path):return take(path,Callable(),building[path])
+		return null
+
+	func store(path:String,scene:Node3D,fixture:=false) -> bool:
+		var packed:=PackedScene.new()
+		if packed.pack(scene)!=OK:return false
+		var cache:Dictionary=fixtures if fixture else templates
+		var limit:int=Furniture.PREFABS.size() if fixture else LIMIT
+		if cache.size()>=limit:cache.erase(cache.keys()[0])
+		cache[path]=packed
+		return true
+
+	# Keep donors used by this plan ahead of older, unrelated finishes.
+	func retain(path:String) -> bool:
+		if not templates.has(path):return false
+		var donor:PackedScene=templates[path]
+		templates.erase(path)
+		templates[path]=donor
+		return true
+
+	static func mipmaps(paint:Material) -> void:
+		if not paint is StandardMaterial3D or not paint.resource_name.begins_with("Tile_"):return
+		var started:=Time.get_ticks_usec()
+		Library.prepare_tile(paint)
+		Hitches.record(&"home_tile_mips",started)
+
+	func prepare_shell(path:String,scene:Node3D,wall:bool) -> void:
+		for part:MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
+			if wall:
+				part.mesh.set_meta(&"rro_wall_arrays",Library.wall_arrays(part.mesh))
+			else:
+				for i in part.mesh.get_surface_count():mipmaps(part.mesh.surface_get_material(i))
+		store(path,scene)
 
 	# Only imported home fixtures supply the worker callback. Keep the
 	# five fixture donors separate from the frequently changing wall keys.
-	func take(path:String,prepared:Callable=Callable()) -> Node3D:
+	func take(path:String,prepared:Callable=Callable(),wall:=false) -> Node3D:
 		var fixture:=prepared.is_valid()
 		if not fixture and not path.get_file().begins_with("B"):return null
 		var cache:Dictionary=fixtures if fixture else templates
+		var started:=Time.get_ticks_usec()
 		var scene:Node3D
 		if cache.has(path):
 			scene=cache[path].instantiate()
 		else:
 			scene=prepared.call(path) if fixture else Library.geometry(path)
+			if not fixture:started=Hitches.record(&"home_shell_import",started)
 			if not scene:return null
-			var packed:=PackedScene.new()
-			if packed.pack(scene)!=OK:return scene
-			var limit:int=Furniture.PREFABS.size() if fixture else LIMIT
-			if cache.size()>=limit:cache.erase(cache.keys()[0])
-			cache[path]=packed
-		# The library joins wall seams and replaces surface materials.
+			if wall:prepare_shell(path,scene,true)
+			elif not store(path,scene,fixture):return scene
+		# The library replaces surface materials. A prepared wall already
+		# has joined CPU arrays. Re-upload them into a private mesh instead
+		# of duplicating a GPU mesh and reading it back to join it again.
 		# Texture pixels can be shared but each room owns all mutable slots.
 		for part:MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
-			var mesh:Mesh=part.mesh.duplicate()
+			var mesh:Mesh
+			if part.mesh.has_meta(&"rro_wall_arrays"):
+				mesh=Library.joined_wall(part.mesh,part.mesh.get_meta(&"rro_wall_arrays"))
+			else:mesh=part.mesh.duplicate()
 			for i in mesh.get_surface_count():
 				var paint:=mesh.surface_get_material(i)
 				if not paint:continue
-				if paint.resource_name.begins_with("Tile_"):Library.prepare_tile(paint)
+				mipmaps(paint)
 				mesh.surface_set_material(i,paint.duplicate())
 			part.mesh=mesh
+		if not fixture:Hitches.record(&"home_shell_copy",started)
 		return scene
 
 class Bake:
@@ -110,8 +163,39 @@ class Bake:
 	func run() -> void:
 		for item in items:geometry.generate(item)
 
+# Read only the construction models the new plan actually references.
+# They share the fixture queue, so the foreground job limit is unchanged.
+class Models extends Imports:
+	var shell_end:=0
+	var shell_index:=0
+	var building:={}
+
+	func plan(view,cache:Shells,prefabs:Array) -> void:
+		building=Shells.construction(view,view.draft.plan)
+		# On custom plans with many finishes the bounded cache may not
+		# hold all donors. Don't evict one planned finish to import another.
+		if building.size()<=Shells.LIMIT:
+			for path:String in building:
+				if not cache.retain(path):paths.append(path)
+		shell_end=paths.size()
+		prepare(view,prefabs,view.live_address)
+
+	func load_shell(cache:Shells,until:int) -> bool:
+		while shell_index<shell_end:
+			var path:=paths[shell_index]
+			if not ready(path,until):return false
+			var started:=Time.get_ticks_usec()
+			var scene:=take(path)
+			if scene:
+				cache.prepare_shell(path,scene,building[path])
+				scene.free()
+			shell_index+=1
+			Hitches.record(&"home_shell_prepare",started)
+			if Time.get_ticks_usec()>=until:return false
+		return true
+
 var bake:Bake
-var models:=Imports.new()
+var models:=Models.new()
 var cache:Shells
 
 func cached(meshes:Dictionary,id:String) -> bool:
@@ -146,7 +230,7 @@ func prepare(view,shells:Shells) -> void:
 		# One immutable geometry job per staged floor, concurrent with its
 		# two page decoders. The window proxies never enter this path.
 		bake.task=WorkerThreadPool.add_task(bake.run,view.live_address,"Home furnishing geometry")
-	if prefabs:models.prepare(view,prefabs,view.live_address)
+	models.plan(view,cache,prefabs)
 
 func install(view,until:int) -> bool:
 	if not bake:return true

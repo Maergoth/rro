@@ -143,6 +143,11 @@ func advance(city,block:Block,until:int) -> bool:
 			Room.Hitches.record(&"home_prefetch",started)
 			view.tree_exiting.connect(batch.cancel,CONNECT_ONE_SHOT)
 			return false
+		if not batch.models.load_shell(batch.cache,until):
+			# A model worker can still be reading the next panel. Spend
+			# the rest of this slice advancing the two texture jobs.
+			if Time.get_ticks_usec()<until:view._surfaces.advance(view.library.relief,until)
+			return false
 		if not view.start_approach(until):return false
 		if view.prepared_room:
 			if not view.furnish_slice(maxi(1,until-Time.get_ticks_usec())):return false

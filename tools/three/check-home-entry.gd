@@ -9,14 +9,19 @@ var data:Dictionary
 var program_id:=0
 var donor_id:=0
 var plant_id:=0
+var shared_panels:={}
 var venue:District.Room
 var draw_begin:=0
 var draw_end:=0
+var physics_begin:=0
 
 func _initialize() -> void:
 	fixture=OS.get_environment("RRO_ENTRY")
 	data=JSON.parse_string(FileAccess.get_file_as_string(fixture))
 	render=data.render
+	if data.get("pacing"):
+		physics_frame.connect(func():
+			if not physics_begin:physics_begin=Time.get_ticks_usec())
 	if render:
 		RenderingServer.frame_pre_draw.connect(func():draw_begin=Time.get_ticks_usec())
 		RenderingServer.frame_post_draw.connect(func():draw_end=Time.get_ticks_usec())
@@ -94,6 +99,7 @@ func phase() -> String:
 	if not room.batch:return "imports"
 	if room.batch.models.paths:
 		assert(room.batch.models.foreground and room.batch.models.pending.size()<=1)
+		if room.batch.models.shell_index<room.batch.models.shell_end:return "shell model"
 	if v.prepared_room:
 		return ["interior","lights","floor","shadows"][v.prepared_room.phase]
 	if v.approach==v.Approach.SHELL:
@@ -119,12 +125,15 @@ func sample(visit:String,step:String,rolling:=false) -> void:
 	city.tick(at,.004,lens)
 	var ticked:=Time.get_ticks_usec()
 	Hitches.owner_id=0
+	physics_begin=0
 	await process_frame
 	var done:=Time.get_ticks_usec()
+	var drawn_here:=render and ticked<=draw_begin and draw_begin<=draw_end and draw_end<=done
 	trace.append({"visit":visit,"phase":step,"stream_us":built-start,"lighting_us":lit-built,"tick_us":ticked-lit,
 		"frame_us":done-start,"stages":Hitches.stages.duplicate(),"pipelines":Hitches._pipelines()-compiled if render else 0,
-		"before_draw_us":draw_begin-ticked if render else 0,"draw_us":draw_end-draw_begin if render else 0,
-		"after_draw_us":done-draw_end if render else 0,
+		"before_draw_us":draw_begin-ticked if drawn_here else 0,"draw_us":draw_end-draw_begin if drawn_here else 0,
+		"after_draw_us":done-draw_end if drawn_here else 0,
+		"after_physics_us":done-physics_begin if physics_begin>ticked else 0,
 		"draw_pipelines":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)-drawn if render else 0,
 		"gpu_us":roundi(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())*1000.) if render else 0})
 
@@ -183,6 +192,11 @@ func visit_home(visit:String,edited:=false) -> void:
 		assert(is_same(paints._shaders,dining._shaders))
 		assert(paints._footprint!=dining._footprint and not is_same(paints._materials,dining._materials))
 	var models=city.parcels.shell_models
+	if venue and visit=="cold":
+		var used:=Tour.Furnishing.Shells.construction(room,room.draft.plan)
+		for panel:String in shared_panels:
+			assert(used.has(panel) and models.templates[panel].get_instance_id()==shared_panels[panel])
+		print("Shared ",shared_panels.size()," of ",used.size()," construction models from first venue")
 	var key:String=room.ids["office-desk" if lot.get("tower",false) else "plants"]
 	var file:String=room.library.base_path+room.library.index[key].file
 	assert(models.fixtures.has(file) and models.fixtures.size()<=room.HomeArt.PREFABS.size())
@@ -205,6 +219,62 @@ func visit_home(visit:String,edited:=false) -> void:
 		assert(image.get_size()==Vector2i(1600,900))
 		var status:=image.save_png(fixture.get_base_dir().path_join(visit+".png"))
 		assert(status==OK)
+		# The image readback resumed inside frame_post_draw. Leave that
+		# callback before sampling any more frames or walking the stairs.
+		await process_frame
+
+# Keep exactly the same open room and camera through three pacing
+# intervals. No cap or timer changes reach the player or their settings.
+func pacing_control() -> void:
+	var prior:=Engine.max_fps
+	var original:=lens.transform
+	var flat:Tour=city.tours[lot.id]
+	var times:={}
+	for tag:String in ["capped","uncapped","restored"]:
+		Engine.max_fps=0 if tag=="uncapped" else prior
+		for i in 18:await process_frame
+		assert(Engine.max_fps==(0 if tag=="uncapped" else prior))
+		for i in 360:await sample(tag,"inside")
+		assert(not city.parcels.staging and city.tours[lot.id]==flat and lens.transform==original)
+		# Sample a short OS wait separately, outside the measured frames.
+		# The uncapped control has the same timer probe as the capped runs.
+		var delays:=[]
+		for i in 24:
+			var start:=Time.get_ticks_usec()
+			OS.delay_usec(2000)
+			delays.append(Time.get_ticks_usec()-start)
+		times[tag]=delays
+	Engine.max_fps=prior
+	var file:=FileAccess.open(fixture.get_base_dir().path_join("timers.json"),FileAccess.WRITE)
+	file.store_string(JSON.stringify(times))
+	file.close()
+	print("Pacing complete")
+
+# Verify the CPU panel cache against the original mesh without a GPU
+# readback in the timed fixture. Finished copies stay local to each room.
+func check_panels() -> void:
+	var room=city.tours[lot.id].rooms[0]
+	var models=city.parcels.shell_models
+	var count:=0
+	for path:String in models.templates:
+		var original:Node3D=models.templates[path].instantiate()
+		for part:MeshInstance3D in original.find_children("*","MeshInstance3D",true,false):
+			if not part.mesh.has_meta(&"rro_wall_arrays"):continue
+			count+=1
+			assert(Tour.Furnishing.Library.wall_arrays(part.mesh)==part.mesh.get_meta(&"rro_wall_arrays"))
+			var a:Node3D=models.take(path)
+			var b:Node3D=models.take(path)
+			var key:=original.get_path_to(part)
+			var left:Mesh=a.get_node(key).mesh
+			var right:Mesh=b.get_node(key).mesh
+			assert(left.has_meta(&"rro_wall_joined") and left!=right and left!=part.mesh)
+			assert(left.surface_get_material(0)!=right.surface_get_material(0))
+			assert(left.surface_get_arrays(0)==right.surface_get_arrays(0))
+			a.free()
+			b.free()
+		original.free()
+	assert(count>=3 and models.templates.size()<=models.LIMIT)
+	assert(not room.library.prepared_geometry.is_valid())
 
 func reversal() -> void:
 	var core:District.Block=city.active[lot.id]
@@ -315,6 +385,9 @@ func first_venue() -> void:
 	assert(not venue.library.prepared_geometry.is_valid())
 	assert(city.parcels.shell_models.fixtures.has(path))
 	plant_id=city.parcels.shell_models.fixtures[path].get_instance_id()
+	for key:String in city.parcels.shell_models.templates:
+		shared_panels[key]=city.parcels.shell_models.templates[key].get_instance_id()
+	assert(shared_panels.size()>=2)
 	venue.renderer.hide()
 	if shell:venue.room.transform=shell.transform*shell.shops[plan.restaurant.id].placement
 	else:venue.room.position=District.world(at+Vector2.RIGHT*1900.,city.ground.h)
@@ -364,8 +437,10 @@ func check_early_cancel() -> void:
 			# Its pending jobs must outlive the scene without retaining it.
 			tour.partial.art.meshes.clear()
 			city.parcels.shell_models.fixtures.clear()
+			city.parcels.shell_models.templates.clear()
 			assert(not tour.advance(city,stage,1))
 			assert(tour.batch.bake and tour.batch.models.pending.size()==1)
+			assert(tour.batch.models.shell_end>0 and tour.batch.models.shell_end<=Tour.Furnishing.Shells.LIMIT)
 			assert(tour.batch.models.foreground)
 		var pending:=tour.batch
 		var pages:=tour.partial._surfaces
@@ -390,6 +465,8 @@ func run() -> void:
 			return
 	if data.has("restaurant"):await first_venue()
 	await visit_home("cold")
+	if not render:check_panels()
+	if data.get("pacing"):await pacing_control()
 	if lot.get("tower",false):await reversal()
 	city.gallery=city.ground.h
 	city.parcels.stream(city,at+Vector2.RIGHT*64.)

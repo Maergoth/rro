@@ -76,6 +76,42 @@ Use `--venue --frontage` to start with the restaurant's mapped exterior and inte
 
 All six room captures matched again. Both revised walk-up peaks were during wall assembly. Neither the startup cost nor the remaining frames above 4.17 ms are resolved. Test the installed build under actual shift load before drawing conclusions about play.
 
+## Wall panels and floor finishes
+
+The first two furnished floors at Shiro repeated the same wall joins. Each room copied the model from the GPU, read back its vertices again and rebuilt the edges. The district now retains the joined vertex data with the unpainted panel. Every room still creates its own mesh and materials. For tile floors, the texture mipmaps are ready before the room batches its first row.
+
+The initial restaurant can supply exact matches for the starter home's construction files. The test found six of eight at Coral and five of eight at Shiro. Missing files share the single furniture import queue. Custom layouts exceeding the 12-model cache use the normal on-demand path. The headless check compares cached panel data with a fresh join, checks independent materials, and cancels a floor with a pending model import.
+
+Two fresh `--venue --frontage --render` runs per address compared the old and new panel handling under the same High settings. Each construction sample counts the full property stream call once if it prepared a construction model, assembled wall pieces or started in the floor tile phase. Those calls can also do other work. The sum below excludes time waiting between frames. All times are milliseconds.
+
+| Measurement | 12 Coral Road | 17 Shiro Way |
+| --- | ---: | ---: |
+| Initial restaurant through 12 frames | 3,073.72 → 2,941.95 | 2,848.95 → 2,870.92 |
+| Peak wall assembly | 4.72 → 1.61 | 7.09 → 1.99 |
+| Peak floor tile phase | 4.75 → 1.22 | 6.09 → 1.86 |
+| Longest construction sample | 4.75 → 2.32 | 7.11 → 3.87 |
+| Sum of construction samples | 34.26 → 13.22 | 64.88 → 26.00 |
+| Elapsed walk-up | 145.50 → 140.17 | 333.61 → 236.51 |
+| First visible furnished frame | 4.17 → 4.13 | 7.24 → 8.82 |
+
+The six cold, return and edited room captures matched byte for byte. Shiro's first furnished frame got slower in this pair. Its longest walk-up frame fell from 52.70 to 18.08 ms. The latter included 16.11 ms after Godot's draw signal and 0.007 ms of property streaming. An intermediate run that prefetched construction models without reusing restaurant panels also recorded a 44.49 ms scene generation call at Coral. The figures do not establish a worst-case bound or identify the cause of the post-draw wait.
+
+## What delayed the first interior at Shiro
+
+The 18.08 ms frame was the fourth settled interior sample. Godot spent 1.90 ms between draw callbacks and reported no new pipelines. The 16.11 ms interval after drawing includes frame pacing, input, scheduling and possible device waits. GPU timings arrive late. The trace cannot isolate a driver wait by itself.
+
+Run `node tools/three/check-home-entry.mjs --venue --frontage --pacing` to hold 17 Shiro Way and its camera fixed. Each phase settles for 18 frames, samples 360, then times 24 separate 2 ms sleeps outside the frame samples. The headless check passed the initial visit, cap changes, stair reversal, return, edit and teardown. Its dummy renderer does not measure draw waits. With approval, append `--render` to get `jp-kanto/slices.json` and `timers.json` with the Vulkan trace. Sampling now resumes on the frame following image capture. Previously, the first reversal sample could inherit the entire PNG readback time from a prior draw.
+
+Three fresh Vulkan processes used the High settings above. The first two used ordinary Windows timing. In the third, a separate test harness asked Windows to ignore high-resolution timer requests for that process only. The cap went from 240 to uncapped to 240. The timer remained coarse throughout. The project makes no system or player timer policy changes.
+
+| Timing | Median measured 2 ms sleep by phase, ms | 99th percentile after draw by phase, ms | Waits over 7 ms by phase |
+| --- | --- | --- | --- |
+| Ordinary A | 2.50 / 2.50 / 3.00 | 2.75 / 0.03 / 2.72 | 0 / 0 / 0 |
+| Ordinary B | 3.00 / 3.00 / 3.00 | 2.74 / 0.03 / 2.77 | 0 / 0 / 0 |
+| Coarse timer | 15.66 / 15.64 / 15.76 | 10.78 / 0.03 / 10.59 | 117 / 0 / 120 |
+
+With coarse timing, no fixed-camera property stream call exceeded 0.031 ms, and the pipeline counts held steady. The stair reversal also showed 15.99 ms after drawing. The cold, return and edited images matched across all three runs. This reproduces a frame cap delay without any new artwork entering the scene. [Windows can reduce timer precision for hidden processes](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod), and [the test override is per process](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation). The original run did not measure timer precision. Repeat the same walk in the foreground installed game at 240 before attributing that wait to timer precision or changing the player's cap.
+
 ## Paired home interruptions
 
 Run `node tools/three/check-home-pair.mjs` after staging. Two headless Godot processes run the current project with separate profiles and a shared server on loopback. A third process replaces the visitor after a forced disconnect. The server log records a deliberate WebSocket close with code 1006. Each address uses fresh accounts and an in-memory database.

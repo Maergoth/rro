@@ -100,15 +100,24 @@ vec3 regional_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys) {
 	float dx=clamp(fwidth(p.x)*.65,.03,.72);
 	bool side=abs(style.y)<.5;
 	bool front=style.y>.5;
+	int address=int(round(fract(style.x)*128.));
 	float axis=p.x-wall_frame.w;
 	float wing=p.z*.5-sign(axis)*wall_frame.w-(front ? 1.59 : 3.16);
 	float u=side ? p.x-.43 : abs(axis)-(front ? 1.59 : 3.16)-wing*.5;
 	float width=side ? p.z*.245 : front ? wing*.5-.29 : wing*.345;
 	float opening=1.-smoothstep(width-dx,width+dx,abs(u));
 	float reveal=side ? .27 : .315;
+	float lower=front ? .225 : side ? .26 : .22;
+	float cross_strip=side ? u : u*sign(axis);
 	if(side) {
 		float slot=abs(p.x+p.z*.5-1.43);
 		opening=max(opening,1.-smoothstep(.52-dx,.52+dx,slot));
+		if(slot<.52) {
+			cross_strip=p.x+p.z*.5-1.43;
+			width=.52;
+			lower=.185;
+			reveal=.345;
+		}
 	} else if(front) {
 		if(floor(style.x)==6.) {
 			float flutes=abs(abs(u)-wing*.24);
@@ -123,7 +132,7 @@ vec3 regional_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys) {
 	vec3 band=light*(style.x>=6. ? vec3(.34,.28,.23) : vec3(.24,.31,.36));
 	if(front) {
 		wall=mix(band,wall,max(smoothstep(.85-dy,.85+dy,h),1.-opening));
-		if(fract(style.x)>.25) {
+		if(address%3==1) {
 			float rail=1.-smoothstep(.31-dy,.31+dy,h);
 			pane*=1.-rail;
 			trim=max(trim,rail*opening);
@@ -137,14 +146,25 @@ vec3 regional_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys) {
 		wall=mix(wall,band,stair);
 		pane=mix(pane,front ? smoothstep(.075-dy,.075+dy,abs(h-.5)) : smoothstep(.41-dy,.41+dy,h),stair);
 	}
-	float room=tower_room(tower_address(wall_frame.x,wall_frame.y),vec2(side ? 0. : sign(axis),floor(y)));
-	float lit=step(side || !front ? .57 : .8,room)*(1.-smoothstep(.08,.8,day));
+	// A regional strip is a separate mesh at each landing. Reconstruct
+	// its actual bottom edge, width and left-to-right bay order.
+	float strip=tower_address(wall_frame.x+(p.x-cross_strip)*wall_frame.z,wall_frame.y+2.65*(floor(y)+lower));
+	float bays=max(1.,floor(width*2./1.54+.5));
+	float column=(cross_strip*wall_frame.z/(width*2.)+.5)*bays;
+	float room=tower_room(strip,vec2(floor(column),0.));
+	float lit=step(.58,room)*(1.-smoothstep(.08,.8,day));
+	// The two aluminium frame finishes and balcony choices repeat by
+	// address. Keep the same frame around each occupied or vacant bay.
+	int wing_side=int(side ? -wall_frame.z : sign(axis));
+	int tint=(address+int(floor(y))*(front ? 7 : 13)+wing_side+35)%(front ? 5 : 7);
+	vec3 frame=light*(tint<(front ? 1 : 3) ? vec3(.33,.40,.44) : vec3(.20,.27,.34));
+	float bar=1.-smoothstep(.024-dx*.55,.024+dx*.55,abs(fract(column+.5)-.5));
 	vec3 glass=mix(vec3(.069,.105,.136),vec3(.31,.42,.52),day);
-	glass*=.85+.20*room+.16*smoothstep(.3,.8,h);
-	glass+=vec3(.73,.52,.28)*lit*(1.-stair);
-	vec3 bays=mix(wall,glass,pane);
+	glass*=.85+.2*room+.16*smoothstep(.3,.8,h);
+	glass+=mix(vec3(.71,.55,.31),vec3(.45,.54,.61),room*room)*lit*(1.-stair);
+	vec3 facade=mix(wall,mix(glass,frame,bar*(1.-stair)),pane);
 	float cap=smoothstep(floors-dy,floors+dy,y);
-	return mix(bays,light*vec3(.44,.48,.52),cap);
+	return mix(facade,light*vec3(.44,.48,.52),cap);
 }
 
 // Keep the stair ribbon, wing openings and side light well as the near

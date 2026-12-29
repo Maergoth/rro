@@ -5,7 +5,7 @@ Each [region](CITY_GEOGRAPHY.md) uses one address from the Homes app through the
 ## Player route
 
 1. Start in the region. Homes compares the closest available addresses by property type and size. Filter for flats, houses or land and use Maps to follow directions to a sign. Viewing a listing never charges for the property. Owners returning to large properties can route to the nearest exterior door from the sign.
-2. Walk through the property before buying. The public stairwell connects the lobby to three apartment landings. Each floor above the lobby has its own unit, lease and keys.
+2. Walk through the property before buying. The public stairwell connects the lobby to each apartment landing, including all nineteen in a twenty-storey tower. Each floor above the lobby has its own unit, lease and keys.
 3. Return to the sign on foot to review rent or purchase terms. The server checks the session, position, survey revision, model, vacant floor, quote and current housing version. A tenant can convert the exact same lease through Homes without moving or losing their keys.
 4. Walk onto the owned deed and press B to build. Apartments keep the shared stairs and exterior outside the private editor. Detached houses and manors can open their foundations for alterations. Empty land starts bare. The editor opens at the player’s position. Drag a floor across the grid or use Shift and click to fill an enclosed room. A custom garage needs four metres across and seven metres behind the opening.
 5. Pack or rearrange the original furnishings as needed. They belong to the address and have no resale value. Personal pieces move with their owner. Releasing the home cancels access and frees the unit.
@@ -54,6 +54,14 @@ The restaurant plan combines interior floors, walls, openings, placements, moves
 Lay floor tiles anywhere within the deed. Leave undeveloped ground between buildings, connect entrances with paving, and place outdoor furniture and parking in the same plan. On the ground floor, bare land remains walkable. The entrance must have a clear route to the street. Customers and crew avoid marked parking, solid yard objects and stair openings. An entrance inside a sealed courtyard cannot serve as the public entrance.
 
 The studio supports four levels. Upper tiles need support below, and adjacent levels connect with a north–south flight measuring three by eight tiles including its landings. Players, guests and staff use these stairs. Place dining tables and working equipment on any connected floor. Keep both landings clear and leave room on the working side of each station. The game checks routes from the street entrance before accepting the layout. A server standing one floor below a table cannot serve it through the ceiling.
+
+## Updating an occupied world
+
+`node tools/three/check-home-update.mjs <extracted-Windows-client> <matching-server-checkout>` runs headlessly on loopback. Supply the unpacked 44.1 client and a matching server directory containing `packages/game-data` and a compiled `dist/server`. For the 44.1 baseline we archived `package.json`, `apps/server` and `packages/game-data` from `58b7ea5` beneath `run/world-pass` and ran TypeScript against its own `apps/server/tsconfig.json`. Build the current server in the main checkout and import its Godot project first.
+
+The check copies the client into a disposable directory. Two buyers start at their sale signs, confirm Maps routes to those exact points and purchase through the signs. The fixture grants each visitor a permanent key and saves the players’ positions at the door. It stops the server and reopens the same SQLite world with the development server. The client copy receives the development scripts, runtime models and Tokyo signs. Each player keeps the same temporary profile.
+
+On December 29 all eight launches in `run/world-pass/address-upgrade-g4GFSN` passed. Both faces of each sign showed the surveyed address. After the restart, 151 Danneel Street retained its site, address and house layout. Its sale board disappeared. At 17 Shiro Way the tower still advertised available units, the buyer’s site and address matched the original deed and the stock apartment gained a kitchen counter. Searches for “My home” and the exact street address led to each owner’s original sign location. Street-only and restaurant searches also passed. At both doors the resident and keyholder walked in and back out. After revocation the returning visitor saw no private layout and could not cross the threshold. These were sequential headless sessions. The installed updater, rendered signs and simultaneous players on separate PCs still require a release check.
 
 ## Construction checks
 

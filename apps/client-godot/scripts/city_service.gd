@@ -273,10 +273,13 @@ func prepare_step() -> void:
 	# are built on different frames. A reversal can cancel either step.
 	if not preparing:
 		preparing=district.restaurant_node(next_data)
+		preparing.incoming=Threshold.Room.RoomPlan.new()
+		preparing.incoming.start(next_data.layout,next_data.restaurant,preparing.ids,preparing.doorway_fit)
 		awaiting_stage=true
 	elif awaiting_stage:
-		district.stage_restaurant(preparing,next_data,true)
-		awaiting_stage=false
+		if preparing.incoming.ready():
+			district.stage_restaurant(preparing,next_data,true)
+			awaiting_stage=false
 	elif preparing.prepared_room:preparing.furnish_slice(Jobs.slice_us(1500))
 	else:
 		_publish(next_walk,next_data,preparing)

@@ -80,6 +80,7 @@ var elapsed:=0.
 var remaining:=0.
 var restoring_street:=false
 var recovery_near:=0.
+var hold_recovery_camera:=false
 var recovery_view:=PackedStringArray()
 var recovery_until:=0
 var arrival:Dictionary
@@ -130,18 +131,28 @@ func restore_street() -> void:
 	# controls and the recovery notice live while the destination streams.
 	district.stream(player,false,true)
 	stops.stream()
-	# DLSS reprojects from the previous view even after a kilometre-scale
-	# tow. A cockpit's 35 mm near plane loses precision across that cut.
-	# Use the masked frame to establish depth at the new location.
+	# DLSS inverts the transform between the last and current projections.
+	# A 35 mm near plane at either end of a kilometre-scale cut can lose
+	# enough precision to make it singular. Draw one masked frame at each
+	# end with the same longer near plane. Gameplay has already moved.
 	if not recovery_near and int(view.scaling_3d_mode)==Video.dlss_mode and Vector2(camera.position.x,camera.position.z).distance_to(player)>100.:
 		recovery_near=camera.near
-		camera.near=16.
-		RenderingServer.frame_post_draw.connect(_restore_near,CONNECT_ONE_SHOT)
+		hold_recovery_camera=true
+		camera.near=64.
+		RenderingServer.frame_post_draw.connect(_cross_to_street,CONNECT_ONE_SHOT)
 	recovery_view=district.parcels.return_view(district,player,aim)
 	if recovery_near or recovery_view or not district.ground.paved_around(player):
 		recovery_until=Time.get_ticks_msec()+1600
 		restoring_street=true
 		canvas.self_modulate=Color.BLACK
+
+func _cross_to_street() -> void:
+	hold_recovery_camera=false
+	if not connected or not is_instance_valid(camera):
+		_restore_near()
+		return
+	update_camera()
+	RenderingServer.frame_post_draw.connect(_restore_near,CONNECT_ONE_SHOT)
 
 func _restore_near() -> void:
 	if is_instance_valid(camera):camera.near=recovery_near
@@ -918,6 +929,7 @@ func release_driver_seat() -> void:
 func update_camera() -> void:
 	if exit_motion:return
 	if driver_seat and (not driving() or driver_seat.car!=car):release_driver_seat()
+	if hold_recovery_camera:return
 	if trial() and stops.dealer.cabin:
 		stops.dealer.cabin.update(minf(.1,get_process_delta_time()))
 		return

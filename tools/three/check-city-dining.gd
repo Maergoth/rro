@@ -71,7 +71,13 @@ func check_industrial_cooler() -> void:
 	var view:={"dressing":Node3D.new()}
 	var original=preload("res://scripts/break_areas.gd").new()
 	var copy=preload("res://scripts/break_areas.gd").new()
+	assert(not original.prepare(layout,Time.get_ticks_usec()))
+	assert(not original.racks and view.dressing.get_child_count()==0)
+	assert(original.prepare(layout,Time.get_ticks_usec()+1000000))
+	var prepared:Dictionary=original.pending_racks.meshes.duplicate()
 	original.place(view,layout)
+	assert(not original.pending_racks)
+	assert(original.racks.meshes==prepared)
 	copy.reuse_models(original)
 	copy.place(view,layout)
 	assert(original.racks.bins.size()==4)
@@ -163,10 +169,25 @@ func run() -> void:
 		service.prepare_step()
 		var next=service.preparing
 		assert(next and not next.prepared_room and service.awaiting_stage and next.viewport_3d.world_3d!=district.get_world_3d())
+		assert(next.street_catalog and is_same(next.street_catalog,room.street_catalog))
+		assert(next.supply_index.is_read_only() and is_same(next.supply_index,room.supply_index))
+		assert(next.supply_goods.is_read_only() and is_same(next.supply_goods,room.supply_goods))
+		assert(next.ids==room.ids and not is_same(next.ids,room.ids))
+		assert(next.finishes._aliases==room.finishes._aliases and not is_same(next.finishes._aliases,room.finishes._aliases))
+		var register_key:String=next.ids["pos-terminal"]
+		assert(not is_same(next.library.index[register_key].max,room.library.index[register_key].max))
 		if cancel!="node":
-			await process_frame
-			service.prepare_step()
+			var polls:=0
+			while service.awaiting_stage:
+				await process_frame
+				service.prepare_step()
+				polls+=1
+				assert(polls<240 and district.dining==room)
 			assert(next.prepared_room and not service.awaiting_stage and district.dining==room)
+			assert(next.map_hash==next.layout_signature(reply.layout,reply.restaurant))
+			assert(next.prepared_room.finishes==next.surface_finishes(reply.layout,reply.restaurant))
+			var walls:Dictionary=next.prepared_room.walls
+			assert(walls.cuts==next.DoorCuts.for_spans(walls.spans,Vector2i((next.map_size*2.).round()),next.doorway_fit))
 		assert(next.diners.outfits.meshes.size()==cache_count)
 		assert(next.interiors.meshes.OrderScreen==screen)
 		assert(next.interiors.meshes["ServicePOS"+room.interiors.ENAMEL]==shell)

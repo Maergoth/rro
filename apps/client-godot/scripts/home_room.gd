@@ -187,6 +187,7 @@ func start_approach(until:int) -> bool:
 	if not _surfaces.advance(library.relief,until):return false
 	# Construct the real wall pieces off the scene tree in plan order.
 	# The shared wall pass still determines openings, joins and placement.
+	var started:=Time.get_ticks_usec()
 	while _wall_cursor<_wall_keys.size():
 		var key:=_wall_keys[_wall_cursor]
 		_wall_cursor+=1
@@ -194,9 +195,13 @@ func start_approach(until:int) -> bool:
 		if part:
 			if not _wall_pieces.has(key):_wall_pieces[key]=[]
 			_wall_pieces[key].append(part)
-		if Time.get_ticks_usec()>=until:return false
+		if Time.get_ticks_usec()>=until:
+			Hitches.record(&"home_walls",started)
+			return false
+	started=Hitches.record(&"home_walls",started)
 	refresh_shell(true)
 	_cancel_approach_art()
+	Hitches.record(&"home_shell",started)
 	approach=Approach.COLLISION
 	return Time.get_ticks_usec()<until
 

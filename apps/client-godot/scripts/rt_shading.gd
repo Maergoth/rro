@@ -210,7 +210,8 @@ int material(vec3 p,vec3 n,float rough) {
 	if(rough<.1 && abs(n.y)<.05 && params.settings.w>.5) return MIRROR;
 	// A tagged matte wall is still matte where a glazed tile's grain
 	// happens to be smooth. Reserve the fallback for omitted small parts.
-	return face.a<0. && rough<.33?STEEL:0;
+	if(face.a<0. && rough<.33) return rough<.21?GLASS:STEEL;
+	return 0;
 }
 
 // The hidden emitter is a pair of triangles over the source. Soften it
@@ -277,7 +278,9 @@ void main() {
 	// Stabilize flat architectural faces against normal-map noise. Keep
 	// the original per-pixel normal for the raster material's highlights.
 	vec3 axis=sign(n)*step(vec3(.96),abs(n));
-	if(dot(axis,axis)>0.) n=normalize(mix(n,axis,smoothstep(.96,.997,dot(axis,n))));
+	// Narrow glass cylinders have smoothly changing normals. Snapping
+	// them to the wall axes makes reflections jump as the glass turns.
+	if(rough>=.21 && dot(axis,axis)>0.) n=normalize(mix(n,axis,smoothstep(.96,.997,dot(axis,n))));
 	vec4 base=imageLoad(frame,pixel);
 	int kind=(features&REFLECTIONS)!=0?material(p,n,rough):0;
 	vec3 result=base.rgb;

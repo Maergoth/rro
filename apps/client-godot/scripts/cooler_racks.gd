@@ -13,12 +13,19 @@ var active_models:={}
 func _box(at:Vector3,size:Vector3,color:String) -> void:
 	_part("box",at,size*.5,color)
 
-func _rack(aisle:Node3D,center:Vector3,yaw:float,bays:int,produce:bool) -> void:
-	var transform:=Transform3D(Basis(Vector3.UP,yaw),center)
-	var rack:=MeshInstance3D.new()
-	rack.name="ProduceRack" if produce else "ProteinRack"
-	aisle.add_child(rack,true)
-	rack.transform=transform
+# Limit a cold walk-in to a rack or crate type at a time. Hits on an
+# earlier slice cost one lookup. No scene nodes exist until build().
+func prepare(w:float,d:float,until:int) -> bool:
+	var along:=roundi(d*2)-2
+	for key:String in ["case","whole","produce","greens"]:
+		_case(key)
+		if Time.get_ticks_usec()>=until:return false
+	for spec in [[roundi(w*2)-1,false],[along,false],[along,true]]:
+		_frame(spec[0],spec[1])
+		if Time.get_ticks_usec()>=until:return false
+	return true
+
+func _frame(bays:int,produce:bool) -> ArrayMesh:
 	var key:="rack-%d-%s"%[bays,produce]
 	active_models[key]=true
 	var width:=bays*.5
@@ -42,7 +49,16 @@ func _rack(aisle:Node3D,center:Vector3,yaw:float,bays:int,produce:bool) -> void:
 		_box(Vector3(0,1.993,0),Vector3(width+.036,.079,.35),FRAME)
 		_box(Vector3(0,1.997,.177),Vector3(width,.054,.01),strip)
 		_textured(key,"steel")
-	rack.mesh=meshes[key]
+	return meshes[key]
+
+func _rack(aisle:Node3D,center:Vector3,yaw:float,bays:int,produce:bool) -> void:
+	var transform:=Transform3D(Basis(Vector3.UP,yaw),center)
+	var rack:=MeshInstance3D.new()
+	rack.name="ProduceRack" if produce else "ProteinRack"
+	aisle.add_child(rack,true)
+	rack.transform=transform
+	rack.mesh=_frame(bays,produce)
+	var width:=bays*.5
 	for level in LEVELS:
 		for i in bays:
 			var location:=Vector3((i+.5)*.5-width*.5,.183+.37*level,0)

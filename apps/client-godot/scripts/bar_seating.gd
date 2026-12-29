@@ -8,6 +8,7 @@ const OAK:="9f5334"
 const DARK:="102632"
 const BRASS:="e8b05b"
 const GOLD:="ffdc8a"
+var geometry:={}
 
 static func register(ids:Dictionary,index:Dictionary) -> void:
 	for sku in SIZES:
@@ -48,8 +49,29 @@ func _stool(x:float,cloth:String,welt:String) -> void:
 		_part("cushion",rim+Vector3(0,0,.016).rotated(Vector3.UP,yaw),Vector3(.038,.072,.026),cloth,Vector3(0,yaw,0))
 		_part("pearl",rim+Vector3(0,-.049,-.013).rotated(Vector3.UP,yaw),Vector3.ONE*.005,GOLD)
 
+# Only the four fixed module shapes cross restaurant boundaries. The room
+# library installs its own worktop shader and tracks its quality settings.
+func prepare_shapes() -> void:
+	for shape in ["box","disk","rim","cushion","pearl"]:_prepare_shape(shape)
+
+func bake(entry:Dictionary) -> Array:
+	_assemble(entry.key,entry)
+	surface.index()
+	var arrays:=surface.commit_to_arrays()
+	surface=null
+	return arrays
+
 func _counter(key:String,entry:Dictionary) -> ArrayMesh:
 	if meshes.has(key):return meshes[key]
+	if geometry.has(key):
+		var mesh:=ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,geometry[key])
+		meshes[key]=mesh
+		return mesh
+	_assemble(key,entry)
+	return _finish(key)
+
+func _assemble(key:String,entry:Dictionary) -> void:
 	_start()
 	var width:=float(entry.footprint[0])*.5
 	var alt:=key.ends_with("-alt")
@@ -82,7 +104,6 @@ func _counter(key:String,entry:Dictionary) -> ArrayMesh:
 	_slab(Vector3(0,.937,.22),width-.003,.006,.56,OAK)
 	_slab(Vector3(0,.913,-.061),width-.007,.008,.004,GOLD)
 	for z in [-.033,.475]:_slab(Vector3(0,.9405,z),width-.018,.001,.005,BRASS)
-	return _finish(key)
 
 func place(parent:Node3D,point:Vector3,entry:Dictionary) -> MeshInstance3D:
 	var model:=MeshInstance3D.new()

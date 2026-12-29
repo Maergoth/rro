@@ -16,6 +16,21 @@ var view:=Room.new()
 var sound:=Audio.new()
 var foley:=Foley.new()
 
+# Similar peaks concealed a 7 dB difference in sustained pour level.
+# Compare actual decoded samples at the voice gain with ducking off.
+func pour_level(player:AudioStreamPlayer) -> float:
+	var decoder:=player.stream.instantiate_playback()
+	decoder.start()
+	var energy:=0.
+	var count:=0
+	for i in floori(5.*AudioServer.get_mix_rate()/1024.):
+		var frames:=decoder.mix_audio(1.,1024)
+		for frame in frames:energy+=frame.length_squared()
+		count+=frames.size()
+	decoder.stop()
+	assert(energy>0. and count>0)
+	return linear_to_db(sqrt(energy/(2.*count)))+player.volume_db
+
 func _initialize() -> void:
 	create_timer(6.).timeout.connect(quit.bind(1))
 	run.call_deferred()
@@ -32,13 +47,17 @@ func run() -> void:
 	assert(not sound.library.has("step"))
 	for name in Audio.EFFECTS:assert(sound.library[name].get_length()>.03)
 	assert(sound.library.bottle_pour!=sound.library.soda_pour)
+	var levels:={}
 	for key in ["bottle_pour","soda_pour","soda_pour"]:
 		assert(sound.library[key].get_length()>=5.)
 		var stream=sound.voices[sound.voice]
 		sound.play_effect(key)
 		assert(stream.playing and stream.stream==sound.library[key])
+		if not levels.has(key):levels[key]=pour_level(stream)
 		sound.end_pour()
 		assert(not stream.playing)
+	print("Five-second mixed pour RMS at 100% effects (dBFS) ",levels)
+	assert(absf(levels.bottle_pour-levels.soda_pour)<1.5)
 	assert(sound.library.fall.get_length()>1.)
 	var crash:={"impact":{"until":3010,"fall":true,"wet":false},"dropped":"tray"}
 	sound.receipt(crash)

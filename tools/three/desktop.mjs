@@ -109,6 +109,8 @@ const driverMessage="Rush & Revenue Online requires Vulkan. Update your graphics
 // word. Keep the tails separate and retain only the classification for logs.
 export function graphicsStartup(){
   const tails={};
+  // Both engines can report a legacy loader or optional feature during a healthy startup.
+  const optional=/vkEnumerateInstanceVersion not available, assuming Vulkan|Vulkan (?:Variable Rate Shading|multiview) not supported/i;
   let started=false,graphicsError=false,projectError=false;
   return {
     observe(pipe,chunk){
@@ -118,8 +120,9 @@ export function graphicsStartup(){
       started=/Client v[^\r\n]+ started|Title menu ready/.test(line);
       started ||= /Vulkan [\d.]+ - Forward\+ - (?:Streamline - )?Using Device/.test(line);
       graphicsError ||= line.split(/[\r\n]+/).some(part=>/\bVK_ERROR_\w+/i.test(part) ||
+        !optional.test(part) &&
         /vulkan|vkCreateInstance|display driver|rendering device|graphics driver|video (?:card )?driver/i.test(part) &&
-        /error|fail|unable|cannot|could not|no suitable|not supported|not available|not found|not to support/i.test(part));
+        /error|fail|unable|cannot|could not|no suitable|does not support|not supported|not available|not found|not to support/i.test(part));
       projectError ||= /SCRIPT ERROR:|project\.godot|\.pck\b|project data|failed to load (?:script|resource)|main scene/i.test(line);
     },
     driverFailed(code){

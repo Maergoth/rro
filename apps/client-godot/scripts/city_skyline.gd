@@ -122,7 +122,8 @@ class Page:
 			ids.append(lot.id)
 			poses.append(Transform3D(Basis.from_scale(span),center))
 			# Six fractional bits describe the frontage, street axis and
-			# offset stair. The seventh identifies solid balcony rails.
+			# offset stair. On regional towers the next seven hold the
+			# common period of the rail, front and side windows (3×5×7).
 			var design:=Tower.Street.design(lot.id)+1 if japanese else bays
 			var flags:int=design*4+2*int(lateral)+int(lot.facing<0)
 			var local_x:float=-lot.centerZ if lateral else lot.centerX
@@ -130,7 +131,7 @@ class Page:
 			levels+=flags/64.
 			if not japanese:
 				tone=Color(Tower.wall_color(region,seed_id,scheme[0]))
-				if seed_id%3==1:levels+=1./128.
+				levels+=float(seed_id%105)/8192.
 			else:
 				var roof:=Roof.volume(Roof.design(lot.id),width*.5)
 				var p:=roof.get_center()

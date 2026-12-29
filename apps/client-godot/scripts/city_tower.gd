@@ -14,6 +14,10 @@ const OPAL:="ffdb95"+Tag.LAMP
 # commute_surface. Tint and occupancy stay constant across a floor swap.
 const GLAZE:="334556dd"
 const WARM:="536570de"
+# Each regional window is one floor high. Use the same world-addressed
+# pane shader as tall curtain walls so occupied rooms vary by floor.
+const BAY:="334556e6"
+const BAY_WARM:="536570e6"
 const MAIL:="9caaacdf"
 const H:=Facade.STOREY
 const FACE:float=Roof.FACE
@@ -109,7 +113,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 		for i in stair.levels:
 			var top:=H*(i+1)
 			if not japanese:
-				var side_glass:=WARM if posmod(seed_id+i*13+int(s),7)<3 else GLAZE
+				var side_glass:=BAY_WARM if posmod(seed_id+i*13+int(s),7)<3 else BAY
 				stair.part(block,s*(edge+.026),top-H*.47,side_mid+.43,.1,H*.54,side_span*.49,side_glass)
 				stair.part(block,s*(edge+.07),top-H*.73,side_mid+.43,.14,.12,side_span*.5,STEEL)
 				stair.part(block,s*(edge+.03),top-H*.47,rear+1.43,.112,H*.69,1.04,side_glass)
@@ -143,14 +147,20 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			for j in 6:
 				stair.part(block,mid-w*.31+.146*j,H*.5,FACE+.19,.073,H-.23,.13,"96603f"+Tag.WOOD)
 		elif edge>4.5:
-			# Brushed post boxes recessed into the entrance pier.
-			stair.part(block,3.98,1.23,FACE+.045,1.15,1.43,.16,band)
+			# Size the cabinet to its tenants. A low-rise should not
+			# have four rows of blank sheet metal below the last slot.
+			var units:=mini(stair.levels-1,20)
+			var rows:=ceili(units*.25)
+			var first:=minf(1.74,1.29+.119*(rows-1))
+			var center:=first-.1255*(rows-1)
+			var height_mail:=.251*rows+.137
+			stair.part(block,3.98,center,FACE+.045,1.15,height_mail,.16,band)
+			if japanese:Street.plinth(block,stair,design,edge,center+height_mail*.5)
 			# The reveal casts one shadow per row. Keep the door seams,
 			# keyholes and slot lips on the metal, down to the last unit.
-			var units:=mini(stair.levels-1,20)
 			for n in range(0,units,4):
 				var count:=mini(units-n,4)
-				var row:=1.74-.251*floorf(n/4.)
+				var row:=first-.251*floorf(n/4.)
 				stair.part(block,3.61+.1225*(count-1),row,FACE+.152,.245*count,.225,.063,MAIL)
 		if japanese:
 			Street.bays(block,stair,design,s,mid,w,tile,band)
@@ -159,7 +169,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			var y:=i*H
 			stair.part(block,mid,y+H-.14,FACE+.07,w,.275,.35,tile)
 			if i==0 and s>0.:continue
-			var tint:=GLAZE if (seed_id+i*7+int(s))%5 else WARM
+			var tint:=BAY if (seed_id+i*7+int(s))%5 else BAY_WARM
 			stair.part(block,mid,y+H*.54,FACE+.025,w-.58,H*.63,.085,tint)
 			stair.part(block,mid,y+H*.54,FACE+.10,.09,H*.66,.12,FRAME)
 			stair.part(block,mid,y+.52,FACE+.135,w-.38,.105,.32,STEEL)

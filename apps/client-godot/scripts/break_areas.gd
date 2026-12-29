@@ -12,6 +12,7 @@ var racks:RefCounted
 var hold:=0.
 var opening:=0.
 var rack_models:={}
+var pending_racks:RefCounted
 var cabinet:=""
 var cabinet_keys:Array[String]=[]
 
@@ -50,6 +51,16 @@ func _plate(parent:Node3D,at:Vector3,word:String,height:float) -> void:
 	label.outline_size=0
 	label.double_sided=false
 
+func prepare(layout:Dictionary,until:int) -> bool:
+	if not layout.get("walkIn"):return true
+	var area:Dictionary=layout.walkIn
+	if minf(area.width,area.height)<5.:return true
+	if not pending_racks:
+		pending_racks=preload("res://scripts/cooler_racks.gd").new()
+		pending_racks.meshes.merge(rack_models)
+	var side:bool=FACES[area.door.edge].x!=0.
+	return pending_racks.prepare((area.height if side else area.width)*.5,(area.width if side else area.height)*.5,until)
+
 func place(view,layout:Dictionary) -> void:
 	door=null
 	racks=null
@@ -74,6 +85,7 @@ func place(view,layout:Dictionary) -> void:
 		var entry:=Vector3(area.door.x,0,area.door.y)*.5
 		var x:=section.transform.affine_inverse()*entry
 		_cooler(section,w,d,clampf(x.x,-w*.5+.48,w*.5-.48))
+	pending_racks=null
 
 func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 	var key:="InsulatedCabinet-%d-%d-%d"%[roundi(w*100),roundi(d*100),roundi(x*100)]
@@ -119,7 +131,7 @@ func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 		_mount_finish(key)
 	_mount(section,key)
 	if minf(w,d)>=2.5:
-		racks=preload("res://scripts/cooler_racks.gd").new()
+		racks=pending_racks if pending_racks else preload("res://scripts/cooler_racks.gd").new()
 		racks.meshes.merge(rack_models)
 		rack_models.clear()
 		racks.build(section,w,d)

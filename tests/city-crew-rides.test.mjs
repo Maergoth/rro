@@ -179,6 +179,33 @@ test("a silent driver's last packet cannot keep the passenger trapped in the car
   assert.equal(inSharedRide(w.db,w.a,w.now),false);
 });
 
+test("a cold first passenger draw keeps only the accepted seat until its lease expires",t=>{
+  const w=setup(t),{db,a,b,car,call}=w;
+  w.accept();
+  w.now+=9000;
+  assert.equal(w.state(b),undefined);
+  assert.equal(call(a,drive(car)).ride.driver,true);
+  assert.equal(w.state(b),undefined);
+  assert.equal(w.rider().ride.driver,false);
+  w.now+=9999;
+  assert.equal(call(a,drive(car)).ride.driver,true);
+  w.now+=1;
+  assert.equal(call(a,drive(car)).ride,undefined);
+  assert.equal(w.rider().rideExit.reason,"disconnected");
+  assert.equal(inSharedRide(db,b,w.now),false);
+});
+
+test("parking and flooding during the passenger's first frame use the actual drop-off",t=>{
+  for(const flood of [false,true]){
+    const w=setup(t,flood),{a,car,call}=w;
+    w.accept();
+    w.now+=9000;
+    call(a,flood?{...drive(car,12),action:"incident",incidentId:"cold",flood:true}:
+      {...drive(car),action:"park",exit:door(car)});
+    assert.equal(w.rider().rideExit.reason,flood?"flooded":"parked");
+  }
+});
+
 test("an open-water tow places both occupants at Relay without charging or relocating the rider's own car",t=>{
   const w=setup(t,true),{a,b,car,call}=w;
   w.accept();

@@ -78,8 +78,8 @@ func finish_counter(mesh: Mesh) -> void:
 # The bevel export leaves a 0.42 mm inset along each wall edge. Join the
 # skins on the half-metre grid before caching, including the lintels and
 # sills on openings. Keep the mouldings, reveals and frame dimensions.
-static func _join_wall(source:Mesh) -> ArrayMesh:
-	var panel:=ArrayMesh.new()
+static func wall_arrays(source:Mesh) -> Array:
+	var arrays:=[]
 	for i in source.get_surface_count():
 		var data:=source.surface_get_arrays(i)
 		var points:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
@@ -105,8 +105,15 @@ static func _join_wall(source:Mesh) -> ArrayMesh:
 				normals[c]=n
 		data[Mesh.ARRAY_VERTEX]=points
 		data[Mesh.ARRAY_NORMAL]=normals
-		panel.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		arrays.append(data)
+	return arrays
+
+static func joined_wall(source:Mesh,arrays:Array) -> ArrayMesh:
+	var panel:=ArrayMesh.new()
+	for i in arrays.size():
+		panel.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays[i])
 		panel.surface_set_material(i,source.surface_get_material(i))
+	panel.set_meta(&"rro_wall_joined",true)
 	return panel
 
 # Street windows reuse the actual prefab geometry with a shared street
@@ -147,7 +154,8 @@ func instantiate(key: String, cache := true) -> Node3D:
 	var wall:=key.begins_with("B") and str(index[key].id).begins_with("wall-")
 	var prop:=key.left(1) in ["I","T","P"] or str(index[key].id).begins_with("utility-")
 	for obj in scene.find_children("*","MeshInstance3D",true,false):
-		if wall:obj.mesh=_join_wall(obj.mesh)
+		if wall and not obj.mesh.has_meta(&"rro_wall_joined"):
+			obj.mesh=joined_wall(obj.mesh,wall_arrays(obj.mesh))
 		for i in obj.mesh.get_surface_count():
 			var original: StandardMaterial3D = obj.mesh.surface_get_material(i)
 			if original.resource_name.begins_with("Tile_"):

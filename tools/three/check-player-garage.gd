@@ -73,11 +73,17 @@ func custom_bay(side:int,owner:bool,deep:bool,compressed:=false) -> void:
 	await process_frame
 
 func run() -> void:
-	for side in [-1,1]:
-		await custom_bay(side,true,false)
-		await custom_bay(side,true,true)
-		await custom_bay(side,false,true)
-		await custom_bay(side,true,true,true)
-		await custom_bay(side,false,true,true)
+	var areas:=[Vector2i(800,450),Vector2i(3840,2160)] if DisplayServer.get_name()=="headless" else [root.size]
+	for area:Vector2i in areas:
+		root.content_scale_size=area
+		root.size=area
+		await process_frame
+		for side in [-1,1]:
+			await custom_bay(side,true,false)
+			await custom_bay(side,true,true)
+			await custom_bay(side,false,true)
+			await custom_bay(side,true,true,true)
+			await custom_bay(side,false,true,true)
+		print("Garage access at ",area)
 	print("Player garage checks ",errors)
 	quit(0 if not errors else 1)
