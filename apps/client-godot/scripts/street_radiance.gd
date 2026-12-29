@@ -29,7 +29,13 @@ static func caster(model:Node3D) -> void:
 # surfaces influence indirect light. Sills, railings, posts and smaller
 # details still cast their actual silhouettes into the directional maps.
 static func register(display:MultiMeshInstance3D,rows:Array,foliage:=false) -> void:
+	register_sources(display,sources(rows,foliage))
+
+static func register_sources(display:MultiMeshInstance3D,reflectors:Array) -> void:
 	display.layers|=LAYER
+	if reflectors:display.set_meta(META,reflectors)
+
+static func sources(rows:Array,foliage:=false) -> Array:
 	var reflectors:Array=[]
 	for row in rows:
 		var pose:Transform3D=row[0]
@@ -41,7 +47,7 @@ static func register(display:MultiMeshInstance3D,rows:Array,foliage:=false) -> v
 		var volume:=pose*UNIT
 		if foliage:volume=volume.grow(-.12)
 		reflectors.append([volume,tone,foliage])
-	if reflectors:display.set_meta(META,reflectors)
+	return reflectors
 
 func setup() -> void:
 	map=Image.create(SIZE,SIZE,true,Image.FORMAT_RGBA8)

@@ -261,11 +261,11 @@ static func home_porch(lot:Dictionary) -> Vector2:
 	var outward:=Vector2.RIGHT if lot.get("lateral",false) else Vector2.DOWN
 	return threshold+outward*(.85 if lot.model=="studio" else 1.5)*lot.facing
 
-func pave(a:Vector2,b:Vector2,width:float,court:=0) -> void:
+func pave(a:Vector2,b:Vector2,width:float,court:=0,entrance:=Vector2.ZERO) -> void:
 	if a.distance_squared_to(b)<.001:return
 	index_line(aprons,paving.size(),a,b,absf(width)*.5+.15)
 	paving.append(Vector4(a.x,a.y,b.x,b.y))
-	paving.append(Vector4(width*.5,court,0.,0.))
+	paving.append(Vector4(width*.5,court,entrance.x,entrance.y))
 
 func sidewalk(entry:Vector2,offset:float) -> Vector2:
 	# Follow the paved route itself to the sidewalk. The closest road
@@ -317,6 +317,7 @@ func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float,t
 	if threshold.is_finite():pave(threshold,a,width)
 
 func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
+	var japanese:bool=project.get("region","").begins_with("jp-")
 	for lot:Dictionary in project.ordinary:
 		# A field profile occupies only its own atlas pages. Negative court
 		# IDs distinguish an unpaved swath from public and private paving.
@@ -326,6 +327,7 @@ func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 			var start:float=lot.road-lot.facing*5.9
 			pave(Vector2(x,start),Vector2(x,end-lot.facing*(lot.depth-.5)),lot.width-1.,-1)
 		if lot.model=="plot":continue
+		var edge:=home_walk(lot)
 		if lot.get("paved",false):
 			var radius:=3 if lot.get("tower",false) else 1
 			var cell:=Vector2i(Vector2(lot.x+lot.width*.5,lot.z+lot.depth*.5)/COVER_STEP)
@@ -338,8 +340,14 @@ func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 			var center:=Vector2(lot.x+lot.width*.5,lot.z+lot.depth*.5)
 			var reach:float=(lot.width if lateral else lot.depth)*.5
 			var breadth:float=lot.depth if lateral else lot.width
-			pave(center+normal*(reach+4.),center-normal*reach,breadth+.5,-2)
-		var edge:=home_walk(lot)
+			var begin:=center+normal*(reach+4.)
+			var entrance:=Vector2.ZERO
+			if japanese and lot.get("tower",false):
+				# Reuse the spare half of the pavement record. The stair axis
+				# and eave depth come from the same survey as the physical door.
+				var local:=home_threshold(lot,edge)-begin
+				entrance=Vector2((-normal).cross(local)-2.35,-normal.dot(local)-preload("res://scripts/city_tower_front.gd").FACE)
+			pave(begin,center-normal*reach,breadth+.5,-2,entrance)
 		var road:=Vector2(lot.entrance[0],lot.entrance[1])
 		var threshold:=Vector2.INF
 		if lot.has("centerZ"):

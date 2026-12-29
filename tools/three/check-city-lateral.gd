@@ -3,6 +3,7 @@ extends SceneTree
 ## level terrain is synthetic, so both sides use identical lot dimensions.
 const District=preload("res://scripts/city_neighborhood.gd")
 const Survey=preload("res://scripts/city_survey.gd")
+const Retirement=preload("res://scripts/worker_retirement.gd")
 const Tour=District.Tour
 
 class Pad:
@@ -150,6 +151,36 @@ func tower_floor(lot:Dictionary,model:Dictionary) -> void:
 	check(treads==(lot.stories-1)*2*stair.RISERS,"Incomplete switchback stairs")
 	block.free()
 
+func shell_cache(first:Tour,other:Tour) -> void:
+	var library=first.rooms[0].library
+	var cache:Tour.Furnishing.Shells=city.parcels.shell_models
+	var path:String=library.base_path+library.index.B005.file
+	check(not library.prepared_geometry.is_valid(),"Published room retained the build callback")
+	check(cache.templates.has(path),"No cached oak floor after repeated previews")
+	if not cache.templates.has(path):return
+	var saved:WeakRef=weakref(cache.templates[path])
+	var tile:=cache.take(path)
+	var copy:=cache.take(path)
+	var a:Mesh=tile.find_children("*","MeshInstance3D",true,false)[0].mesh
+	var b:Mesh=copy.find_children("*","MeshInstance3D",true,false)[0].mesh
+	var original:=b.surface_get_material(0) as StandardMaterial3D
+	check(a!=b and a.surface_get_material(0)!=original and original.resource_name.begins_with("Tile_"),"Raw floor or its material shared across floors")
+	var texture:=original.albedo_texture
+	check(texture and texture==a.surface_get_material(0).albedo_texture,"Duplicated the donor image")
+	if texture and texture.get_image():check(texture.has_meta(&"rro_tile_ready"),"Tile requested another readback")
+	a.surface_set_material(0,null)
+	check(b.surface_get_material(0)==original,"Surface replacement escaped one flat")
+	tile.free()
+	copy.free()
+	var floors:=preload("res://scripts/floor_tiles.gd")
+	var first_mesh:Mesh=floors.pieces(first.rooms[0],"B005")[0][0]
+	var second_mesh:Mesh=floors.pieces(other.rooms[0],"B005")[0][0]
+	check(first_mesh!=second_mesh and first_mesh.surface_get_material(0)!=second_mesh.surface_get_material(0),"Finished rooms share mutable surfaces")
+	for i in range(13,13+cache.LIMIT*2):
+		if not saved.get_ref():break
+		cache.take(library.base_path+library.index["B%03d"%i].file).free()
+	check(cache.templates.size()<=cache.LIMIT and not saved.get_ref(),"Cached geometry outlived eviction")
+
 func apartments(site:Dictionary,houses:Dictionary) -> void:
 	var lot:=site.duplicate()
 	lot.model="studio"
@@ -164,18 +195,26 @@ func apartments(site:Dictionary,houses:Dictionary) -> void:
 		var unit:Tour=city.tours[lot.id if i==1 else lot.id+"/"+str(i)]
 		check(absf(unit.base-first.base-(i-1)*Tour.HEIGHT)<.001,"Two flats overlap")
 		furnishings(unit,houses.studio.layout)
-	# A new occupant removes one item on the middle floor. No model from
+	shell_cache(first,city.tours[lot.id+"/2"])
+	# A new occupant refits the middle floor. No model from
 	# the preview should survive in that flat or change the adjacent flats.
 	var home:Dictionary=houses.studio.duplicate(true)
 	home.merge({"lot":lot.lot,"siteId":lot.id,"apartmentFloor":2,"accessible":true,"ownerId":"tenant","version":2})
 	home.layout.objects.pop_back()
+	home.layout.cells[0].surfaceId="slate-tile"
+	home.layout.walls[0].wallStyleId="exposed-brick"
 	city.sync_homes([home])
 	check(city.tours.is_empty(),"Stale preview after occupancy change")
 	city.parcels.build(city,lot,true)
 	furnishings(city.tours[lot.id],houses.studio.layout)
 	furnishings(city.tours[lot.id+"/2"],home.layout)
 	furnishings(city.tours[lot.id+"/3"],houses.studio.layout)
+	for key in ["B004","B023"]:
+		check(city.tours[lot.id+"/2"].rooms[0].library.templates.has(key),"Missing edited finish "+key)
+		check(not city.tours[lot.id+"/3"].rooms[0].library.templates.has(key),"Edited finish escaped the flat "+key)
+	var retained:WeakRef=weakref(city.parcels.shell_models)
 	city.free()
+	check(not retained.get_ref(),"District retained unpainted models after release")
 
 func tower_landing(lot:Dictionary,at:Vector2,floor_index:int) -> void:
 	var props=city.parcels
@@ -365,6 +404,7 @@ func drive_shell(site:Dictionary,houses:Dictionary,vacant:bool) -> void:
 	var shell:District.Block=props.staging.block
 	props.advance(city,Time.get_ticks_usec()+10000000)
 	check(not city.active.has(lot.id) and not shell.visible and not city.buildings.has(shell) and shell.parts,"Street batch uploaded or published during assembly")
+	while not shell.upload_ready():await process_frame
 	props.advance(city,Time.get_ticks_usec()+10000000)
 	check(city.active.get(lot.id)==shell and shell.visible and city.buildings.has(shell),"Missing completed shell")
 	check(shell.solids==solids and shell.find_children("*","GeometryInstance3D",true,false).size()==count,"Staged shell lost collision or geometry")
@@ -375,10 +415,137 @@ func drive_shell(site:Dictionary,houses:Dictionary,vacant:bool) -> void:
 	check(shell.is_queued_for_deletion() and city.active.has(lot.id) and city.active[lot.id].solids==solids,"Reached the driving ring without solid geometry")
 	city.free()
 
+# The headless renderer discards instance buffers. Decode the actual worker
+# result before upload, checking every row against the ordinary geometry.
+func check_stream(stream:PackedFloat32Array,rows:Array,foliage:bool) -> void:
+	check(stream.size()==rows.size()*16,"Changed number of instances")
+	var palette:=[{},{}]
+	for i in mini(stream.size()>>4,rows.size()):
+		var n:=i*16
+		var basis:=Basis(Vector3(stream[n],stream[n+1],stream[n+2]),
+			Vector3(stream[n+4],stream[n+5],stream[n+6]),
+			Vector3(stream[n+8],stream[n+9],stream[n+10])).transposed()
+		var pose:=Transform3D(basis,Vector3(stream[n+3],stream[n+7],stream[n+11]))
+		var tone:=Color(stream[n+12],stream[n+13],stream[n+14],stream[n+15])
+		check(pose==rows[i][0],"Moved or reordered instance "+str(i))
+		check(tone==District.Block.instance_color(rows[i][1],foliage,palette),"Changed tint or surface finish")
+
+# Optional CPU-only comparison, deliberately without timing gates. Alternate
+# order and count every foreground poll, excluding work on the pool and the
+# wait between frames. Headless Godot cannot measure the driver's GPU upload.
+func upload_cost(lot:Dictionary,core:Dictionary,close:bool) -> void:
+	var samples:=[[],[]]
+	var longest_wait:=0
+	var count:=0
+	var lights:=[]
+	core.sharedFloors=[1,2] if close else []
+	core.separateFlats=close
+	core.landing=int(close)
+	for i in 54:
+		var worker:=int(i%4 in [1,2])
+		var block:=city.make_block(lot.padCm*.01,lot.id)
+		city.parcels.Frontage.approach(block,city.ground,lot,core)
+		count=block._boxes.size()
+		var elapsed:=0
+		var start:=Time.get_ticks_usec()
+		if worker:
+			check(block.prepare_upload(),"Tower skipped worker")
+			elapsed+=Time.get_ticks_usec()-start
+			var ticks:=0
+			while true:
+				await process_frame
+				ticks+=1
+				start=Time.get_ticks_usec()
+				if block.upload_ready():break
+				elapsed+=Time.get_ticks_usec()-start
+			longest_wait=maxi(longest_wait,ticks)
+		block._bake(block)
+		elapsed+=Time.get_ticks_usec()-start
+		if i>=6:samples[worker].append(elapsed)
+		var sources:=District.Block.Radiance.take_reflectors(block)
+		if i==0:lights=sources
+		else:check(lights==sources,"Lighting changed between synchronous and staged tower")
+		city.buildings.erase(block)
+		block.free()
+		await process_frame
+	for times in samples:times.sort()
+	print(lot.address," ",("walking" if close else "driving")," ",count," instances, ",lights.size(),
+		" reflectors. Main thread us p50/p95 (24 each) direct ",samples[0][12],"/",samples[0][22],
+		" staged ",samples[1][12],"/",samples[1][22]," longest wait ",longest_wait," ticks")
+
+func tower_upload(lot:Dictionary,houses:Dictionary) -> void:
+	label=lot.address
+	setup(lot,houses)
+	city.paint.set_shader_parameter("district_sun",true)
+	var props=city.parcels
+	props.riding=true
+	props.sliced=true
+	var center:=Vector2(lot.centerX,lot.centerZ)
+	props.last_position=center+Vector2.RIGHT*90.
+	var core:Dictionary=props.make_place(city,lot,houses.studio,1,false)
+	core.merge({"landing":0,"sharedFloors":[],"separateFlats":false})
+	var direct:=city.make_block(lot.padCm*.01,lot.id)
+	props.Frontage.approach(direct,city.ground,lot,core)
+	var boxes:=direct._boxes.duplicate()
+	var solids:=direct.solids.duplicate()
+	direct._bake(direct)
+	var lights:=District.Block.Radiance.take_reflectors(direct)
+	city.buildings.erase(direct)
+	direct.free()
+	props.build(city,lot,false,true)
+	var shell:District.Block=props.staging.block
+	props.advance(city,Time.get_ticks_usec()+10000000)
+	check(shell._upload!=null and shell._boxes.is_empty() and not shell.visible and not city.active.has(lot.id),"Tower published before worker finished")
+	while not shell.upload_ready():await process_frame
+	if shell._upload:check_stream(shell._upload.streams[0],boxes,false)
+	props.advance(city,Time.get_ticks_usec()+10000000)
+	check(shell._upload==null and city.active.get(lot.id)==shell and shell.solids==solids,"Tower publication lost collision")
+	check(lights and lights==District.Block.Radiance.take_reflectors(shell),"Shifted indirect light")
+	# Cancel a second submission while the worker owns the buffers. The
+	# near ring still needs immediate collision on a jump to the address.
+	props.clear(city,lot.id)
+	props.build(city,lot,false,true)
+	shell=props.staging.block
+	props.advance(city,Time.get_ticks_usec()+10000000)
+	check(shell._upload!=null,"Interrupted shell was not submitted")
+	var cancelled:=shell._upload.task
+	props.consider(city,center,lot,{})
+	check(shell.is_queued_for_deletion() and city.active[lot.id].solids==solids,"Lost the immediate collision handoff")
+	check(shell._upload==null and Retirement.tasks.has(cancelled),"Cancelled job still owned by the discarded shell")
+	await process_frame
+	# Exercise both groups, including a non-axis-aligned transform.
+	var mixed:=city.make_block(0.,lot.id)
+	mixed._boxes=boxes
+	mixed.Grove.tree(mixed,1.,2.,1.1,city.region)
+	var crowns:=mixed._foliage.duplicate()
+	check(mixed.prepare_upload(),"Mixed batch skipped the worker")
+	while not mixed.upload_ready():await process_frame
+	if mixed._upload:check_stream(mixed._upload.streams[1],crowns,true)
+	mixed._bake(mixed)
+	check(crowns and not props.staging and city.active[lot.id].solids==solids,"Cancelled job replaced active tower")
+	print(lot.address," staged ",boxes.size()," structural instances, ",lights.size()," reflectors, ",crowns.size()," crowns and interrupted handoff")
+	if OS.get_environment("RRO_TRACE_UPLOAD")=="1":
+		for close in [true,false]:await upload_cost(lot,core,close)
+	# A rapid trip can discard several jobs in one frame. The common
+	# retirement queue is capped. District teardown owns the final cancel.
+	props.clear(city,lot.id)
+	for i in 12:
+		props.build(city,lot,false,true)
+		props.advance(city,Time.get_ticks_usec()+10000000)
+		if i<11:props.cancel_stage()
+		check(Retirement.tasks.size()<=8,"Unbounded cancelled jobs")
+	city.free()
+	for step in 80:
+		if not Retirement.tasks:break
+		await process_frame
+	check(not Retirement.tasks,"Worker jobs survived district teardown")
+
 func run() -> void:
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("RRO_LATERAL")))
+	await tower_upload(data.tower,data.houses)
+	await process_frame
 	for vacant in [false,true]:
-		drive_shell(data.cases[1].site,data.houses,vacant)
+		await drive_shell(data.cases[1].site,data.houses,vacant)
 		await process_frame
 	apartments(data.cases[1].site,data.houses)
 	await process_frame

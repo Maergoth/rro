@@ -115,7 +115,7 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 		bool yard=false;
 		for(int j=0;j<path_count;j++){
 			int i=header.x+2*(road_count+j);
-			vec2 profile=survey_segment(i+1).xy;
+			vec4 profile=survey_segment(i+1);
 			if(profile.y>0. && int(profile.y)!=atlas_court)continue;
 			vec4 link=survey_segment(i);
 			float radius=profile.x;
@@ -125,6 +125,17 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 			vec2 q=vec2(cross_2d(axis,pos-link.xy),dot(axis,pos-link.xy));
 			float d=max(abs(q.x)-abs(radius),max(-q.y,q.y-span));
 			if(profile.y< -1.5){
+				// The two sources are attached to the display and the open
+				// passage. The apron begins four metres into the sidewalk.
+				if(profile.w>0. && day<.79 && d<0. && q.y<profile.w+1.){
+					float box=(profile.z-1.59-(radius-.41))*.5;
+					float depth=q.y-profile.w;
+					vec2 a=vec2((q.x-box)*.36,(depth+.37)*.37);
+					vec2 b=vec2((q.x-profile.z-2.46)*.49,(depth+.08)*.34);
+					float pool=max(.0,max(1.-dot(a,a),.88-dot(b,b)));
+					float strength=(1.-smoothstep(.08,.79,day))*(1.-smoothstep(84.,158.,distance(viewer,pos)));
+					path_light=max(path_light,.46*pool*pool*strength*(1.-smoothstep(.0,1.,depth)));
+				}
 				if(d<=0. && curb>10. && kind<=1){
 					vec2 seam=abs(mod(pos+vec2(.6,.3),vec2(1.2,.6))-vec2(.6,.3));
 					float grout=stripe(min(seam.x,seam.y)-.009);
@@ -187,7 +198,7 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 				concrete=mix(concrete,vec3(.55,.388,.184),1.-smoothstep(.0064,.0081,rr));
 				concrete=mix(concrete,vec3(.98,.892,.722),lens);
 				float spill=(1.-smoothstep(.0,.76,rr))*(1.-smoothstep(-.12,.0,sdf));
-				path_light=coverage*(.75*lens+.17*spill)*(1.-smoothstep(.0,.49,day));
+				path_light+=coverage*(.75*lens+.17*spill)*(1.-smoothstep(.0,.49,day));
 			}
 			if(coverage>=1.){
 				pigment=concrete;

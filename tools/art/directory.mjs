@@ -147,9 +147,15 @@ for(const [i,c] of characters.entries()){
 }
 // Additional wall prints follow the original twelve vector IDs.
 const extraPrint=path=>path.includes("/print-") && !/print-(grove|harbor)\.svg$/.test(path);
-const vectors=files.filter(f=>f.endsWith(".svg")).sort((a,b)=>Number(extraPrint(a))-Number(extraPrint(b)));
+const vectorGroup=path=>path.endsWith("/tokyo-displays.svg")?2:Number(extraPrint(path));
+const vectors=files.filter(f=>f.endsWith(".svg")).sort((a,b)=>vectorGroup(a)-vectorGroup(b));
 for(const [i,path] of vectors.entries()){
   const id=path.split("/").pop().slice(0,-4);
+  if(id==="tokyo-displays"){
+    add({code:code("V",i+1),id:"original-"+id,kind:"Originals",group:"Street art",img:path,
+      name:"Tokyo window displays",note:"A bookbindery, bonsai, ceramics and paper lanterns behind street-level glass.",keys:path});
+    continue;
+  }
   if(id.startsWith("print-")){
     add({code:code("V",i+1),id:"original-"+id,kind:"Originals",group:"Wall art",img:path,
       name:words(id.slice(6)),note:"Framed restaurant print.",keys:path});

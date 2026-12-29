@@ -115,6 +115,7 @@ func advance(city,block:Block,until:int) -> bool:
 		view.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		view.viewport_3d.size=Vector2i(2,2)
 		view.match_site(frame.basis.x.length())
+		view.library.prepared_geometry=city.parcels.shell_models.take
 		if until:
 			partial=view
 			cursor=0
@@ -138,6 +139,7 @@ func advance(city,block:Block,until:int) -> bool:
 			if Time.get_ticks_usec()>=until:return false
 		if not view.finish_approach(until):return false
 		close_batch()
+	view.library.prepared_geometry=Callable()
 	# Continue the normal wall and furniture solver over the edge of a
 	# deed. An unfinished yard or a side door has no invisible boundary.
 	if i==0 and open_ground:

@@ -9,16 +9,18 @@ uniform float cloud;
 uniform float visibility_km;
 uniform mat4 to_street = mat4(1.);
 varying vec3 paint;
-varying float levels;
+varying flat float levels;
 varying vec3 relative;
 varying vec3 normal_street;
 varying flat float tree_weight;
 varying vec2 detail;
+varying flat vec4 wall_frame;
 void vertex() {
 	vec3 center = (to_street * vec4(MODEL_MATRIX[3].xyz,1.)).xyz;
 	paint = INSTANCE_CUSTOM.rgb;
 	levels = INSTANCE_CUSTOM.w;
 	relative = VERTEX;
+	wall_frame = vec4(0.);
 	tree_weight = 1.;
 	detail = COLOR.rg;
 	normal_street = (to_street*MODEL_MATRIX*vec4(NORMAL,0.)).xyz;
@@ -47,8 +49,72 @@ void vertex() {
 			float side = levels < -2.5 ? 1. : -1.;
 			VERTEX.x += side * .167 * smoothstep(-.27,.15,VERTEX.y);
 		}
+	} else if (levels>.5 && fract(levels)>0.) {
+		// A Japanese tower keeps its street axis, handedness and facade.
+		// Reuse the tree-detail varying on these instanced boxes only.
+		int flags=int(fract(levels)*64.);
+		bool lateral=(flags&2)!=0;
+		float sign_z=(flags&1)!=0 ? -1. : 1.;
+		float face=(lateral ? NORMAL.x : NORMAL.z)*sign_z;
+		vec2 span=vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
+		vec2 local=VERTEX.xz*span*sign_z;
+		bool flank=abs(face)<.5;
+		relative.x=flank ? (lateral ? local.x : local.y) : (lateral ? -local.y : local.x);
+		relative.z=flank==lateral ? span.x : span.y;
+		detail=vec2(float((flags&31)>>2),face);
+		float handed=flank ? (lateral ? NORMAL.z : -NORMAL.x)*sign_z : face;
+		vec3 n=normalize(normal_street);
+		wall_frame=vec4(dot(center.xz,vec2(n.z,-n.x)),center.y-length(MODEL_MATRIX[1].xyz)*.5+.055,
+			handed,(flags&32)!=0 ? 1.05 : -.55);
 	}
 }
+
+// Keep the stair ribbon, wing openings and side light well as the near
+// buildings retire. Shade in metres at the same 2.65 m landing pitch.
+vec3 tower_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys,float daylight) {
+	float floors=floor(storeys);
+	bool flank=abs(style.y)<.5;
+	bool front=style.y>.5;
+	float x=p.x;
+	float y=(p.y+.5)*(floors+.835/2.65)-.055/2.65;
+	float offset=wall_frame.w;
+	float side=x<offset ? -1. : 1.;
+	float edge=p.z*.5-side*offset;
+	float extent=flank ? p.z*.49 : front ? edge-1.96 : (edge-3.16)*.69;
+	float center=flank ? .43 : offset+side*(edge+(front ? 1.59 : 3.16))*.5;
+	float u=(x-center)*wall_frame.z;
+	vec2 st=vec2((u/extent+.5)*max(1.,floor(extent/1.54+.5)),y);
+	vec2 aa=clamp(fwidth(st),vec2(.004),vec2(.38));
+	float dx=clamp(fwidth(x),.015,.68);
+	// Reeds and framework have tall curtain walls. The loggias use
+	// horizontal glazing, and the terraces have separate punched bays.
+	vec2 inset=style.x>3.5 || (style.x<1.5 && !front) ? vec2(.157,.194) :
+		abs(style.x-2.)<.5 ? vec2(.04,.154) : vec2(.024,.057);
+	vec2 opening=smoothstep(inset-aa,inset+aa,.5-abs(fract(st)-.5));
+	float pane=opening.x*opening.y*(1.-smoothstep(extent*.5-dx,extent*.5+dx,abs(u)));
+	float address=tower_address(wall_frame.x+center*wall_frame.z,wall_frame.y);
+	float room=tower_room(address,floor(st));
+	if (flank) {
+		float slot=abs(x+p.z*.5-1.43);
+		float reveal=1.-smoothstep(.52-dx,.52+dx,slot);
+		pane=max(pane,reveal*smoothstep(.154-aa.y,.154+aa.y,.5-abs(fract(y)-.5)));
+		if(reveal>.5)room=tower_room(tower_address(wall_frame.x+(1.43-p.z*.5)*wall_frame.z,wall_frame.y),vec2(0.,floor(y)));
+	} else {
+		float core=front ? 1.565 : 3.18;
+		float ribbon=1.-smoothstep(core-dx,core+dx,abs(x-offset));
+		float landing=front ? abs(fract(y)-.5) : fract(y);
+		pane=max(pane,ribbon*smoothstep(front ? .03 : .30,front ? .13 : .45,landing));
+	}
+	// Vary lit rooms independently on opposite wings. Keep the glazed
+	// public stair dim and cooler than a furnished flat.
+	float lit=step(.58,room)*(1.-smoothstep(.08,.80,daylight));
+	if (front) lit*=smoothstep(1.45,1.86,abs(x-offset));
+	vec3 glass=mix(vec3(.069,.105,.136),vec3(.30,.43,.54),daylight);
+	glass+=lit*mix(vec3(.71,.55,.31),vec3(.45,.54,.61),room*room);
+	float cap=smoothstep(floors-aa.y,floors+aa.y,y);
+	return mix(mix(wall,glass,pane),light*vec3(.32,.36,.41),cap);
+}
+
 void fragment() {
 	if(tree_weight < 1. && tree_sample(FRAGCOORD.xy) >= tree_weight) discard;
 	vec3 n=normalize(normal_street);
@@ -57,17 +123,7 @@ void fragment() {
 	light+=max(0.,dot(n,sun))*vec3(.55,.515,.445)*sun_power;
 	light*=.78+.22*smoothstep(-.5,-.21,relative.y);
 	vec3 color=light*paint;
-	if (levels>.5) {
-		vec2 uv=vec2((abs(n.x)>.5?relative.z:relative.x)+.5,relative.y+.5);
-		vec2 st=uv*vec2(3.,levels);
-		vec2 edge=abs(fract(st)-.5);
-		vec2 aa=clamp(fwidth(st),vec2(.002),vec2(.35));
-		vec2 glass=1.-smoothstep(vec2(.28,.26)-aa,vec2(.28,.26)+aa,edge);
-		float lit=step(.28,fract(dot(floor(st),vec2(.42,.76))+paint.r*2.));
-		vec3 window=mix(light*vec3(.24,.34,.39),vec3(1.,.77,.43),lit*(1.-smoothstep(.24,.94,day)));
-		color=mix(color,window,glass.x*glass.y);
-		color=mix(color,light*vec3(.32,.33,.39),step(.96,uv.y));
-	} else {
+	if (levels<.5) {
 		float crown=smoothstep(-.027,.34,relative.y);
 		vec3 leaf = mix(vec3(.39,.63,.96),vec3(1.54,1.29,.96),crown)*paint;
 		vec3 pigment = detail.r<.5 ? vec3(.468,.302,.211) : leaf;
@@ -79,6 +135,22 @@ void fragment() {
 			float fleck=sin(p.x+p.z)*cos(p.y-p.z*.73);
 			color*=1.+fleck*.172*(1.-smoothstep(90.,221.,length(VERTEX)));
 		}
+	} else if (levels==.5) {
+		// A half level identifies a mechanical enclosure, with an opaque
+		// metal cap instead of another row of illuminated apartments.
+		color*=mix(1.,.61,smoothstep(.32,.42,relative.y));
+	} else if (fract(levels)>0.) {
+		color=tower_wall(color,light,relative,detail,levels,day);
+	} else {
+		vec2 uv=vec2((abs(n.x)>.5?relative.z:relative.x)+.5,relative.y+.5);
+		vec2 st=uv*vec2(3.,levels);
+		vec2 edge=abs(fract(st)-.5);
+		vec2 aa=clamp(fwidth(st),vec2(.002),vec2(.35));
+		vec2 glass=1.-smoothstep(vec2(.28,.26)-aa,vec2(.28,.26)+aa,edge);
+		float lit=step(.28,fract(dot(floor(st),vec2(.42,.76))+paint.r*2.));
+		vec3 window=mix(light*vec3(.24,.34,.39),vec3(1.,.77,.43),lit*(1.-smoothstep(.24,.94,day)));
+		color=mix(color,window,glass.x*glass.y);
+		color=mix(color,light*vec3(.32,.33,.39),step(.96,uv.y));
 	}
 	if (!OUTPUT_IS_SRGB) color=pow(max(color,vec3(0.)),vec3(2.2));
 	float fog=smoothstep(.075,1.,length(VERTEX)/max(1.,visibility_km*1000.));

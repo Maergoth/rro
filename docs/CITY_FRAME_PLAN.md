@@ -2,6 +2,49 @@
 
 The target on Ryan’s RTX 5090 and Ryzen 7 9800X3D is a consistent 240 real frames per second in the city. At 120 FPS the average frame takes 8.33 ms. At 240 FPS it takes 4.17 ms. A fast average can hide a stall each time a block loads. Record the fraction over 4.17, 8.33 and 16.67 ms, the 1% low, the 99th percentile duration and the longest frame on every pass. Improving the average while adding long stalls is a regression.
 
+## Tokyo after 44.1
+
+Development work only. The playtest on December 28–29 uses the unchanged 44.1 release. Its street captures showed the same upper windows, dark ground floor and stair profile at consecutive addresses. Use 6 Takada Station Avenue, 18 Haruno Crossing Way and 17 Shiro Way for the next comparison.
+
+### Street and roof
+
+The Japanese apartment frontage now combines one of four structures (bronze fins, alternating balcony screens, deep frames or terraced sills) with one of four roof plans. Mechanical screens, air intakes, cap flashing and vent banks sit on the roof. A single extra box in each tower's existing distant batch carries the main roof silhouette. Both street and skyline use the surveyed stair offset, 2.65 m storeys and the same window occupancy function. The skyline skips unchanged frames, swaps only the affected entries on retirement, and admits one page per incremental update, including after a large jump.
+
+The enclosed left bay displays local crafts behind glass. These are exhibits in residential buildings. The right-hand passage remains the real entrance. The [original artwork](../apps/client-godot/assets/objects/tokyo-displays.svg) contains a bookbindery, bonsai, ceramics and paper lanterns. Regenerate it with `node tools/art/tokyo-displays.mjs`. Cedar screens, a divided transom or textile panels frame the artwork. The street material uses the existing finish byte to select a panel, view-dependent depth and reflection. The pavement survey stores two additional coordinates in unused space for the evening pools of light. No additional local lights, cameras, server state or rim lighting.
+
+| Driving exterior sample | Before, box instances | After, box instances |
+| --- | ---: | ---: |
+| 6 Takada Station Avenue, 5 floors | 367 | 324 |
+| 18 Haruno Crossing Way, 19 floors | 759 | 593 |
+| 17 Shiro Way, 20 floors | 863 | 502 |
+| 117 towers within 185 m of Haruno | 58,110 | 45,285 |
+
+The last row is a separate neighbourhood total. The same survey and street-only landing policy produced 22.1% fewer instances and retained 1,053 collision shapes. The driving exterior includes two stair flights. The walk-up keeps the entire stair and loads the adjacent flats as the player climbs. Instance counts measure assembly work, not draw calls or FPS.
+
+### Streaming and tests
+
+Large batches hand finished transforms, finishes and reflector data to a worker. The scene thread publishes the completed buffer with its matching collision and retires cancelled jobs. A district retains up to 12 unpainted construction templates. Rooms keep their own meshes and finishes while sharing immutable mipmapped textures.
+
+In a headless 4.4.1 run at 17 Shiro Way, 24 samples per path gave the following main-thread times. They exclude worker time, graphics driver cost and GPU rendering. The worker was ready on the following tick. An independent concurrent test run had higher p95 values of 0.186 ms walking and 0.167 ms driving for the staged path.
+
+| Player | Instances | Reflectors | Direct p95 | Staged p95 |
+| --- | ---: | ---: | ---: | ---: |
+| On foot | 1,850 | 169 | 1.044 ms | 0.062 ms |
+| Driving | 502 | 174 | 0.522 ms | 0.069 ms |
+
+The Tokyo stream check reported 153 new frontages with p95 1.201 ms, p99 1.799 ms and a 3.461 ms peak. Four furnished rooms took 370 slices with p95 1.552 ms and a 4.303 ms peak. That peak already exceeds the whole 4.17 ms frame target. See [restaurant arrivals](performance/MULTITHREADING.md#current-city-route) for separate first-host, plate and return costs.
+
+With server data built and `GODOT` set to the client executable, use the following headless checks.
+
+- `node tools/three/check-tokyo-frontage.mjs` verified the artwork, 11 mip levels, passage clearance, display and entrance light positions on 117 Tokyo and 54 Kansai towers. The 31 Gulf Coast controls had no Japanese cases. The Tokyo sample included 15 of the 16 frontage and display combinations. A separate roof survey found no overhang outside the deeds on 16,831 Kanto and 5,627 Kansai towers.
+- `node tools/three/check-city-streets.mjs jp-kanto` found 123 of 123 active properties with geometry at the Takada street camera.
+- `godot --headless --path apps/client-godot --script ../../tools/three/check-city-skyline.gd` checked 64 roof envelopes, both orientations, stair offsets, one occupancy scan over 13 stationary frames, a one-slot handoff and incremental pages after a jump.
+- `node tools/three/check-city-lateral.mjs --uploads` checks worker output, cancellation, edited apartment finishes, template eviction, doors, stair reversals and a 20-storey sprint. `node tools/three/check-city-client.mjs --stream jp-kanto` measures the street and walk-up.
+
+Both the 4.4.1 stable and 4.8 development engines passed the frontage, skyline, lateral and dining checks headlessly. A separate Windows Desktop data export from an isolated copy passed the frontage and skyline checks via `--main-pack`. Repeat the artwork check with `node tools/three/check-tokyo-frontage.mjs --pack=path/to/client.pck`. The exporter regenerated missing local script UIDs from cache. The project verification suite passed 1,647 tests.
+
+**Remaining visual check.** Walk the two Tokyo frontages in both directions at dusk and in rain, then turn onto the side street. Watch the same windows as the street replaces the skyline. Inspect sign contrast, reflected light, shadows, awning clearance, stair sightlines and the view from an upper flat. Repeat the abrupt turn, vehicle exit and restaurant return in a rendered client with traffic. The checks above cannot establish the final image, frame pacing or multiplayer visibility.
+
 ## Build 43.1 measured baseline
 
 One 48-second sample per location and preset on the RTX 5090 and Ryzen 7 9800X3D. Both dimensions were checked at native 4K. Values are average FPS / 1% low FPS. The last column is the single longest Tokyo frame. The test used the packaged game and a local lunch service with a scripted camera, dummy audio and active traffic. The car used the first-person dashboard. At Danneel the player stood outside, looking at the door and then turning. This does not measure climbing or entering a building.

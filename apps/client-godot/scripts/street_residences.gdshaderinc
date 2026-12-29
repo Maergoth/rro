@@ -4,7 +4,31 @@ float trim_line(float d,float half_width,float aa){
 	return (1.-smoothstep(half_width-aa,half_width+aa,d))*min(1.,half_width/aa);
 }
 
-// Tags 218–222 share the same facade at street and skyline distances.
+// Four opaque exhibit panels behind glass. Interpret pigment in the same
+// sRGB space as street paint. Sample only on the outward face of a case.
+uniform sampler2D street_exhibits : filter_linear_mipmap_anisotropic, repeat_disable;
+vec3 street_case(int panel,vec2 uv,vec3 view_dir,vec3 n,vec3 environment,float day,float grazing,vec3 casing){
+	vec2 site=vec2(float(panel%2),float(panel/2));
+	vec2 axis=vec2(view_dir.x*n.z-view_dir.z*n.x,-view_dir.y);
+	vec2 paper=uv-axis*vec2(.043,.078)/max(.26,dot(view_dir,n));
+	vec2 aa=clamp(fwidth(paper),vec2(.001),vec2(.15));
+	vec2 edge=min(paper,1.-paper);
+	vec2 inside=smoothstep(-aa,aa,edge);
+	// Inset by the pixel footprint to stop neighbouring prints bleeding
+	// into the edge at shallow angles and in vehicle mirrors.
+	vec2 pad=min(vec2(.23),aa*1.35);
+	vec2 coord=.5*(site+clamp(paper,pad,1.-pad));
+	vec3 pigment=textureGrad(street_exhibits,coord,.5*dFdx(paper),.5*dFdy(paper)).rgb;
+	float lamps=1.-smoothstep(.08,.76,day);
+	float wash=1.-smoothstep(.0,1.,uv.y);
+	vec3 light=mix(vec3(.97,1.,1.04),vec3(1.23,.957,.681),lamps);
+	vec3 exhibit=pigment*light*(.77+.32*wash);
+	exhibit*=.64+.36*smoothstep(.0,.075,min(edge.x,edge.y));
+	vec3 body=mix(casing*(.31+.26*day),exhibit,inside.x*inside.y);
+	return mix(body,environment,.10+.13*day+.55*grazing);
+}
+
+// Tags 218–222 and 229–231 share the same facade at street and skyline distances.
 // Shade reveals inside each bay. Keep the frame fixed to the wall while
 // the blinds sit behind it and the city reflection moves with the lens.
 vec3 city_glass(vec2 uv,vec2 aa,vec2 inset,vec3 v,vec3 n,vec3 ray,vec3 environment,

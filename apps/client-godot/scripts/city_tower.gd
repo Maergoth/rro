@@ -2,6 +2,8 @@ extends RefCounted
 ## A single stair core rises through the whole block. Keep the 2.35 m
 ## approach beside its first flight open right through to the landing.
 const Stair=preload("res://scripts/apartment_stairs.gd")
+const Roof=preload("res://scripts/city_tower_roof.gd")
+const Street=preload("res://scripts/city_tower_front.gd")
 const Facade=preload("res://scripts/home_facade.gd")
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const FRAME:="334553"+Tag.METAL
@@ -13,7 +15,7 @@ const OPAL:="ffdb95"+Tag.LAMP
 const GLAZE:="334556dd"
 const WARM:="536570de"
 const H:=Facade.STOREY
-const FACE:float=Stair.END+.12
+const FACE:float=Roof.FACE
 const KEY:=[["c4c5be","36596c","d64b36"],["9c9e9c","274052","197e90"],["ba8f71","473f47","d69232"],["e3d8c4","576571","7d3d51"]]
 
 static func closed(block,stair:Stair,occupied:Array) -> void:
@@ -49,6 +51,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	var rear:float=-minf(lot.depth-6.22,10.)
 	var full:=half*2.
 	var japanese:bool=lot.region.begins_with("jp-")
+	var design:=Street.design(lot.id) if japanese else -1
 	var stone:bool=lot.region.begins_with("fr-") or lot.region.begins_with("gb-")
 	if stone:
 		tile=("d9c7a4"+Tag.PAVING if lot.region.begins_with("fr-") else "ad6951"+Tag.BRICK)
@@ -65,15 +68,11 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 		stair.part(block,dx,height+.74,depth,full+.12,.075,.21,STEEL)
 	for s:float in [-1.,1.]:
 		stair.part(block,dx+s*(half-.08),height+.41,(FACE+rear)*.5,.16,.6,FACE-rear,band)
-	stair.part(block,0.,height+.77,2.,3.6,1.5,3.7,tile)
-	stair.part(block,0.,height+1.56,2.,3.8,.16,3.86,band)
-	for i in 3:
-		stair.part(block,dx-1.9+1.9*i,height+.6,-1.6,1.42,.98,1.56,STEEL)
-		stair.part(block,dx-1.9+1.9*i,height+1.1,-1.6,1.16,.06,1.27,FRAME)
+	Roof.build(block,stair,dx,half,rear,tile,band,japanese)
 	# Glazed lantern at the return of each stair. At street level the
 	# right bay is a sheltered through-passage, clear on both sides.
 	stair.part(block,0.,height*.5,FACE,3.13,height,.08,GLAZE)
-	for x:float in [-1.53,-.51,.51,1.53]:
+	for x:float in ([-1.53,0.,1.53] if design==Street.Kind.LOGGIA else [-1.53,-.51,.51,1.53]):
 		stair.part(block,x,height*.5,FACE+.07,.09,height,.14,band)
 	for s:float in [-1.,1.]:
 		var edge:=half+dx*s
@@ -95,14 +94,17 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 		stair.part(block,s*edge,height*.5,rear+1.42,.13,height,2.5,band)
 		stair.part(block,s*edge,height*.5,FACE-1.7,.12,height,.59,band)
 		stair.part(block,s*(edge+.044),height*.5,side_mid-.18,.075,height,.16,FRAME)
+		if japanese:
+			Street.returns(block,stair,design,s,edge,rear,flank,wing,tile,band)
 		for i in stair.levels:
 			var top:=H*(i+1)
-			var side_glass:=WARM if posmod(seed_id+i*13+int(s),7)<3 else GLAZE
-			stair.part(block,s*(edge+.026),top-H*.47,side_mid+.43,.1,H*.54,side_span*.49,side_glass)
-			stair.part(block,s*(edge+.07),top-H*.73,side_mid+.43,.14,.12,side_span*.5,STEEL)
-			stair.part(block,s*(edge+.03),top-H*.47,rear+1.43,.112,H*.69,1.04,side_glass)
-			stair.part(block,flank,top-H*.47,rear-.036,wing*.69,H*.62,.095,side_glass)
-			stair.part(block,flank,top-H*.82,rear-.092,wing*.83,.13,.27,band)
+			if not japanese:
+				var side_glass:=WARM if posmod(seed_id+i*13+int(s),7)<3 else GLAZE
+				stair.part(block,s*(edge+.026),top-H*.47,side_mid+.43,.1,H*.54,side_span*.49,side_glass)
+				stair.part(block,s*(edge+.07),top-H*.73,side_mid+.43,.14,.12,side_span*.5,STEEL)
+				stair.part(block,s*(edge+.03),top-H*.47,rear+1.43,.112,H*.69,1.04,side_glass)
+				stair.part(block,flank,top-H*.47,rear-.036,wing*.69,H*.62,.095,side_glass)
+				stair.part(block,flank,top-H*.82,rear-.092,wing*.83,.13,.27,band)
 			if s<0.:continue
 			# Stop the balcony at the back wall. Its lip and the metal
 			# ceiling over the lobby must not overlap the flat's oak tiles.
@@ -122,25 +124,8 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			stair.part(block,2.46,H-.29,FACE-depth*.5,.12,.06,depth*.83,OPAL)
 		stair.part(block,s*(edge-.18),height*.5,FACE-.25,.38,height,.88,tile)
 		stair.part(block,s*1.68,height*.5,FACE+.05,.22,height,.26,band)
-		if s<0. and japanese and w>2.4:
-			# Street-level timber screen and bronze drip edge. The blade
-			# starts above this eave. Never cross into the open right bay.
-			var span:=w-.46
-			var bronze:="ac8057"+Tag.BRUSHED
-			var lattice:="874a2a"+Tag.WOOD
-			stair.part(block,mid,.23,FACE+.088,span,.46,.25,FRAME)
-			stair.part(block,mid,.47,FACE+.16,span,.038,.19,bronze)
-			stair.part(block,mid,H-.26,FACE+.20,span+.18,.15,.54,band)
-			stair.part(block,mid,H-.227,FACE+.478,span+.21,.046,.04,bronze)
-			stair.part(block,mid,H-.35,FACE+.265,span-.15,.05,.12,OPAL)
-			for side:float in [-1.,1.]:
-				var post:=mid+side*(span*.5-.074)
-				stair.part(block,post,H*.5,FACE+.125,.14,H-.46,.22,lattice)
-				stair.part(block,post,.31,FACE+.13,.162,.16,.236,bronze)
-			var slats:=clampi(floori(span*2.),4,13)
-			var x0:=mid-span*.5+.23
-			for j in slats:
-				stair.part(block,x0+.112*j,H*.5+.035,FACE+.175,.052,H-.76,.142,lattice)
+		if s<0. and japanese:
+			Street.display(block,stair,mid,w,band,accent)
 		elif s<0.:
 			for j in 6:
 				stair.part(block,mid-w*.31+.146*j,H*.5,FACE+.19,.073,H-.23,.13,"96603f"+Tag.WOOD)
@@ -152,14 +137,13 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 				var row:=1.74-.251*floorf(n/4.)
 				stair.part(block,column,row,FACE+.14,.229,.225,.044,STEEL)
 				stair.part(block,column,row+.03,FACE+.17,.164,.025,.027,FRAME)
+		if japanese:
+			Street.bays(block,stair,design,s,mid,w,tile,band)
+			continue
 		for i in stair.levels:
 			var y:=i*H
 			stair.part(block,mid,y+H-.14,FACE+.07,w,.275,.35,tile)
 			if i==0 and s>0.:continue
-			if i==0 and japanese and w>2.4:
-				stair.part(block,mid,H*.5+.035,FACE+.025,w-.58,H-.79,.085,WARM)
-				stair.part(block,mid,H*.5+.035,FACE+.108,.082,H-.79,.12,FRAME)
-				continue
 			var tint:=GLAZE if (seed_id+i*7+int(s))%5 else WARM
 			stair.part(block,mid,y+H*.54,FACE+.025,w-.58,H*.63,.085,tint)
 			stair.part(block,mid,y+H*.54,FACE+.10,.09,H*.66,.12,FRAME)
@@ -168,27 +152,31 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 				for col:float in [-1.,1.]:
 					stair.part(block,mid+col*w*.24,y+H*.54,FACE+.12,.17,H*.93,.24,tile)
 				stair.part(block,mid,y+.93,FACE+.25,w-.32,.09,.09,FRAME)
-			elif japanese and seed_id%3==2:
-				stair.part(block,mid+s*(w*.38),y+H*.56,FACE+.19,.32,H*.81,.26,band)
 			if seed_id%3==1:
 				stair.part(block,mid,y+.41,FACE+.22,w-.16,.63,.12,tile)
 				stair.part(block,mid,y+.8,FACE+.23,w-.08,.08,.17,band)
-	for i in stair.levels:
-		var y:=i*H
-		stair.part(block,0.,y+H*.5,FACE+.065,3.14,.31,.2,band)
-		stair.part(block,0.,y+H*.5+.17,FACE+.11,3.14,.055,.16,STEEL)
-	# The street canopy and its address are fixed to the open bay.
-	stair.part(block,2.46,H-.14,FACE+.24,2.67,.29,.62,accent)
-	stair.part(block,2.46,H-.32,FACE+.35,2.21,.055,.17,OPAL)
 	if japanese:
-		# The enamel blade belongs to this address. From further down
-		# the pavement both faces identify the same apartment building.
+		Street.lantern(block,stair,design,tile,band)
+	else:
+		for i in stair.levels:
+			var y:=i*H
+			stair.part(block,0.,y+H*.5,FACE+.065,3.14,.31,.2,band)
+			stair.part(block,0.,y+H*.5+.17,FACE+.11,3.14,.055,.16,STEEL)
+	# The street canopy and its address are fixed to the open bay.
+	var enamel:String=accent.left(6)+Street.LIGHTBOX if japanese else accent
+	stair.part(block,2.46,H-.14,FACE+.24,2.67,.29,.62,enamel)
+	stair.part(block,2.46,H-(.405 if japanese else .32),FACE+.35,2.21,.055,.17,OPAL)
+	if japanese:
+		Street.entrance(block,stair,design,band)
+		# A folded sign case with two standoffs to the structural wall.
 		var blade_x:=dx-half+.68
 		var blade_z:=FACE+.38
 		var high:=minf(height-.2,8.4+float(seed_id%5))
 		var h:=high-3.
 		stair.part(block,blade_x,3.+h*.5,blade_z,.77,h,.34,band)
-		stair.part(block,blade_x,3.+h*.5,blade_z+.18,.685,h-.15,.045,accent)
+		stair.part(block,blade_x,3.+h*.5,blade_z+.18,.685,h-.15,.045,enamel)
+		for y:float in [3.23,high-.23]:
+			stair.part(block,blade_x,y,FACE+.107,.446,.134,.24,FRAME)
 		for s:float in [-1.,1.]:
 			stair.part(block,blade_x+s*.327,3.+h*.5,blade_z+.214,.023,h-.24,.026,OPAL)
 		var title:String=["AOI","MORI","KIRI","SORA","KAI","REN","UME","NAGI","TSUKI","AKARI"][seed_id%10]

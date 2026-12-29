@@ -20,12 +20,7 @@ const WINDOWS:=["4d7181","557987","4c626e"]
 # An explicit finish is part of the cache key. A pane keeps its lighting
 # when a tree or another house changes the order of the instances.
 static func instance_color(hex:String,foliage:bool,palettes:Array) -> Color:
-	var palette:Dictionary=palettes[int(foliage)]
-	if not palette.has(hex):
-		var tone:=Color(hex).srgb_to_linear()
-		if foliage:tone=Surfaces.tagged(tone,Surfaces.LEAVES)
-		palette[hex]=tone
-	return palette[hex]
+	return Upload.instance_color(hex,foliage,palettes)
 
 var _seed:=-1
 var curb_view:RefCounted
@@ -182,32 +177,119 @@ func _foliage_mesh() -> Mesh:
 static var _unit_cube:BoxMesh
 static var _share_cube:=RenderingServer.get_current_rendering_method()=="forward_plus"
 
+# A staged tower can have thousands of treads, rails, panes and panels.
+# Give the worker sole ownership of the finished rows. Only the main
+# thread creates the two draws and publishes their lighting metadata.
+class Upload:
+	var task:=-1
+	var groups:Array[Array]=[]
+	var lighting:=false
+	var streams:Array[PackedFloat32Array]=[]
+	var reflectors:Array[Array]=[]
+
+	static func instance_color(hex:String,foliage:bool,palettes:Array) -> Color:
+		var palette:Dictionary=palettes[int(foliage)]
+		if not palette.has(hex):
+			var tone:=Color(hex).srgb_to_linear()
+			if foliage:tone=Surfaces.tagged(tone,Surfaces.LEAVES)
+			palette[hex]=tone
+		return palette[hex]
+
+	func run() -> void:
+		var palettes:=[{},{}]
+		for slot in groups.size():
+			var foliage:=slot==1
+			var rows:Array=groups[slot]
+			var stream:=PackedFloat32Array()
+			stream.resize(rows.size()*16)
+			var at:=0
+			for row:Array in rows:
+				var pose:Transform3D=row[0]
+				var axes:=pose.basis
+				var p:=pose.origin
+				var tone:=instance_color(row[1],foliage,palettes)
+				# MultiMesh expects three rows of the 3x4 transform followed
+				# by linear RGB and the shader's exact surface finish byte.
+				stream[at]=axes.x.x
+				stream[at+1]=axes.y.x
+				stream[at+2]=axes.z.x
+				stream[at+3]=p.x
+				stream[at+4]=axes.x.y
+				stream[at+5]=axes.y.y
+				stream[at+6]=axes.z.y
+				stream[at+7]=p.y
+				stream[at+8]=axes.x.z
+				stream[at+9]=axes.y.z
+				stream[at+10]=axes.z.z
+				stream[at+11]=p.z
+				stream[at+12]=tone.r
+				stream[at+13]=tone.g
+				stream[at+14]=tone.b
+				stream[at+15]=tone.a
+				at+=16
+			streams.append(stream)
+			reflectors.append(Radiance.sources(rows,foliage) if lighting else [])
+		groups.clear()
+
+var _upload:Upload
+
+func prepare_upload() -> bool:
+	if _boxes.size()+_foliage.size()<256:return false
+	_upload=Upload.new()
+	_upload.groups=[_boxes,_foliage]
+	_boxes=[]
+	_foliage=[]
+	_upload.lighting=_paint.get_shader_parameter("district_sun")==true
+	_upload.task=WorkerThreadPool.add_task(_upload.run,false,"Street instances")
+	tree_exiting.connect(cancel_upload,CONNECT_ONE_SHOT)
+	return true
+
+func cancel_upload() -> void:
+	if not _upload:return
+	if tree_exiting.is_connected(cancel_upload):tree_exiting.disconnect(cancel_upload)
+	if _upload.task>=0:preload("res://scripts/worker_retirement.gd").submit(_upload,_upload.task)
+	_upload=null
+
+func upload_ready() -> bool:
+	if not _upload or _upload.task<0:return true
+	if not WorkerThreadPool.is_task_completed(_upload.task):return false
+	WorkerThreadPool.wait_for_task_completion(_upload.task)
+	_upload.task=-1
+	tree_exiting.disconnect(cancel_upload)
+	return true
+
 # Each group costs at most two draw calls, regardless of street length.
 func _bake(root: Node3D) -> void:
 	Surfaces.bind(_paint)
 	var palettes:=[{},{}]
-	for rows in [_boxes,_foliage]:
-		if rows.is_empty():continue
+	for slot in 2:
+		var foliage:=slot==1
+		var rows:=_foliage if foliage else _boxes
+		var count:=(_upload.streams[slot].size()>>4) if _upload else rows.size()
+		if not count:continue
 		var batch:=MultiMesh.new()
 		batch.transform_format=MultiMesh.TRANSFORM_3D
 		batch.use_colors=true
-		var foliage:=is_same(rows,_foliage)
 		if foliage:batch.mesh=_foliage_mesh()
 		elif not _share_cube:batch.mesh=BoxMesh.new()
 		else:
 			if not _unit_cube:_unit_cube=BoxMesh.new()
 			batch.mesh=_unit_cube
-		batch.instance_count=rows.size()
-		for i in rows.size():
-			batch.set_instance_transform(i,rows[i][0])
-			batch.set_instance_color(i,instance_color(rows[i][1],foliage,palettes))
+		batch.instance_count=count
+		if _upload:batch.buffer=_upload.streams[slot]
+		else:
+			for i in count:
+				batch.set_instance_transform(i,rows[i][0])
+				batch.set_instance_color(i,Upload.instance_color(rows[i][1],foliage,palettes))
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
 		display.material_override=_paint
-		if _paint.get_shader_parameter("district_sun"):Radiance.register(display,rows,foliage)
+		if _upload and _upload.lighting:Radiance.register_sources(display,_upload.reflectors[slot])
+		elif not _upload and _paint.get_shader_parameter("district_sun"):Radiance.register(display,rows,foliage)
 		else:display.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(display)
 		rows.clear()
+	_upload=null
 	if branches:preload("res://scripts/street_grove.gd").bake(root,_paint,branches)
 
 func _street() -> void:

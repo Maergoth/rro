@@ -10,6 +10,38 @@ const Imports=preload("res://scripts/room_imports.gd")
 # surface and specialist collections can create their own live fittings.
 const OPAQUE:=["dresser","wardrobe","bookcase","bed","sofa","armchair","shower","fridge","sink","coffee-table","tv"]
 
+# Keep a small district cache of unpainted wall and floor models. A
+# changed plan still chooses its own openings, tile keys and transforms.
+# Neither the renderer nor the editor may recolour the cached originals.
+class Shells:
+	const Library=preload("res://runtime3d/library.gd")
+	const LIMIT:=12
+	var templates:={}
+
+	func take(path:String) -> Node3D:
+		if not path.get_file().begins_with("B"):return null
+		var scene:Node3D
+		if templates.has(path):
+			scene=templates[path].instantiate()
+		else:
+			scene=Library.geometry(path)
+			if not scene:return null
+			var packed:=PackedScene.new()
+			if packed.pack(scene)!=OK:return scene
+			if templates.size()>=LIMIT:templates.erase(templates.keys()[0])
+			templates[path]=packed
+		# The library joins wall seams and replaces surface materials.
+		# Texture pixels can be shared but each room owns all mutable slots.
+		for part:MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
+			var mesh:Mesh=part.mesh.duplicate()
+			for i in mesh.get_surface_count():
+				var paint:=mesh.surface_get_material(i)
+				if not paint:continue
+				if paint.resource_name.begins_with("Tile_"):Library.prepare_tile(paint)
+				mesh.surface_set_material(i,paint.duplicate())
+			part.mesh=mesh
+		return scene
+
 class Bake:
 	var geometry:Geometry
 	var items:Array[Dictionary]=[]

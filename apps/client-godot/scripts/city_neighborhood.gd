@@ -65,6 +65,8 @@ func daylight_setup() -> void:
 	daylight.setup(exterior)
 	daylight._sample(clock)
 	paint.shader=preload("res://scripts/commute_surface.gdshader")
+	if region.begins_with("jp-"):
+		paint.set_shader_parameter("street_exhibits",load("res://assets/objects/tokyo-displays.svg"))
 	Preparation.Surfaces.bind(paint)
 	paint.set_shader_parameter("sun",daylight.sun)
 	paint.set_shader_parameter("horizon",daylight.horizon)
@@ -386,7 +388,7 @@ func stream(at:Vector2,riding:=false,incremental:=false) -> void:
 		var rolling:bool=riding or (car and car.driver)
 		ground.refresh(at,rolling or incremental)
 		parcels.stream(self,at,rolling,incremental)
-		skyline.stream(self,at,rolling or incremental)
+		skyline.stream(self,at,rolling or incremental,parcels.shell_revision)
 		blocks.stream(self,at,rolling or incremental)
 		copses.stream(self,at,rolling or incremental)
 		return

@@ -19,10 +19,12 @@ for(const facing of [-1,1]){
   }
 }
 const file=resolve(target,"fixture.json");
-writeFileSync(file,JSON.stringify({cases,houses:cityHouses}));
+const tower=getCity("jp-kanto").ordinary.find(s=>s.address==="17 Shiro Way");
+assert(tower?.tower&&tower.stories===20,"Missing Shiro Way tower");
+writeFileSync(file,JSON.stringify({cases,houses:cityHouses,tower}));
 const run=spawnSync(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy","--path","apps/client-godot",
   "--script","../../tools/three/check-city-lateral.gd"],{env:{...process.env,APPDATA:target,LOCALAPPDATA:target,
-  XDG_DATA_HOME:target,RRO_LATERAL:file},encoding:"utf8",windowsHide:true,timeout:60000});
+  XDG_DATA_HOME:target,RRO_LATERAL:file,RRO_TRACE_UPLOAD:process.argv.includes("--uploads")?"1":"0"},encoding:"utf8",windowsHide:true,timeout:60000});
 process.stdout.write(run.stdout??"");
 process.stderr.write(run.stderr??"");
 assert.equal(run.status,0);

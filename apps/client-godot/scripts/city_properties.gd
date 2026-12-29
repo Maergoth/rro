@@ -12,6 +12,7 @@ var realty:=Realty.new()
 # Furniture meshes are shared by catalogue ID within this district. Each
 # room retains its own instances, lighting, door state and collision.
 var furnishing_art:=Tour.Room.HomeArt.new()
+var shell_models:=Tour.Furnishing.Shells.new()
 var tenants:={}
 var tours:={}
 var exits:={}
@@ -19,6 +20,7 @@ var previews:={}
 var built:={}
 var landings:={}
 var tower_layers:={}
+var shell_revision:=0
 var last_height:=INF
 var boards:={}
 var parcels:={}
@@ -200,8 +202,15 @@ func sign_at(city,lot:Dictionary,at:Vector2) -> void:
 func cancel_stage() -> void:
 	if not staging:return
 	for tour:Tour in staging.rooms.values():tour.close_batch()
+	staging.block.cancel_upload()
 	staging.block.queue_free()
 	staging={}
+
+# Only a published shell covers its distant silhouette. Queued uploads
+# and swaps of furnished floors leave the skyline untouched.
+func publish_shell(city,id:String,block:Block) -> void:
+	city.active[id]=block
+	shell_revision+=1
 
 func clear(city,id:String) -> void:
 	if staging.get("id")==id:cancel_stage()
@@ -213,6 +222,7 @@ func clear(city,id:String) -> void:
 	landings.erase(id)
 	tower_layers.erase(id)
 	city.retire(city.active,id)
+	shell_revision+=1
 
 func listings(city,list:Array) -> void:
 	if commercial==list:return
@@ -240,6 +250,7 @@ func pump(city,at:Vector2,until:int) -> void:
 
 func advance(city,until:int) -> void:
 	var shell:Block=staging.block
+	if not shell.upload_ready():return
 	# When driving, a single storey, frontage or batch can use a full
 	# slice. Don't stack the next build on that frame simply because
 	# there were a few microseconds left. Coalesce the cheap steps.
@@ -248,7 +259,9 @@ func advance(city,until:int) -> void:
 		shell.assemble()
 		# The full street batch upload follows the yard or tower build.
 		# Even a cheap frontage can produce hundreds of instances.
-		if riding and shell.parts and shell.parts.front().get_method()==&"_bake":return
+		if shell.parts and shell.parts.front().get_method()==&"_bake":
+			if shell.parts.front().get_object()==shell and shell.prepare_upload():return
+			if riding:return
 		if Time.get_ticks_usec()>=until:return
 	if staging.remaining:
 		var row:Array=staging.remaining.back()
@@ -276,7 +289,7 @@ func advance(city,until:int) -> void:
 		ready.rooms[key].publish(city)
 		city.tours[key]=ready.rooms[key]
 	tours[id]=ready.rooms.keys()
-	city.active[id]=block
+	publish_shell(city,id,block)
 	built[id]=ready.close
 	landings[id]=ready.landing
 	if ready.layers:tower_layers[id]=ready.layers
@@ -437,7 +450,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		Frontage.plant_vacant(grove,city.region,lot,city.ground)
 		grove._bake(grove)
 		city.ground.register_block(grove)
-		city.active[lot.id]=grove
+		publish_shell(city,lot.id,grove)
 		return
 	if not stage and city.active.has(lot.id):clear(city,lot.id)
 	var block:Block=city.make_block(lot.padCm*.01,lot.id)
@@ -534,7 +547,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		tour.mount(city,row[3],row[0],row[1])
 		city.tours[key]=tour
 		tours[lot.id].append(key)
-	city.active[lot.id]=block
+	publish_shell(city,lot.id,block)
 	built[lot.id]=close
 	landings[lot.id]=level
 	if layers:tower_layers[lot.id]=layers

@@ -58,14 +58,27 @@ void vertex() {
 	if(COLOR.a>232.5/255. && COLOR.a<242.5/255.)saved_floor=VERTEX;
 	// A facade stays a single instanced volume. Work in local bays so
 	// joints end at real corners and do not slide on a sloping street.
-	if(COLOR.a>217.5/255. && COLOR.a<222.5/255.){
+	bool tower=COLOR.a>228.5/255. && COLOR.a<231.5/255.;
+	if((COLOR.a>217.5/255. && COLOR.a<222.5/255.) || tower){
 		bool along=abs(NORMAL.z)>.5;
 		float w=along ? length(MODEL_MATRIX[0].xyz) : length(MODEL_MATRIX[2].xyz);
 		float h=length(MODEL_MATRIX[1].xyz);
 		float bays=max(1.,floor(w/1.54+.5));
-		float levels=max(1.,floor(h/3.05+.5));
-		saved_floor=vec3(((along ? VERTEX.x : VERTEX.z)+.5)*bays,(VERTEX.y+.5)*levels,
-			dot(MODEL_MATRIX[3].xz,vec2(.071,.31)));
+		float levels=max(1.,floor(h/(tower ? 2.65 : 3.05)+.5));
+		if(tower) {
+			vec3 middle=(to_street*MODEL_MATRIX[3]).xyz;
+			vec3 face=normalize((to_street*MODEL_MATRIX*vec4(NORMAL,0.)).xyz);
+			float axis=dot(middle.xz,vec2(face.z,-face.x));
+			float u=VERTEX.x*NORMAL.z-VERTEX.z*NORMAL.x;
+			saved_floor=vec3((u+.5)*bays,(VERTEX.y+.5)*levels,tower_address(axis,middle.y-h*.5));
+		}else{
+			saved_floor=vec3(((along ? VERTEX.x : VERTEX.z)+.5)*bays,(VERTEX.y+.5)*levels,
+				dot(MODEL_MATRIX[3].xz,vec2(.071,.31)));
+		}
+	}else if(COLOR.a>224.5/255. && COLOR.a<228.5/255.){
+		// The case faces either local Z direction. Keep the print upright
+		// on both sides of a street and on quarter-turned blocks.
+		saved_floor=vec3(.5+VERTEX.x*NORMAL.z,.5-VERTEX.y,abs(NORMAL.z));
 	}
 }
 
@@ -166,10 +179,11 @@ void fragment() {
 	vec3 base=COLOR.rgb;
 	vec3 n=normalize((to_street * INV_VIEW_MATRIX * vec4(NORMAL,0.)).xyz);
 	int skin=ground ? 0 : int(round(COLOR.a*255.));
-	bool equipment=(skin>=209 && skin<=213) || skin==217;
+	bool equipment=(skin>=209 && skin<=213) || skin==217 || skin==232;
 	bool sash=skin==233 || skin==234 || skin==241 || skin==242;
-	bool city_pane=skin>=218 && skin<=222 && abs(n.y)<.5;
-	bool house_pane=skin==214 || skin==215 || sash || city_pane;
+	bool city_pane=((skin>=218 && skin<=222) || (skin>=229 && skin<=231)) && abs(n.y)<.5;
+	bool exhibit=skin>=225 && skin<=228 && saved_floor.z>.5;
+	bool house_pane=skin==214 || skin==215 || sash || city_pane || exhibit;
 	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
 	if(skin==236)kind=6; // sawn sandstone
 	if(skin==237)kind=9; // folded zinc
@@ -477,19 +491,28 @@ void fragment() {
 		if(relay.z>.5)reflection=station_reflection(world.xz-relay.xy,local_y,reflected,1.-gloss,day,reflection);
 		lit=mix(lit,reflection,lobe);
 		direct+=tint*spec*sun_power*(lobe*2.1+gloss*.59)*smoothstep(.0,.19,dot(n,sun));
-		if(sash){
+		if(skin==232){
+			// Translucent enamel faces keep their pigment at dusk. Leave
+			// the metal returns and the white lettering independently lit.
+			float lamp=(1.-smoothstep(.07,.84,day))*(1.-abs(n.y));
+			lit=mix(lit,base*vec3(.87,.79,.72)+reflection*.093,lamp);
+		}else if(exhibit){
+			lit=street_case(skin-225,saved_floor.xy,view_dir,n,reflection,day,grazing,base);
+			direct*=.046;
+		}else if(sash){
 			vec2 pane=skin>=241?saved_floor.xy*vec2(1.19*sign(n.z),1.527):saved_floor.xy;
 			lit=sash_glass(world,pane,n,eye,day,skin==234 || skin==242,reflection,base);
 			direct*=.071;
 		}else if(city_pane){
 			vec2 uv=fract(saved_floor.xy);
 			vec2 bay=floor(saved_floor.xy);
-			float id=fract(sin(dot(bay,vec2(12.93,71.17))+floor(saved_floor.z*16.+.5))*3189.12);
+			float id=skin>=229 ? tower_room(saved_floor.z,bay) :
+				fract(sin(dot(bay,vec2(12.93,71.17))+floor(saved_floor.z*16.+.5))*3189.12);
 			float occupied=step(.58,id);
 			vec2 aa=clamp(fwidth(saved_floor.xy),vec2(.003),vec2(.38));
 			vec2 edge=min(uv,1.-uv);
-			float pier=skin==218?.13:skin==219?.062:.024;
-			float beam=skin==218?.207:skin==219?.12:.036;
+			float pier=skin==231?.157:skin==229?.04:skin==218?.13:skin==219?.062:.024;
+			float beam=skin==231?.194:skin==229?.154:skin==230?.057:skin==218?.207:skin==219?.12:.036;
 			vec2 inset=vec2(pier,beam);
 			vec2 aperture=smoothstep(inset-aa,inset+aa,edge);
 			float glass_area=aperture.x*aperture.y;

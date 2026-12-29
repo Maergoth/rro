@@ -114,6 +114,17 @@ static func geometry(path: String,cloth:=false) -> Node3D:
 	if cloth:preload("world_finish.gd").prepare_cloth(state)
 	return importer.generate_scene(state) as Node3D
 
+# Shared construction models keep their immutable texture. Read back and
+# mip the first image once, even though each room needs a private material.
+static func prepare_tile(tile:StandardMaterial3D) -> void:
+	if not tile.albedo_texture.has_meta(&"rro_tile_ready"):
+		var picture:=tile.albedo_texture.get_image()
+		if picture and not picture.has_mipmaps():
+			picture.generate_mipmaps()
+			tile.albedo_texture=ImageTexture.create_from_image(picture)
+		if picture:tile.albedo_texture.set_meta(&"rro_tile_ready",true)
+	tile.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
 func instantiate(key: String, cache := true) -> Node3D:
 	if cache and templates.has(key):
 		return templates[key].instantiate()
@@ -133,11 +144,7 @@ func instantiate(key: String, cache := true) -> Node3D:
 		for i in obj.mesh.get_surface_count():
 			var original: StandardMaterial3D = obj.mesh.surface_get_material(i)
 			if original.resource_name.begins_with("Tile_"):
-				var picture := original.albedo_texture.get_image()
-				if picture and not picture.has_mipmaps():
-					picture.generate_mipmaps()
-					original.albedo_texture = ImageTexture.create_from_image(picture)
-				original.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				prepare_tile(original)
 				relief.track(obj.mesh,i,index[key].id,original)
 			elif original.resource_name.begins_with("Dye_") or (key.begins_with("C") and original.resource_name in ["Alloy","Glaze"]):
 				obj.mesh.surface_set_material(i,relief.props.material(relief,index[key].id,original,true))
