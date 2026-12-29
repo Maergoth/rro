@@ -17,6 +17,17 @@ With the server built and `GODOT` set to the staged console executable, run thes
 
 Repeating the same route alongside the project suite gave a 13.65 ms peak on return in 4.4.1, of which 13.20 ms was headless glTF decoding. The 4.8 development engine returned in 44 ticks and peaked at 6.44 ms. These checks cover actor visibility flags and CPU work. Verify sightlines, actual frame times, shader compilation and a long trip back to a full restaurant in a rendered client before closing the playtest item.
 
+### Packaged check after 44.1
+
+The Windows Desktop pack built from `ca57653` also passed the city door and lot, lateral stairs, Tokyo frontage and skyline checks. Using the same pack and public roster, both dining runs kept the room at 64 m, cancelled a partial venue change, reused 85 clothing entries on the completed change and restored 32 diners plus the host in 49 ticks.
+
+| Headless 4.4.1 run | Room preparation slices | Peak actor work on return | Largest decode on return |
+| --- | ---: | ---: | ---: |
+| Alongside the project tests | 42 | 24.518 ms | 24.326 ms |
+| Repeated on its own | 34 | 8.730 ms | 8.653 ms |
+
+The foreground cost varied substantially. In this driver `ArtImport.parse` reads files on the worker and defers decoding to the scene thread. Vulkan can decode on the worker. Neither sample predicts a rendered frame time. Check worker latency and final uploads separately when repeating this route in game.
+
 ### Earlier district route
 
 In the earlier district client, one venue became eligible within 76 m of the nearest wall and stayed resident to 100 m. The street client reported the venue within 127 m of its pin and the server checked 128 m.
