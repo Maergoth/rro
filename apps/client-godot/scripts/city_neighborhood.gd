@@ -141,7 +141,7 @@ func _mount_venue() -> void:
 	ground.register_block(cafe)
 	shop=cafe.shops[plan.restaurant.id]
 
-func replace_venue(itinerary:Dictionary,venue:Dictionary) -> void:
+func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null) -> void:
 	if is_instance_valid(dining):dining.queue_free()
 	for block in [cafe,carpark]:
 		buildings.erase(block)
@@ -150,7 +150,7 @@ func replace_venue(itinerary:Dictionary,venue:Dictionary) -> void:
 	plan=venue
 	host=Transform2D.IDENTITY
 	_mount_venue()
-	open_restaurant()
+	open_restaurant(prepared)
 
 func sync_homes(list:Array,player:=Vector2.INF) -> void:
 	parcels.sync_homes(self,list,player)
@@ -197,27 +197,45 @@ func plant(lot:Dictionary) -> Block:
 	planted[lot.id]=root
 	return root
 
-func open_restaurant() -> void:
+# A replacement gets its own suspended world while the player can still
+# see, approach and use the existing restaurant. Only the final handoff
+# changes the surveyed lot, collision, host position and active World3D.
+func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
+	var next:=Room.new()
+	# Reuse neutral meshes and unpainted templates, never identities,
+	# skeletons, in-flight worker state or scene nodes from the old venue.
+	if is_instance_valid(dining):
+		next.diners.outfits.meshes=dining.diners.outfits.meshes.duplicate()
+		next.diners.outfits.separates=dining.diners.outfits.separates.duplicate()
+		# The bounded serving cache keys include recipe, modifiers, cooking
+		# finish and fill level. Reuse only the geometry, never live trays.
+		for key:String in dining.serving_trays.meshes:
+			if key.begins_with("plate/") or key.begins_with("glass/"):
+				next.serving_trays.meshes[key]=dining.serving_trays.meshes[key]
+	next.playable=true
+	next.street_room=true
+	# The district owns the sky. Replacing a private sky before its first
+	# draw leaks the pending radiance textures in the GL renderer.
+	next.weather.own_sky=false
+	next.process_mode=PROCESS_MODE_DISABLED
+	next.hide()
+	add_child(next)
+	if is_instance_valid(dining):next.renderer.wardrobe_templates=dining.renderer.wardrobe_templates.duplicate()
+	next.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	next.viewport_3d.size=Vector2i(2,2)
+	next.eye_level(true)
+	next.light_level=int(data.get("lightLevel",2))
+	next.load_supplies()
+	if data.layout.has("site"):next.scenery._paint=paint
+	next.stage(data.layout,data.restaurant,incremental)
+	return next
+
+func open_restaurant(prepared:Room=null) -> void:
 	var layout:Dictionary=trip.room.layout
 	solver.map=layout.collision.duplicate()
 	solver.map.erase("pad")
 	if layout.has("site"):solver.map.openLot=true
-	dining=Room.new()
-	dining.playable=true
-	dining.street_room=true
-	# The district owns the sky. Replacing a private sky before its first
-	# draw leaks the pending radiance textures in the GL renderer.
-	dining.weather.own_sky=false
-	dining.process_mode=PROCESS_MODE_DISABLED
-	dining.hide()
-	add_child(dining)
-	dining.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	dining.viewport_3d.size=Vector2i(2,2)
-	dining.eye_level(true)
-	dining.light_level=int(trip.room.get("lightLevel",2))
-	dining.load_supplies()
-	if layout.has("site"):dining.scenery._paint=cafe._paint
-	dining.stage(layout,trip.room.restaurant)
+	dining=prepared if prepared else prepare_restaurant(trip.room,false)
 	dining.room.transform=cafe.transform*(shop.placement if shop else Transform3D(Basis.IDENTITY,Vector3.UP*.045))
 	for obj in layout.objects:
 		if obj.definitionId not in ["host-stand","host-stand-pro"]:continue

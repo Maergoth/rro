@@ -53,11 +53,12 @@ const garage=cityResidences(db,regionId,yard.id,now+120000);
 db.close();
 const file=resolve(target,"scene.json");
 writeFileSync(file,JSON.stringify({project,trip,houses:cityHouses,plot,states,empty,garage,buildAt,editor:yard.result}));
+const dining=process.argv.includes("--dining");
 const run=spawnSync(process.env.GODOT??"godot",["--headless","--audio-driver","Dummy","--path","apps/client-godot",
-  "--script","../../tools/three/check-city-access.gd"],{env:{...process.env,APPDATA:target,LOCALAPPDATA:target,
+  "--script",dining?"../../tools/three/check-city-dining.gd":"../../tools/three/check-city-access.gd"],{env:{...process.env,APPDATA:target,LOCALAPPDATA:target,
   XDG_DATA_HOME:target,RRO_CITY_ACCESS:file},encoding:"utf8",windowsHide:true,timeout:100000});
 process.stdout.write(run.stdout??"");
 process.stderr.write(run.stderr??"");
 assert.equal(run.status,0);
-assert.match(run.stdout,/City door and lot checks passed/);
+assert.match(run.stdout,dining?/City dining return passed/:/City door and lot checks passed/);
 assert.doesNotMatch(run.stdout+run.stderr,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);

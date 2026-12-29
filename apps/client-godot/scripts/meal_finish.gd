@@ -7,6 +7,10 @@ enum {BASE,CHILLED,LIQUID,FOAM,GARNISH,SEARED,FLAKE,BAKED,PRODUCE,GLAZE,CERAMIC}
 static var common:WeakRef
 static var live:Dictionary={}
 
+static func pages(level:int) -> Array:
+	if level>=2:return ["meal","cuts","leaf","beads","glazed"]
+	return ["meal","cuts"] if level>0 else []
+
 static func served() -> ShaderMaterial:
 	var paint:ShaderMaterial=common.get_ref() if common else null
 	if not paint:

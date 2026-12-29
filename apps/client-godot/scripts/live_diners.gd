@@ -958,7 +958,9 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 				var plate_key:=hash(meal)
 				if not g.plate.mesh or g.get("plate_key")!=plate_key:
 					g.plate_key=plate_key
+					var plated:=Time.get_ticks_usec()
 					g.plate.mesh=view.serving_trays.serving(meal)
+					Hitches.record(&"guest_plate",plated)
 			var cups:Array=party.get("servedDrinks",[])
 			g.drinks=(i<cups.size() and cups[i]!=null) if cups else party.get("drinksServed",false)
 			if handed_drinks.has(id):g.drinks=true

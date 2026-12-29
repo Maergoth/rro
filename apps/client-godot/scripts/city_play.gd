@@ -742,6 +742,7 @@ func _process(dt:float) -> void:
 	var in_motion:=not ride.stopped if ride.driver_id else driving() and absf(car.speed)>.05
 	var interval:=.14 if ride.companion and in_motion else REPORT
 	if not pending and not reporting and (elapsed>=interval or last_visit!=visiting()):report()
+	if service.next_walk:service.prepare_step()
 	peers.animate(dt)
 	walkers.step(dt)
 	traffic.tick(dt)

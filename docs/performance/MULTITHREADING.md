@@ -2,11 +2,28 @@
 
 ## Restaurant arrivals
 
-On the street, one venue becomes eligible within 76 m of the nearest wall and stays resident to 100 m. The street client reports the venue within 127 m of its pin and the server checks 128 m. Walkers, cyclists, drivers and passengers use the same range. A passenger's view follows the server’s last accepted vehicle position while their ride and street session are active. It loses that permission on exit or expiry. A missed packet gets up to 20 seconds of grace. A confirmed empty room clears immediately. Going far enough away releases the room. The normal street response reuses crew and appearance data from the live shift and reads occupied seats and served items without starting a second shift simulation.
+### Current city route
+
+The city keeps one restaurant active when a player crosses the street. Within 68 m of its entrance the other door must be within 24 m to take priority. A player inside keeps that room, and a nearby owned work site has its own priority. Out to 100 m, the comparison favors the active venue by up to 24 m. The city client accepts public activity within 127 m and the server checks 160 m at the surveyed door. A missed packet gets up to 20 seconds of grace. The server reads the active shift without starting a second simulation.
+
+The incoming room has a separate suspended world during furnishing. Reversing course cancels it. The visible room and its collision change together when the new floor is ready. A live edit to the occupied floor still updates collision immediately. The client reconciles each changed roster once, then fits at most one new person per frame. It reuses neutral clothing meshes, unpainted templates and the bounded cache of plated meals and glasses across venues. Guest identities and rigs remain local to each room.
+
+The first host used to load textures before the first diner claimed the worker's prepared images. The first plate separately decoded its finish maps. Both now use the same background image preparation, with texture uploads charged to the scene thread's frame allowance. A diagnostic headless run before that change spent 29.81 ms installing the first host and 21.89 ms on the first plate. Afterward a run measured 2.56 ms and 2.91 ms respectively. These are individual CPU samples. Headless Godot still requires main-thread glTF decoding, now split by panel from merging and uploading. The Vulkan client already decodes and merges on workers.
+
+With the server built and `GODOT` set to the staged console executable, run these checks from the repository root.
+
+- `node tools/three/check-city-access.mjs --dining` uses the city controller with traffic, a surveyed floor, controlled public rosters and delayed handoffs. The same diner and host remained at 64 m near a competing restaurant. In two runs one replacement was cancelled and the next took 34–36 slices, reusing 87 wardrobe entries. The returning 32 diners and host took 43 ticks with 3.43–4.70 ms peak actor work. Initial population peaked at 10.82–12.11 ms and a complete turnover at 9.34–13.27 ms. The test also checks a superseded roster and a diner arriving with no crew.
+- `node tools/three/check-city-client.mjs --host` uses a local server to check the opposite pavement, admission, service and checkout. A separate `check-service-arrivals.gd` replay streamed 16 actors over 182 headless frames with 1.24 ms initial snapshot work and a 10.79 ms peak slice. All five server cases in `node --test tests/street-dining-room.test.mjs` passed.
+
+Repeating the same route alongside the project suite gave a 13.65 ms peak on return in 4.4.1, of which 13.20 ms was headless glTF decoding. The 4.8 development engine returned in 44 ticks and peaked at 6.44 ms. These checks cover actor visibility flags and CPU work. Verify sightlines, actual frame times, shader compilation and a long trip back to a full restaurant in a rendered client before closing the playtest item.
+
+### Earlier district route
+
+In the earlier district client, one venue became eligible within 76 m of the nearest wall and stayed resident to 100 m. The street client reported the venue within 127 m of its pin and the server checked 128 m.
 
 Outfit preparation can happen on workers. The scene tree and final rig installation stay on the main thread. The shared street budget admits at most one new person per frame, even when an entire party changes in one update. The live service floor also spreads new NPC arrivals across frames. Headless Godot must decode some meshes synchronously. Headless timings cannot establish rendered frame times or GPU savings.
 
-Run `node tools/three/check-commute-live.mjs --walk-in` with the project's Godot console executable. It uses a temporary server and a second diner. The check keeps references to the same characters out to 64 m, through service and checkout, replaces two groups of 32, and then checks actual room eviction. The independent server check in `tests/street-dining-room.test.mjs` compares a joined table with four plates, drinks on seats one and three, and nearby parking from both sides of the glass. The street observer never receives a private party or character ID.
+The original `check-commute-live.mjs --walk-in` fixture waits for the old district controller and times out on the current city route. Use the two city checks above. The independent server check in `tests/street-dining-room.test.mjs` compares a joined table with four plates, drinks on seats one and three, and nearby parking from both sides of the glass. The street observer never receives a private party or character ID.
 
 ### Working tree observations
 

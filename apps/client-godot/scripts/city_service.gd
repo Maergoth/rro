@@ -3,10 +3,14 @@ extends RefCounted
 ## server supplies a public floor only for the nearest live dining room.
 const Threshold=preload("res://scripts/restaurant_threshold.gd")
 const Venue=preload("res://scripts/city_venue.gd")
+const Jobs=preload("res://scripts/frame_jobs.gd")
 var city
 var district
 var observer:Threshold
 var pending:=""
+var next_walk:Dictionary={}
+var next_data:Dictionary={}
+var preparing:Threshold.Room
 var generation:=0
 var refresh_id:=""
 var sites:={}
@@ -48,7 +52,7 @@ func matches(region:String,id:String) -> bool:
 
 func retain() -> void:
 	generation+=1
-	pending=""
+	_cancel()
 	city.game.retained_city=city
 	city.leave_street()
 	city.process_mode=Node.PROCESS_MODE_DISABLED
@@ -181,7 +185,7 @@ func owned_site() -> String:
 func edited(id:String) -> void:
 	# Ignore a pre-edit request, even when the restaurant ID stayed the same.
 	generation+=1
-	pending=""
+	_cancel()
 	refresh_id=id
 
 func sync(data:Dictionary) -> void:
@@ -211,13 +215,25 @@ func nearest() -> Dictionary:
 	var site:=owned_site()
 	var best:=175.
 	var nearest_walk:Dictionary={}
+	var current:Dictionary={}
+	var active:=INF
 	for walk:Dictionary in district.project.walks:
 		if not walk.get("built",true):continue
 		if walk.restaurantId==site:return walk
 		var distance:=position_2d.distance_to(district.point(walk.access.path[-1]))
+		if walk.restaurantId==district.trip.restaurantId:
+			current=walk
+			active=distance
 		if distance>=best:continue
 		nearest_walk=walk
 		best=distance
+	# A second restaurant just across the street shouldn't replace the
+	# whole dining room every time the player steps over the midpoint.
+	# Approaching the other entrance still wins, including on short blocks.
+	if current and active<Threshold.RETAIN_DISTANCE:
+		if district.plan.restaurant_bounds.has_point(position_2d):return current
+		if active<=68. and best>24.:return current
+		if active<=best+minf(best*.5,24.):return current
 	return nearest_walk
 
 func received(ok:bool,data:Dictionary,_status:int,walk:Dictionary,request_generation:int) -> void:
@@ -228,10 +244,42 @@ func received(ok:bool,data:Dictionary,_status:int,walk:Dictionary,request_genera
 	if refresh_id==walk.restaurantId:
 		refresh_id=""
 		if data==district.trip.room:return
+	if district.trip.restaurantId!=walk.restaurantId:
+		# Never build a whole layout on the HTTP completion frame.
+		pending=walk.restaurantId
+		next_walk=walk
+		next_data=data
+		return
+	# Edits to the occupied floor must replace its collision immediately.
+	_publish(walk,data,null)
+
+func _cancel() -> void:
+	if is_instance_valid(preparing):preparing.queue_free()
+	preparing=null
+	next_walk={}
+	next_data={}
+	pending=""
+
+func prepare_step() -> void:
+	if not next_walk:return
+	if city.busy or not city.connected or next_walk!=nearest():
+		_cancel()
+		return
+	var start:=Jobs.start(&"city_restaurant")
+	if not start:return
+	if not preparing:preparing=district.prepare_restaurant(next_data,true)
+	elif preparing.prepared_room:preparing.furnish_slice(Jobs.slice_us(1500))
+	else:
+		_publish(next_walk,next_data,preparing)
+		preparing=null
+		_cancel()
+	Jobs.finish(&"city_restaurant",start)
+
+func _publish(walk:Dictionary,data:Dictionary,room:Threshold.Room) -> void:
 	var trip:Dictionary=district.trip.merged(walk,true)
 	trip.room=data
-	observer.clear_activity()
-	district.replace_venue(trip,Venue.plan(trip))
+	observer.release_activity()
+	district.replace_venue(trip,Venue.plan(trip),room)
 	bind_room()
 	city.walkers.venue=""
 

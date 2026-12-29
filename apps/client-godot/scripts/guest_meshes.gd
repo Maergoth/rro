@@ -24,7 +24,10 @@ class CutImport extends ArtImport:
 
 	func install(templates:Dictionary) -> void:
 		if templates.has(path):return
-		if not loader:decode()
+		if not loader:
+			var decoded:=Time.get_ticks_usec()
+			decode()
+			Hitches.record(&"wardrobe_decode",decoded)
 		if not state:return
 		var started:=Time.get_ticks_usec()
 		var model:=loader.generate_scene(state)
@@ -114,6 +117,7 @@ class WarmQueue:
 	var read_normals:=false
 	var maps:=PackedStringArray()
 	var textures:={}
+	var images_ready:=false
 
 	# A direct join may be the first appearance of a person. The street
 	# often already owns these layers. Never touch its cache on the worker.
@@ -128,10 +132,14 @@ class WarmQueue:
 				images[id]=image
 		lock.lock()
 		if not cancelled:textures=images
+		images_ready=true
 		lock.unlock()
 
-	func take_images() -> Dictionary:
+	func take_images() -> Variant:
 		lock.lock()
+		if not images_ready:
+			lock.unlock()
+			return null
 		var result:Dictionary=textures
 		textures={}
 		lock.unlock()
@@ -158,19 +166,32 @@ class WarmQueue:
 		lock.unlock()
 		return finished
 
-	func take(ids:PackedStringArray,lods:Levels) -> Dictionary:
+	func take(ids:PackedStringArray,lods:Levels,incremental:=false) -> Dictionary:
 		lock.lock()
 		var item:Dictionary=ready.get(ids[0],{})
 		if item and item.ids==ids:ready.erase(ids[0])
 		else:item={}
 		lock.unlock()
-		if item.has("staged"):
-			var start:=Time.get_ticks_usec()
-			for source:CutImport in item.staged:
-				source.decode()
-				if not source.state:return {}
-			return merge(ids,lods,item.staged,start)
+		if not incremental:
+			while item.has("staged"):item=decode_step(item,lods)
 		return item
+
+	# The dummy renderer cannot safely create GLTF material owners on
+	# workers. Decode only one panel at a time there. Rendered clients
+	# receive completed cuts directly from run() and skip this path.
+	func decode_step(item:Dictionary,lods:Levels) -> Dictionary:
+		var start:=Time.get_ticks_usec()
+		var index:int=item.get("index",0)
+		if index<item.staged.size():
+			var source:CutImport=item.staged[index]
+			source.decode()
+			if not source.state:return {}
+			item.index=index+1
+			item.decode_us=int(item.get("decode_us",0))+Hitches.record(&"guest_decode",start)-start
+			return item
+		var result:=merge(item.ids,lods,item.staged,start-int(item.decode_us))
+		Hitches.record(&"guest_merge",start)
+		return result
 
 	func prioritize(names:Array) -> void:
 		lock.lock()
@@ -234,6 +255,9 @@ var pending:Array=[]
 var next_step:=0
 var task:=-1
 var preparation:WarmQueue
+var service_pages:={}
+var page_queue:={}
+var awaiting_pages:=false
 var installing:={}
 var installed:=0
 var parse_us:=0
@@ -258,6 +282,9 @@ func _open() -> void:
 			groups[id]=PackedStringArray([id,id+"_upper",id+"_belt"])
 		if batch_outfits and groups.has(id):
 			for panel in groups[id].slice(1):pending.erase(panel)
+		# A neighbouring venue can inherit completed cuts. Its private job
+		# only reads the rest of the finite authored wardrobe.
+		if meshes.has(id):pending.erase(id)
 	# The baked index starts with the most expensive pieces (faces).
 	pending.reverse()
 
@@ -267,15 +294,26 @@ func _panels(id:String) -> PackedStringArray:
 
 # Start before a staff skeleton exists. While the room is loading the
 # worker can progress independently of the scene's frame clock.
-func prefetch() -> void:
+func prefetch(service_room:=false) -> void:
 	if not initialized:_open()
-	if not pending or preparation:return
+	if preparation or (not pending and not service_room):return
 	preparation=WarmQueue.new()
 	preparation.headless=DisplayServer.get_name()=="headless"
-	preparation.read_normals=_uses_normals() and not Normals.current(Normals.ACTOR)
-	for id in ["tailoring","accessory"]:
+	var normals:=Normals.current(Normals.ACTOR)
+	preparation.read_normals=_uses_normals() and not normals
+	var pages:=["tailoring","accessory"]
+	if service_room:
+		if normals and _uses_normals():service_pages.layers=normals
+		var video:Dictionary=Engine.get_meta("rro_video",{})
+		pages.append_array(preload("res://scripts/meal_finish.gd").pages(int(video.get("surfaces",2))))
+	for id in pages:
 		var existing:WeakRef=WarmQueue.Look.material_maps.get(id)
 		if not existing or not existing.get_ref():preparation.maps.append(id)
+		elif service_room:service_pages[id]=existing.get_ref()
+	awaiting_pages=service_room and (preparation.read_normals or not preparation.maps.is_empty())
+	if not pending and not awaiting_pages:
+		preparation=null
+		return
 	for i in range(pending.size()-1,-1,-1):
 		preparation.todo.append(_panels(pending[i]))
 	task=WorkerThreadPool.add_task(preparation.run,false,"Guest cuts and detail levels")
@@ -284,10 +322,39 @@ func _uses_normals() -> bool:
 	var video:Dictionary=Engine.get_meta("rro_video",{})
 	return int(video.get("surfaces",2))>=2 and int(video.get("characters",2))>=2
 
-# Hold strong references only until the actor's own materials can bind.
+# The host often arrives before any diner. Stage the same worker-prepared
+# pages for either one and keep references through a change of venue. The
+# shared renderer cache alone is weak and can expire with the outgoing crew.
+func prepare_pages(until:int) -> bool:
+	if awaiting_pages and preparation:
+		var ready=preparation.take_images()
+		if ready==null:
+			if task>=0 and not WorkerThreadPool.is_task_completed(task):return false
+		else:page_queue=ready
+		awaiting_pages=false
+	while page_queue:
+		var key:String=page_queue.keys().front()
+		var start:=Time.get_ticks_usec()
+		if key=="layers":
+			if _uses_normals() and page_queue.layers:service_pages.layers=Normals.acquire(Normals.ACTOR,page_queue.layers)
+		else:service_pages[key]=WarmQueue.Look.surface_map(key,page_queue[key])
+		page_queue.erase(key)
+		Hitches.record(&"service_page",start)
+		if until and Time.get_ticks_usec()>=until:return false
+	if not pending and preparation and task>=0 and WorkerThreadPool.is_task_completed(task):
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+		preparation=null
+	return true
+
+# Immediate walk-ins can still consume any images that are already ready.
 func first_materials() -> Array:
+	if awaiting_pages or page_queue or service_pages:
+		prepare_pages(0)
+		return []
 	if not preparation:return []
-	var images:=preparation.take_images()
+	var images=preparation.take_images()
+	if not images:return []
 	var textures:=[]
 	if images.has("layers") and images.layers and _uses_normals():
 		textures.append(Normals.acquire(Normals.ACTOR,images.layers))
@@ -331,13 +398,15 @@ func prepared_for(outfit:PackedStringArray) -> bool:
 # Prioritize this outfit over speculative styles while the viewer's rig
 # can bind its shared skin. Finish any in-progress group before reordering.
 func fit_slice(view,actor,outfit:PackedStringArray,until:int) -> bool:
+	# A partially installed group has already left the worker queue.
+	# Waiting for prepared_for() on that group waits for the entire job.
+	if actor and installing:
+		_advance(view,actor)
+		return false
 	if not prepared_for(outfit):return false
 	if not actor or not preparation:return true
 	for id in outfit:
 		if meshes.has(id) or id not in pending:continue
-		if installing:
-			_advance(view,actor)
-			return false
 		pending.erase(id)
 		pending.append(id)
 		_advance(view,actor)
@@ -353,8 +422,11 @@ func _advance(view,actor) -> void:
 		task=-1
 	if task>=0 and pending.size()==1:return
 	var ids:=_panels(pending.back())
-	if not installing:installing=preparation.take(ids,self)
+	if not installing:installing=preparation.take(ids,self,true)
 	if not installing and task>=0 and not _store(ids).has(ids[0]):return
+	if installing.has("staged"):
+		installing=preparation.decode_step(installing,self)
+		if installing:return
 	if installing.has("sources"):
 		var source:CutImport=installing.sources.pop_front()
 		source.install(view.renderer.wardrobe_templates)

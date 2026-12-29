@@ -5,6 +5,7 @@ const Hitches=preload("res://scripts/frame_hitches.gd")
 const AHEAD:=3
 var pending:Dictionary={}
 var paths:=PackedStringArray()
+var fixtures:Dictionary={}
 var cursor:=0
 var hits:=0
 
@@ -28,7 +29,8 @@ class Source extends ArtImport:
 
 func prepare(view,objects:Array) -> void:
 	var unique:={}
-	for obj in objects:
+	for index in objects.size():
+		var obj:Dictionary=objects[index]
 		var id:String=obj.definitionId
 		if id in view.CLEANING_GEAR or id in view.parlor_art.SIZES or id in ["bar-well","bain-marie","pos-terminal"]:continue
 		var key:String=view.ids.get(id,"")
@@ -37,7 +39,8 @@ func prepare(view,objects:Array) -> void:
 		var entry:Dictionary=view.library.index.get(key,{})
 		if not entry or entry.get("counter",false) or entry.has("top_radius"):continue
 		if not str(entry.file).ends_with(".bin") or not key.begins_with("F"):continue
-		paths.append(view.library.base_path+str(entry.file))
+		fixtures[index]=view.library.base_path+str(entry.file)
+		paths.append(fixtures[index])
 		unique[key]=true
 	_start()
 
@@ -54,7 +57,7 @@ func _start() -> void:
 # slice before attempting to create the scene in the next one.
 func ready(path:String,until:int) -> bool:
 	var source:Source=pending.get(path)
-	return not source or (source.ready() and Time.get_ticks_usec()<until)
+	return not source or source.task<0 or (source.ready() and Time.get_ticks_usec()<until)
 
 func take(path:String) -> Node3D:
 	var source:Source=pending.get(path)
@@ -76,4 +79,5 @@ func cancel() -> void:
 	for source:Source in pending.values():Source.retire(source)
 	pending.clear()
 	paths.clear()
+	fixtures.clear()
 	cursor=0

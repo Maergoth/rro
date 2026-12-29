@@ -227,7 +227,7 @@ func _ready() -> void:
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
 	renderer.shaders(playable or residential,residential)
-	if playable and not residential:diners.outfits.prefetch()
+	if playable and not residential:diners.outfits.prefetch(true)
 	renderer.strokes.set_shader_parameter("enabled",true)
 	# Never project the main lens's screen effects into a secondary view.
 	for node in renderer.get_children():
@@ -678,6 +678,8 @@ func furnish_slice(budget:int) -> bool:
 	var layout:Dictionary=prepared_room.plan
 	var until:=Time.get_ticks_usec()+budget
 	while prepared_room.cursor<layout.objects.size():
+		if budget and imports and imports.fixtures.has(prepared_room.cursor):
+			if not imports.ready(imports.fixtures[prepared_room.cursor],until):return false
 		_fixture(layout.objects[prepared_room.cursor])
 		prepared_room.cursor+=1
 		if budget and Time.get_ticks_usec()>=until:return false
@@ -1120,6 +1122,9 @@ func _street_ids(data:Dictionary) -> Dictionary:
 			aliases[slot.occupantCharacterId]=str(slot.roleId)+"-"+str(int(slot.slotIndex))
 	return aliases
 
+func player_signature(p:Dictionary) -> int:
+	return hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,"" if street_room else p.name,p.get("equippedItemIds",[]),p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
+
 func _sync_players(data:Dictionary,local_id:String) -> void:
 	var seen: Dictionary={}
 	var flights:Array=commercial.stairs if commercial else []
@@ -1132,7 +1137,7 @@ func _sync_players(data:Dictionary,local_id:String) -> void:
 		var id: String=p.characterId
 		seen[id]=true
 		var kit: Array=p.get("equippedItemIds",[])
-		var signature:=hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,"" if street_room else p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
+		var signature:=player_signature(p)
 		if actors.has(id) and signature!=actors[id].signature:
 			GuestView.unseat(self,actors[id])
 			serving_trays.clear(actors[id])

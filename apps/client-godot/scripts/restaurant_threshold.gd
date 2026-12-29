@@ -28,11 +28,11 @@ var opening:=Vector2.ZERO
 var host_stands:Array[Transform2D]=[]
 var occupants:Dictionary={}
 var actor_time:=0.
+var arrivals:=preload("res://scripts/service_arrivals.gd").new()
 const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
 var preparing:Outfit
 var loading_identity:=""
-var admitted:=false
-var more_actors:=false
+var loading_signature:=0
 var spawn_frame:=-1
 var actor_age:=0.
 
@@ -152,44 +152,54 @@ func activity(data:Dictionary,stamp:int) -> void:
 		var npc:Dictionary=worker.get("npc",{"name":worker.id,"level":1})
 		frame.dutySlots.append(worker.merged({"staffing":"npc","npc":npc},true))
 	staged.diners.prioritize_outfits(frame)
-	occupants={"data":data,"frame":frame,"dirty":true}
+	occupants={"data":data,"frame":frame,"dirty":true,"refresh":true}
 
-# Gate actual new identities, not a prefix of seats. A whole new party
-# replacing a seated group used to bypass the old total-count throttle.
-func admit_person(identity:String,role_or_seat:Variant) -> bool:
-	if admitted:
-		more_actors=true
-		return false
-	admitted=true
-	if role_or_seat is String or role_or_seat is Dictionary:
-		if identity!=loading_identity:
-			var uniform:Dictionary
-			if role_or_seat is Dictionary:
-				uniform=staged.appearance.account(role_or_seat)
-				staged.gear.prepare(uniform,role_or_seat.get("equippedItemIds",[]))
-			else:uniform=staged.appearance.employee(identity,role_or_seat)
-			preparing=Outfit.new(staged.wardrobe.outfit(uniform))
-			preparing.prefetch(staged.renderer)
-			loading_identity=identity
-		if not preparing.advance(staged.renderer):
-			more_actors=true
-			return false
-	else:
-		var look:Dictionary=staged.appearance.visitor(identity,role_or_seat)
-		if not staged.diners.outfits.prepared_for(staged.wardrobe.outfit(look)):
-			more_actors=true
-			return false
-	preparing=null
-	loading_identity=""
-	return true
-
-func _passers_by(frame:Dictionary) -> void:
+func _passers_by(frame:Dictionary,incoming:="") -> void:
 	var people:Array=frame.get("presences",[])
 	if not people and not staged.actors and not staged.diners.visitor_places:return
 	var admitted_frame:=frame.duplicate()
-	admitted_frame.presences=people.filter(func(p):return staged.actors.has(p.characterId) or admit_person(p.characterId,p))
+	admitted_frame.presences=people.filter(func(p):
+		return p.characterId==incoming or (staged.actors.has(p.characterId) and staged.actors[p.characterId].signature==staged.player_signature(p)))
 	staged._sync_players(admitted_frame,"")
 	staged.GuestView.seat_players(staged,admitted_frame)
+
+# Reconcile each distinct packet once. On later frames service just the
+# missing identity, without replaying already seated guests' food, gestures,
+# crew routes and player equipment for every other person in the room.
+func _advance_cast(until:int) -> void:
+	var frame:Dictionary=occupants.frame
+	if occupants.refresh:
+		var admit:=arrivals.begin(true)
+		staged.coworkers.sync(staged,frame,admit)
+		staged.diners.sync(staged,frame,admit)
+		arrivals.refresh(frame)
+		_passers_by(frame)
+		staged.lobby.sync(staged,frame)
+		occupants.players=frame.presences.filter(func(p):return not staged.actors.has(p.characterId))
+		if not occupants.players or occupants.players.front().characterId!=loading_identity or staged.player_signature(occupants.players.front())!=loading_signature:
+			preparing=null
+			loading_identity=""
+		occupants.refresh=false
+		if Time.get_ticks_usec()>=until:
+			occupants.dirty=not occupants.players.is_empty() or not arrivals.pending.is_empty()
+			return
+	if (occupants.players or arrivals.pending) and not staged.diners.outfits.prepare_pages(until):return
+	if occupants.players:
+		var player:Dictionary=occupants.players.front()
+		if not preparing:
+			var uniform:Dictionary=staged.appearance.account(player)
+			staged.gear.prepare(uniform,player.get("equippedItemIds",[]))
+			preparing=Outfit.new(staged.wardrobe.outfit(uniform))
+			preparing.prefetch(staged.renderer)
+			loading_identity=player.characterId
+			loading_signature=staged.player_signature(player)
+		if preparing.advance(staged.renderer):
+			_passers_by(frame,loading_identity)
+			occupants.players.pop_front()
+			preparing=null
+			loading_identity=""
+	elif arrivals.pending:arrivals.advance_one(staged,until)
+	occupants.dirty=not occupants.players.is_empty() or not arrivals.pending.is_empty()
 
 func animate_room(dt:float) -> void:
 	if not occupants:return
@@ -204,29 +214,34 @@ func animate_room(dt:float) -> void:
 		var started:=Jobs.start(&"front_room_actors")
 		if started:
 			spawn_frame=Engine.get_process_frames()
-			admitted=false
-			more_actors=false
-			staged.coworkers.sync(staged,occupants.frame,admit_person)
-			staged.diners.sync(staged,occupants.frame,admit_person)
-			_passers_by(occupants.frame)
-			staged.lobby.sync(staged,occupants.frame)
-			occupants.dirty=more_actors
+			_advance_cast(started+Jobs.slice_us(1500))
 			Jobs.finish(&"front_room_actors",started)
 	var gap:float=street.position_2d.distance_squared_to(street.position_2d.clamp(bounds.position,bounds.end))
 	if actor_time<(.05 if gap<32.*32. else .125):return
 	staged.coworkers.animate(staged,actor_time,street.lens)
-	staged.diners.animate(staged,actor_time,street.lens)
+	staged.diners.animate(staged,actor_time,street.lens,not occupants.dirty)
 	if staged.actors:
 		staged.elapsed+=actor_time
 		staged._animate_players(actor_time)
 	actor_time=0.
 
-func clear_activity() -> void:
-	if not occupants:return
-	occupants={}
+func _reset_arrivals() -> void:
+	arrivals.begin(false)
+	arrivals.refresh({})
 	preparing=null
 	loading_identity=""
 	actor_time=0.
+	actor_age=0.
+
+func release_activity() -> void:
+	# Disposing the entire room also frees its actors. Don't dismantle a
+	# busy dining room into a reuse rack which will itself be freed now.
+	occupants={}
+	_reset_arrivals()
+
+func clear_activity() -> void:
+	if not occupants:return
+	release_activity()
 	staged.coworkers.sync(staged,{"layout":floor_plan})
 	_passers_by({"layout":floor_plan})
 	for guest in staged.diners.guests.values():staged.diners._remove(guest)
@@ -369,10 +384,7 @@ func reveal() -> void:
 
 func discard() -> void:
 	generation+=1
-	occupants={}
-	preparing=null
-	loading_identity=""
-	actor_time=0.
+	release_activity()
 	floor_plan={}
 	host_stands.clear()
 	solver.map={}
@@ -498,10 +510,7 @@ func _transfer_cast(arriving:bool,state:Dictionary={}) -> void:
 		if party:places[party+"/"+str(id).get_file()]=props
 		else:staged.GuestView._clear_place(props)
 	staged.diners.visitor_places=places
-	actor_time=0.
-	actor_age=0.
-	preparing=null
-	loading_identity=""
+	_reset_arrivals()
 	occupants={} if arriving else {"dirty":false}
 
 func take(state:Dictionary) -> Room:
