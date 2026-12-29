@@ -14,8 +14,8 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {homeVisit,visitDirectory} from "../dist/server/home-visits.js";
 import {household} from "../dist/server/household.js";
-import {compactHomePlan,furnitureById,homeFloors,reachableForWake} from "../dist/server/home-layout.js";
-import {chooseStartingHome,cityResidences,housing,housingCheckout,housingSummary} from "../dist/server/housing.js";
+import {compactHomePlan,furnitureById,homeFloors,reachableForWake,storageLimit} from "../dist/server/home-layout.js";
+import {chooseStartingHome,cityResidences,housing,housingCheckout,housingSummary,retrofitStockHomes} from "../dist/server/housing.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {train} from "../dist/server/training.js";
 import {buildDeed} from "../tools/three/deed-fixture.mjs";
@@ -70,6 +70,7 @@ function checkRooms(plan){
       return {id,category,x,y,w,h,dx,dy,frontX:x+Math.floor((w+dx*(w+1))/2),frontY:y+Math.floor((h+dy*(h+1))/2)};
     });
     if(!i)for(const kind of ["range","fridge","toilet","shower","vanity"])assert.ok(pieces.some(p=>p.category===kind),kind);
+    if(!i)assert.ok(pieces.some(p=>["table-two","coffee-table","island","counter"].includes(p.category)),"no serving surface");
     for(const {id,category,x,y,w,h,dx,dy,frontX,frontY} of pieces){
       if(category==="desk"){
         assert.ok(pieces.some(p=>p.category==="chair"&&p.x===frontX&&p.y===frontY&&p.dx===-dx&&p.dy===-dy),id+" desk faces away from its chair");
@@ -96,6 +97,35 @@ test("every shipped apartment, cottage, terrace and manor has accessible kitchen
     const fresh=residence(key,key==="manor"?cityHouses.manors.indexOf(site):0);
     assert.deepEqual(site,JSON.parse(JSON.stringify(fresh)),key+" stale survey");
     checkRooms(site.layout);
+  }
+});
+
+test("only a stock kitchenette with room for one more piece receives the breakfast counter",t=>{
+  const {db,player}=fixture(t),owner=player("Shiro"),now=Date.now();
+  const site=getCity("jp-kanto").ordinary.find(p=>p.address==="17 Shiro Way");
+  walk(db,owner,site,now);
+  act(db,owner,quote(db,owner,site,1),now);
+  const read=db.prepare("SELECT version,layout_json,storage_json FROM player_housing WHERE character_id=?");
+  const current=read.get(owner.id),old=JSON.parse(current.layout_json);
+  const bar=old.objects.pop();
+  assert.equal(bar.definitionId,"counter");
+  const clear=reachableForWake(JSON.parse(current.layout_json),0);
+  assert.ok(clear(bar.x+1,bar.y)&&clear(bar.x+1,bar.y+1)&&clear(5,7),"blocked counter or entry");
+  const edited=structuredClone(old);
+  edited.objects.find(p=>p.definitionId==="rug").rotation=180;
+  const packed=Array.from({length:storageLimit-old.objects.length},(_,i)=>({id:"extra-"+i,definitionId:"chair"}));
+  db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES ('fitted_kitchens_v1','1')").run();
+  for(const [layout,storage,eligible] of [[edited,[],false],[old,packed,false],[old,packed.slice(0,1),true]]){
+    db.prepare("UPDATE player_housing SET layout_json=?,storage_json=? WHERE character_id=?")
+      .run(JSON.stringify(layout),JSON.stringify(storage),owner.id);
+    db.prepare("DELETE FROM application_meta WHERE key='fitted_kitchens_v2'").run();
+    const before=read.get(owner.id);
+    retrofitStockHomes(db);
+    retrofitStockHomes(db);
+    const after=read.get(owner.id);
+    assert.equal(after.version,before.version+Number(eligible));
+    assert.equal(after.storage_json,before.storage_json);
+    assert.equal(after.layout_json,eligible?current.layout_json:before.layout_json);
   }
 });
 

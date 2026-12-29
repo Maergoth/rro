@@ -10,10 +10,12 @@ const RUN:=2.24
 const TURN:=LAND+RUN
 const END:=TURN+1.37
 const RISERS:=8
-const STONE:="c7c4ad"+Tag.PAVING
-const EDGE:="a8a38c"+Tag.PAVING
-const RAIL:="374953"+Tag.METAL
-const GRIP:="926244"+Tag.WOOD
+# Carry the light from the landing into the profile batch. The street
+# shader still uses the paving, metal and timber detail maps respectively.
+const STONE:="b4b3aafb"
+const EDGE:="e0b668fb"
+const RAIL:="435962fc"
+const GRIP:="ae7144fd"
 var origin:Vector2
 var facing:float
 var levels:int
@@ -161,5 +163,5 @@ func geometry(block,private_floors:int,occupied:Array) -> void:
 				var tilt:=Basis(Vector3.RIGHT,s*facing*atan2(RISE,RUN))
 				block._boxes.append([Transform3D(tilt*Basis.from_scale(Vector3(.071,.075,Vector2(RUN,RISE).length())),center),GRIP])
 	var roof:=levels*Facade.STOREY-.06
-	part(block,0.,roof,END*.5,HALF*2.+.25,.15,END+.18,RAIL)
-	part(block,0.,roof+.08,END*.5,HALF*2.+.34,.048,END+.24,EDGE)
+	part(block,0.,roof,END*.5,HALF*2.+.25,.15,END+.18,"374953"+Tag.METAL)
+	part(block,0.,roof+.08,END*.5,HALF*2.+.34,.048,END+.24,"a8a38c"+Tag.PAVING)

@@ -1614,7 +1614,25 @@ func check_faces(data:Dictionary) -> void:
 	assert(not hud.face_name.visible)
 	diner.rotation.y=0.
 	aim_face(diner,from)
-	assert(hud.face_name.visible and hud.face_name.text=="Customer")
+	var named:Dictionary=view.diners.guests.values().front()
+	assert(hud.face_name.visible and hud.face_name.text==named.display_name and named.display_name!="Customer")
+	if DisplayServer.get_name()=="headless":
+		var previous:=root.size
+		var canvas:=root.content_scale_size
+		for area in [Vector2i(800,450),Vector2i(3840,2160)]:
+			root.content_scale_size=area
+			root.size=area
+			for i in 3:await process_frame
+			assert(hud.size==Vector2(area))
+			aim_face(diner,from)
+			assert(hud.face_name.visible and hud.face_name.text==named.display_name)
+			assert(Rect2(Vector2.ZERO,hud.size).encloses(hud.face_name.get_global_rect()))
+			check_upkeep()
+		root.content_scale_size=canvas
+		root.size=previous
+		for i in 3:await process_frame
+		aim_face(diner,from)
+		print("Verified guest names and restroom controls at 800 × 450 and 3840 × 2160.")
 	if DisplayServer.get_name()!="headless":await capture("customer-face")
 	# A player at the same position should be identified by the public name
 	# the shift already exposes, whichever seat or role they have.

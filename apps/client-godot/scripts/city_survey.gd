@@ -130,7 +130,14 @@ func paint_lines() -> void:
 					var flags:=int(e[2]) | (int(e[3])<<3) | (int(junction_a)<<4) | (int(junction_b)<<5) | (int(a!=source)<<6)
 					var first:=-100.
 					var last:=-100.
-					if length>=2.*CROSSING+5.:
+					if junction_a!=junction_b and length>=CROSSING+5.:
+						# An intermediate vertex on a bend isn't another
+						# junction. Reserve space for one zebra, not two.
+						if junction_a:first=CROSSING
+						else:last=length-CROSSING
+					elif junction_a and junction_b and length>=2.*CROSSING and length<2.*CROSSING+5.:
+						first=length*.5
+					elif length>=2.*CROSSING+5.:
 						if junction_a:first=CROSSING
 						if junction_b:last=length-CROSSING
 						if not junction_a and not junction_b and length>48.:first=length*.5

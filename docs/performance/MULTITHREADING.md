@@ -28,6 +28,49 @@ The Windows Desktop pack built from `ca57653` also passed the city door and lot,
 
 The foreground cost varied substantially. In this driver `ArtImport.parse` reads files on the worker and defers decoding to the scene thread. Vulkan can decode on the worker. Neither sample predicts a rendered frame time. Check worker latency and final uploads separately when repeating this route in game.
 
+### December 29 street and restaurant handoff
+
+With the server built and the model library staged, run `node tools/three/check-city-dining-route.mjs` with `GODOT` set for headless checks. For an authorized render set `GODOT_VULKAN` and add `--rendered`. Each invocation builds its own surveyed Gulf Coast scene in memory, with isolated user data. The rendered route writes frames, summaries, window comparisons and PNGs under `run/world-pass/dining-route`. It uses the production client movement, pedestrian, traffic, staging and guest code with controlled public rosters. It does not connect to an actual shift.
+
+These samples used Godot 4.4.1 Forward+ Vulkan on the RTX 5090, High at 3840 × 2160, native scale, no VSync, rim lighting, upscaling or frame generation, capped at 240 FPS. We saw up to 41 cars and eight pedestrians on the outward walk. Frame intervals include drawing but exclude PNG reads, settling and the route controller's movement calculation. The first process recorded a 562.14 ms interval when the first guest appeared, despite 3.7 ms of actor work. The subsequent viewport sample showed 517 ms of CPU rendering and 12 new pipelines appeared around the event. A pipeline count alone cannot identify the shader or isolate driver cache effects.
+
+The street now submits the real plate shader once at district startup. Crew fit their uniforms in stages, interrupted fits retire their hidden rigs and the next room can reuse the supply catalogue. Wall panels are installed in slices with complete door cuts. The pedestrian worker handles the restaurant's 330 m sidewalk graph alongside local errands. The live room still chooses the aisle to the host and attaches carpool trips on the main thread. The two post-change checks recorded 7.01 and 12.85 ms for the first diner. The first host still took 29.58 and 32.09 ms.
+
+The same 32 diners and host stayed loaded at Pelican Wharf along a collision-tested walk to the opposite pavement, then 64 m from the entrance, then back. Hiding just the diners changed 1,564 central pixels across the road and 123 at 64 m in the first comparison. All 123 were in the windows. The repeat registered 1,665 and 104. At 64 m the diners occupy only part of a small window. The final walk from pavement to 64 m measured 9.86 ms p99 and 15.58 ms worst. The walk back to the pavement measured 9.39 ms p99 and 18.60 ms worst. The first walk from door to pavement peaked at 52.80 ms.
+
+The stress test moves the player about 1.78 km directly between Pelican Wharf and Cypress Quay. It cancels the first preparation after four frames, then completes both changes with 104 diners at Cypress and 32 on return. Peak values below are milliseconds. Both runs include the restaurant changes. The second also includes progressive terrain and housing relocation.
+
+| Forced move | Street work before | Street work after | Whole frame before | Whole frame after |
+| --- | ---: | ---: | ---: | ---: |
+| Cancel and reverse | 261.50 | 6.78 | 300.87 | 25.60 |
+| To Cypress Quay | 165.10 | 4.95 | 212.10 | 154.13 |
+| Return to Pelican Wharf | 313.35 | 9.51 | 359.02 | 64.59 |
+
+The final return admitted the original 32 diners and a host over 38 ticks. Actor work peaked at 2.15 ms. The worst whole frames were at room publication, with 33 and 22 new pipelines and 4.23 and 2.67 ms of measured service work. Preparing the cold bar well still cost 46.43 ms, a floor stage cost 43.25 ms and one guest dressing sample cost 41.02 ms. Investigate these separately from street relocation. Recheck a normal approach and two players in an installed live shift before declaring the pauses resolved.
+
+### Room replacement and first draw
+
+Repeated the same 4K Vulkan route in fresh profiles. Floor pages now decode on the worker queue shared with home entry. The bar reuses identical millwork and prepares bottle and ice surfaces during the existing serving pass at startup. A suspended room inherits the street's sample count and immutable shader programs. At handoff, the old room disappears and stops processing immediately. The district frees its contents in small groups on following frames with a 680 µs soft budget. The next room has its own occupants, collision and host. The cancellation test checks that the current people remain visible and that a retired room is eventually released.
+
+| Isolated run | Worst frame to Cypress | Return | New pipelines on the two handoff frames |
+| --- | ---: | ---: | --- |
+| Initial progressive removal of distant streets, `vulkan-BeLvwH` | 154.13 ms | 64.59 ms | 33 and 22 |
+| Worker floors and bar preparation, `vulkan-VCUann` | 381 ms | 80.78 ms | |
+| Shared programs, `vulkan-LzGzf4` | 250.54 ms | 77.49 ms | 11 and 0 |
+| Serving warmup and incremental room retirement, `vulkan-v6bcTa` | 34.62 ms | 28.46 ms | 7 and 1 |
+
+In the last run 1,577 pixels changed when hiding diners across the road and 119 at 64 m. The walk out averaged 156 FPS with an 83 FPS 1% low, and the walk back averaged 154 FPS with an 85 FPS 1% low. The forced move is a separate stress case. On the Cypress publication frame, the interval before the draw callback fell from 30.04 to 21.79 ms and the draw interval from 220.28 to 11.91 ms. Callback timings include CPU and driver work. The new peak on return was during initial preparation. Publication took 17.69 ms. The bar well still reached 9.09 ms. Room fittings reached 19.92 ms, so pictures, shelves and sconces subsequently moved to a queue with a deadline. Cold shader timings vary considerably. Repeat before inferring sustained improvements or comparing to the 4.17 ms goal.
+
+### December 29 two-player service
+
+Use `GODOT` for the standard engine and `GODOT_RTX` for the NVIDIA engine with `node tools/three/check-bar-pair.mjs` after building the server and staging client assets. Both clients default to headless. With permission, `--rendered` captures both viewpoints below `run/world-pass/bar-pair` in fresh offscreen profiles. The clients share only a temporary loopback restaurant, an in-memory database and the normal realtime connection. The test controls prep time, seating, the completed greeting and each employee's position. Pours use elapsed time. Inputs are service commands and the camera follows scripted points.
+
+The standard 4.4.1 High and NVIDIA 4.8.dev Ultra RT engines ran the development checkout at 1600 × 900 on the RTX 5090. In `vulkan-dYv0D2`, both showed a Berry cooler on the bartender's right hand, then only at stool two before and after ringing it in for 600 cents. A manager ordered peach tea for stool one. Both clients showed the receipt clear of the soda gun, then two different glasses at the correct places. The second sale added 350 cents. The first captures exposed the bartender's remote hands under the mat. The revised one-hand pose clears the well through the walking cycle. The rig has a fixed finger pose.
+
+At noon and 21:30, the views through the kitchen pass kept ambient energy at 0.32 and the same tint across all 61 camera positions per crossing, with RT masks 0 and 5. Endpoints show the same dining room and fixtures from each side. Separate headless checks covered the floor HUD, names, restroom supply interactions, host map selection and block control at 800 × 450 and 3840 × 2160. ID portraits and labels follow the visited seat, including the second player at a shared table. Other checks covered bottle and fountain stream routing, ice, shaker, disposal, matching tableside deliveries, 16 joined seats and interrupted handoffs. The targeted server run passed 151 bar, bartender and host tests.
+
+Repeat in installed clients after updating. Check a full walk with moving plates and drinks, listen to the two pour sounds and repeat the server actions by hand. The paired run used silent audio, scripted positions and development assets.
+
 ### Earlier district route
 
 In the earlier district client, one venue became eligible within 76 m of the nearest wall and stayed resident to 100 m. The street client reported the venue within 127 m of its pin and the server checked 128 m.

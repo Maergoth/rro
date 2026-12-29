@@ -105,6 +105,17 @@ func run() -> void:
 			var station:Transform3D=cab.cluster.transform*cab.cluster.energy_panel.transform
 			var rig=b.cockpit
 			var frame_mesh:PackedVector3Array=cab.get_node("Cockpit").mesh.get_faces()
+			# A gauge can be active and still unreadable behind the steering
+			# wheel. Trace the digit bounds on the real trim from its eye.
+			var to_wheel:Transform3D=rig.controls.transform.affine_inverse()
+			var steering:PackedVector3Array=rig.controls.get_node("Steering").mesh.get_faces()
+			var speed:Label3D=cab.cluster.speed
+			for x:float in [-1.,0.,1.]:
+				for y:float in [-1.,1.]:
+					var glyph:=speed.position+Vector3(x*31.,y*25.,0.)*speed.pixel_size
+					var sample:Vector3=cab.cluster.transform*glyph
+					check(not crosses(steering,to_wheel*rig.eye,to_wheel*sample),"Speed visible through wheel "+variant.key)
+					check(not crosses(frame_mesh,rig.eye,sample),"Speed visible over column "+variant.key)
 			for corner in [Vector3(-.034,.012,0),Vector3(.035,.012,0),Vector3(.035,-.015,0),Vector3(-.035,-.015,0)]:
 				var target:Vector3=station*corner
 				var start:Vector3=rig.eye

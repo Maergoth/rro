@@ -7,6 +7,7 @@ uniform float day;
 uniform float sun_power=1.;
 uniform float cloud;
 uniform float visibility_km;
+uniform float roof_range;
 uniform mat4 to_street = mat4(1.);
 varying vec3 paint;
 varying flat float levels;
@@ -24,6 +25,9 @@ void vertex() {
 	tree_weight = 1.;
 	detail = COLOR.rg;
 	normal_street = (to_street*MODEL_MATRIX*vec4(NORMAL,0.)).xyz;
+	// Buildings and their roof share an XZ centre. Fade both parts
+	// together as the far neighbourhood leaves the stream.
+	if(levels>=64.)tree_weight=1.-smoothstep(roof_range-48.,roof_range,distance(CAMERA_POSITION_WORLD.xz,MODEL_MATRIX[3].xz));
 	// The CPU culls buildings covered by detailed blocks. Each camera
 	// still evaluates its own visibility distance, including mirrors.
 	if (distance(CAMERA_POSITION_WORLD,MODEL_MATRIX[3].xyz)>visibility_km*1000.+45.) {
@@ -49,6 +53,23 @@ void vertex() {
 			float side = levels < -2.5 ? 1. : -1.;
 			VERTEX.x += side * .167 * smoothstep(-.27,.15,VERTEX.y);
 		}
+	} else if (tree_weight<=0.) {
+		VERTEX=vec3(0.);
+	} else if (levels>=96.) {
+		// The cap starts at the eaves. Reshape only its upper ring and
+		// keep both the ridge direction and the slope of the close roof.
+		int cap=int(levels)-96;
+		vec2 ridge=cap==0 ? vec2(1.,.01) : cap==1 ? vec2(.56,.01) :
+			cap==4 ? vec2(.8,.68) : vec2(1.);
+		if(VERTEX.y>0.) {
+			VERTEX.xz*=ridge;
+			if(cap==3 && VERTEX.z>.0)VERTEX.y=-.48;
+		}
+		vec3 size=vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
+		if(cap==3 && NORMAL.y>.5)normal_street=vec3(0.,size.z,0.)+normalize((to_street*MODEL_MATRIX[2]).xyz)*size.y;
+		else if(abs(NORMAL.y)<.5)normal_street.y=dot(abs(NORMAL.xz),size.xz*(1.-ridge))*.5*length(normal_street)/size.y;
+	} else if(levels>=64.){
+		detail=vec2(abs(NORMAL.z)>.5 ? length(MODEL_MATRIX[0].xyz) : length(MODEL_MATRIX[2].xyz),NORMAL.z);
 	} else if (levels>.5 && fract(levels)>0.) {
 		// A Japanese tower keeps its street axis, handedness and facade.
 		// Reuse the tree-detail varying on these instanced boxes only.
@@ -135,6 +156,21 @@ void fragment() {
 			float fleck=sin(p.x+p.z)*cos(p.y-p.z*.73);
 			color*=1.+fleck*.172*(1.-smoothstep(90.,221.,length(VERTEX)));
 		}
+	} else if(levels>=96.) {
+		float seam=abs(fract(relative.y*10.)-.5);
+		float filter_width=fwidth(relative.y)*10.;
+		color*=1.-.21*smoothstep(.39,.48,seam)*(1.-smoothstep(.17,.57,filter_width));
+	} else if(levels>=64.) {
+		// House windows follow the actual storey count. Fade the panes
+		// at distance rather than turning an entire cottage into a lamp.
+		vec2 uv=vec2(abs(detail.y)>.5 ? relative.x : relative.z,relative.y)+.5;
+		vec2 st=uv*vec2(max(1.,floor(detail.x/2.35+.5)),levels-64.);
+		vec2 aa=clamp(fwidth(st),vec2(.015),vec2(.38));
+		vec2 glass=1.-smoothstep(vec2(.238,.223)-aa,vec2(.238,.223)+aa,abs(fract(st)-.5));
+		float on=step(.39,fract(dot(floor(st),vec2(.37,.72))+paint.b*4.));
+		vec3 pane=mix(light*vec3(.18,.28,.35),vec3(.94,.72,.44),on*(1.-smoothstep(.14,.86,day)));
+		color=mix(color,pane,glass.x*glass.y*(1.-abs(n.y)));
+		color*=1.-.35*smoothstep(.89,.98,uv.y);
 	} else if (levels==.5) {
 		// A half level identifies a mechanical enclosure, with an opaque
 		// metal cap instead of another row of illuminated apartments.

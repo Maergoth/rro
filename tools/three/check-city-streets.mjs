@@ -13,9 +13,12 @@ import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {streetDiningRoom} from "../../dist/server/layout-service.js";
 
-const {values:{render,preset,all},positionals}=parseArgs({allowPositionals:true,options:{
-  all:{type:"boolean"},render:{type:"boolean"},preset:{type:"string",default:"High"}
+const {values:{render,preset,all,pairs,activity,out:output,pack,resolution},positionals}=parseArgs({allowPositionals:true,options:{
+  activity:{type:"boolean"},
+  all:{type:"boolean"},render:{type:"boolean"},preset:{type:"string",default:"High"},
+  pairs:{type:"boolean"},out:{type:"string"},pack:{type:"string"},resolution:{type:"string",default:"1920x1080"}
 }});
+assert(/^\d{3,4}x\d{3,4}$/.test(resolution));
 assert(["Performance","Balanced","High","Ultra"].includes(preset),"Unknown street preset");
 assert(!all||!positionals.length,"Use --all or a list of region IDs");
 
@@ -76,7 +79,7 @@ function sampleSites(city,spawn){
 }
 
 const base=mkdtempSync(join(tmpdir(),"city-streets-"));
-const out=resolve("run/world-pass/streets",CITY_REVISION,render?preset:"headless");
+const out=output?resolve(output):resolve("run/world-pass/streets",CITY_REVISION,render?preset:"headless",pairs?"paired":"");
 const content=loadContent(),db=createDatabase(":memory:",content);
 try{
   const regions=db.prepare("SELECT id FROM regions ORDER BY id").all().map(r=>r.id);
@@ -84,7 +87,7 @@ try{
   for(const id of ids)assert(regions.includes(id),"Unknown region "+id);
   mkdirSync(out,{recursive:true});
   writeFileSync(join(base,"houses.json"),JSON.stringify(cityHouses));
-  writeFileSync(join(base,"audit.json"),JSON.stringify({ids,preset,out,revision:CITY_REVISION,render:!!render}));
+  writeFileSync(join(base,"audit.json"),JSON.stringify({ids,preset,out,revision:CITY_REVISION,render:!!render,pairs:!!pairs,activity:!!activity}));
   for(const id of ids){
     const city=getCity(id),walks=cityRestaurants(db,id),trip=cityRestaurant(db,id);
     trip.room=streetDiningRoom(db,content,trip.restaurantId);
@@ -92,10 +95,11 @@ try{
     writeFileSync(join(base,id+".city"),JSON.stringify({...city,walks,trip,spawn,sites:sampleSites(city,spawn)}));
   }
   const mode=render?["--rendering-driver","vulkan","--rendering-method","forward_plus",
-    "--position","-32000,-32000","--resolution","1280x720"]:["--headless"];
-  const check=spawnSync(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path","apps/client-godot",
-    "--script","../../tools/three/check-city-streets.gd"],{env:{...process.env,APPDATA:base,LOCALAPPDATA:base,
-    XDG_DATA_HOME:base,RRO_STREET_TEST:base},timeout:60000*(ids.length+1),windowsHide:true,encoding:"utf8"});
+    "--position","-32000,-32000","--resolution",pairs?resolution:"1280x720","--max-fps","48"]:["--headless"];
+  const project=pack?["--main-pack",resolve(pack)]:["--path",resolve("apps/client-godot")];
+  const check=spawnSync(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy",...project,
+    "--script",resolve("tools/three/check-city-streets.gd")],{cwd:pack?base:process.cwd(),env:{...process.env,APPDATA:base,LOCALAPPDATA:base,
+    XDG_DATA_HOME:base,RRO_STREET_TEST:base},timeout:100000*(ids.length+1),windowsHide:true,encoding:"utf8"});
   if(check.error)throw check.error;
   const log=check.stdout+check.stderr;
   console.log(log);

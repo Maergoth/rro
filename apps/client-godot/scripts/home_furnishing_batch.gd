@@ -6,30 +6,66 @@ const Furniture=preload("res://scripts/home_furniture.gd")
 const Geometry=preload("res://scripts/window_furniture.gd").Geometry
 const Retirement=preload("res://scripts/worker_retirement.gd")
 const Imports=preload("res://scripts/room_imports.gd")
+const Library=preload("res://runtime3d/library.gd")
 # These models use only the prepared shapes. Lamps need a second translucent
 # surface and specialist collections can create their own live fittings.
-const OPAQUE:=["dresser","wardrobe","bookcase","bed","sofa","armchair","shower","fridge","sink","coffee-table","tv"]
+const OPAQUE:=["dresser","wardrobe","bookcase","bed","sofa","armchair","shower","fridge","sink","coffee-table","tv","toilet","vanity"]
 
-# Keep a small district cache of unpainted wall and floor models. A
+# The first residential address can be reached before any restaurant
+# has loaded the catalogue. Parse it concurrently with the street shell.
+# A direct entry is allowed to win the race using Library's normal path.
+class Catalogue:
+	var task:=-1
+	var data:Dictionary
+
+	static func start(block:Node) -> Catalogue:
+		if Library.catalogues.has(Library.ROOT):return null
+		var job:=Catalogue.new()
+		job.task=WorkerThreadPool.add_task(job.read,false,"Home catalogue")
+		block.tree_exiting.connect(job.cancel,CONNECT_ONE_SHOT)
+		return job
+
+	func read() -> void:
+		data=Library.read_catalogue()
+
+	func cancel() -> void:
+		if task>=0:Retirement.submit(self,task)
+		task=-1
+
+	func ready(block:Node) -> bool:
+		if not WorkerThreadPool.is_task_completed(task):return false
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+		block.tree_exiting.disconnect(cancel)
+		Library.catalogues.get_or_add(Library.ROOT,data)
+		return true
+
+# Keep a small district cache of unpainted wall, floor and furniture models. A
 # changed plan still chooses its own openings, tile keys and transforms.
 # Neither the renderer nor the editor may recolour the cached originals.
 class Shells:
-	const Library=preload("res://runtime3d/library.gd")
 	const LIMIT:=12
 	var templates:={}
+	var programs:={}
+	var fixtures:={}
 
-	func take(path:String) -> Node3D:
-		if not path.get_file().begins_with("B"):return null
+	# Only imported home fixtures supply the worker callback. Keep the
+	# five fixture donors separate from the frequently changing wall keys.
+	func take(path:String,prepared:Callable=Callable()) -> Node3D:
+		var fixture:=prepared.is_valid()
+		if not fixture and not path.get_file().begins_with("B"):return null
+		var cache:Dictionary=fixtures if fixture else templates
 		var scene:Node3D
-		if templates.has(path):
-			scene=templates[path].instantiate()
+		if cache.has(path):
+			scene=cache[path].instantiate()
 		else:
-			scene=Library.geometry(path)
+			scene=prepared.call(path) if fixture else Library.geometry(path)
 			if not scene:return null
 			var packed:=PackedScene.new()
 			if packed.pack(scene)!=OK:return scene
-			if templates.size()>=LIMIT:templates.erase(templates.keys()[0])
-			templates[path]=packed
+			var limit:int=Furniture.PREFABS.size() if fixture else LIMIT
+			if cache.size()>=limit:cache.erase(cache.keys()[0])
+			cache[path]=packed
 		# The library joins wall seams and replaces surface materials.
 		# Texture pixels can be shared but each room owns all mutable slots.
 		for part:MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
@@ -52,6 +88,7 @@ class Bake:
 
 var bake:Bake
 var models:=Imports.new()
+var cache:Shells
 
 func cached(meshes:Dictionary,id:String) -> bool:
 	if not meshes.has(id):return false
@@ -60,7 +97,8 @@ func cached(meshes:Dictionary,id:String) -> bool:
 	if id=="wardrobe":return meshes.has("wardrobe-moving-1") and meshes.has("wardrobe-moving1")
 	return true
 
-func prepare(view) -> void:
+func prepare(view,shells:Shells) -> void:
+	cache=shells
 	var seen:={}
 	var prefabs:=[]
 	for obj in view.draft.plan.objects:
@@ -70,7 +108,9 @@ func prepare(view) -> void:
 		var def:Dictionary=view.draft.catalog[id]
 		if def.get("family",""):continue
 		if id in Furniture.PREFABS:
-			prefabs.append({"definitionId":Furniture.PREFABS[id]})
+			var prefab:String=Furniture.PREFABS[id]
+			var path:String=view.library.base_path+view.library.index[view.ids[prefab]].file
+			if not cache.fixtures.has(path):prefabs.append({"definitionId":prefab})
 		elif id in OPAQUE and not cached(view.art.meshes,id):
 			if not bake:bake=Bake.new()
 			bake.items.append({"id":id,"width":def.width,"height":def.height,"family":""})
@@ -110,7 +150,7 @@ func place(view,obj:Dictionary,until:int) -> bool:
 		var path:String=view.library.base_path+view.library.index[key].file
 		if not models.ready(path,until):return false
 		var previous:Callable=view.library.prepared_geometry
-		view.library.prepared_geometry=models.take
+		view.library.prepared_geometry=cache.take.bind(models.take)
 		view.furnish(obj)
 		view.library.prepared_geometry=previous
 	else:view.furnish(obj)

@@ -63,6 +63,18 @@ func run() -> void:
 	if cup.mesh!=preload("res://scripts/bar_glass.gd").make(view.serving_trays,berry,6):return fail("Hand pickup lost the bar glass")
 	for i in 8:
 		if not view.lens.is_position_in_frustum(cup.global_transform*cup.get_aabb().get_endpoint(i)):return fail("Handheld glass clipped at level eye")
+	host.actor.show()
+	for i in 8:
+		host.stride=i/8.
+		host.weight=1.
+		host.actor.pose(1,host.stride*TAU,host.weight)
+		view.serving_trays.pose(view,host)
+		var wrist:Vector3=host.actor.rig.get_bone_global_pose(host.actor.bind.Hand_R[0]).origin
+		var hand:Vector3=host.actor.rig.to_global(wrist)
+		if hand.distance_to(cup.global_position)>.16 or cup.global_position.y-host.actor.global_position.y<1.1:
+			return fail("Remote handheld glass lost its grip or clipped the counter")
+	host.weight=0.
+	host.actor.hide()
 	held.context={"drinkOnly":true,"drinkCarried":true,"drinkId":"orange"}
 	held.phaseIndex=0
 	view.update_snapshot(frame)

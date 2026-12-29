@@ -3,6 +3,7 @@ extends RefCounted
 ## footprint, a solid perimeter, a masonry base, shaded windows, roof
 ## access, parapets and plant. No fabricated listings or private rooms.
 const Lots=preload("res://scripts/city_infill.gd")
+const Lanterns=preload("res://scripts/city_lanterns.gd")
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const ZINC:="707880"+Tag.METAL
 const INK:="354552"+Tag.METAL
@@ -20,6 +21,7 @@ const TONES:={
 const DEFAULTS:=["809196","c4b99e","b28061","c6c5bb","967269"]
 const RANGE:=305.
 var live:={}
+var guards:={}
 var focus:=Vector2.INF
 var pending:Array[Vector2i]=[]
 var stage:={}
@@ -29,16 +31,43 @@ func distance_to_page(k:Vector2i) -> float:
 	var base:Vector2=Vector2(k)*Lots.SPAN
 	return focus.distance_to(focus.clamp(base,base+Vector2.ONE*Lots.SPAN))
 
+func release_guard(city,key:Vector2i) -> void:
+	if not guards.has(key):return
+	var guard=guards[key].block
+	city.buildings.erase(guard)
+	guard.queue_free()
+	guards.erase(key)
+
+func reserve(city,key:Vector2i) -> void:
+	# Cars and walking use the same rectangles. On a tow, publish only
+	# those rectangles up front. No roofs, materials or GPU upload here.
+	if guards.has(key):return
+	var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
+	var plots:=Lots.footprints(city,key)
+	var posts:=Lanterns.layout(city.ground.survey,bounds)
+	if not plots and not posts:
+		live[key]=null
+		return
+	var guard=city.make_block(0.,"service-guard/"+str(key))
+	guard.city_bounds=bounds.grow(Lanterns.FOOT*.5)
+	guard.solids.append_array(plots)
+	for post:Vector4 in posts:
+		var foot:Vector2=Vector2.ONE*Lanterns.FOOT
+		guard.solids.append(Rect2(Vector2(post.x,post.y)-foot*.5,foot))
+	guards[key]={"block":guard,"posts":posts}
+
 func stream(city,at:Vector2,sliced:bool) -> void:
 	var moved:=at.distance_to(focus)
 	if moved>36.:
 		focus=at
 		pending.clear()
+		for key:Vector2i in guards.keys():
+			if distance_to_page(key)>=RANGE:release_guard(city,key)
 		for key:Vector2i in live.keys():
 			if distance_to_page(key)<RANGE+54.:continue
 			if live[key]:
 				var block=live[key]
-				roofs-=block.solids.size()
+				roofs-=block.solids.size()-block.lamp_points.size()
 				city.buildings.erase(block)
 				block.queue_free()
 			live.erase(key)
@@ -52,44 +81,47 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 		for z in range(center.y-2,center.y+3):
 			for x in range(center.x-2,center.x+3):
 				var key:=Vector2i(x,z)
-				if not live.has(key) and key!=stage.get("key") and distance_to_page(key)<RANGE:pending.append(key)
+				if live.has(key) or distance_to_page(key)>=RANGE:continue
+				if sliced and distance_to_page(key)<73.:reserve(city,key)
+				if not live.has(key) and key!=stage.get("key"):pending.append(key)
 		pending.sort_custom(func(a,b):return distance_to_page(a)>distance_to_page(b))
 	var budget:=Time.get_ticks_usec()+720 if sliced else 0
-	# On a tow the sorted queue starts with the pages close enough to
-	# affect the player. Leave the remaining blocks for the normal budget.
-	var immediate:=sliced and moved>=100.
 	while pending or stage:
 		if not stage:
-			if immediate and distance_to_page(pending.back())>36.:
-				immediate=false
-				if Time.get_ticks_usec()>=budget:return
 			var key:Vector2i=pending.pop_back()
 			var plots:=Lots.footprints(city,key)
-			if plots:
+			var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
+			var posts:Array[Vector4]=guards[key].posts.duplicate() if guards.has(key) else Lanterns.layout(city.ground.survey,bounds)
+			if plots or posts:
 				var block=city.make_block(0.,"service/"+str(key))
-				block.city_bounds=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
+				block.city_bounds=bounds.grow(Lanterns.FOOT*.5)
 				city.buildings.erase(block)
-				stage={"key":key,"block":block,"plots":plots,"i":0}
+				stage={"key":key,"block":block,"plots":plots,"i":0,"posts":posts}
 			else:live[key]=null
 		elif stage.i<stage.plots.size():
 			build(city,stage.block,stage.plots[stage.i])
 			stage.i+=1
+		elif stage.posts:
+			var post:Vector4=stage.posts.pop_back()
+			var y:float=city.ground.height_at(Vector2(post.x,post.y))
+			Lanterns.build(stage.block,post,y,city.region.begins_with("jp-"))
 		else:
 			var block=stage.block
 			# The entire page shares one buffer. Hand it off only after
 			# the last plot, then publish the draw, shadows and solids together.
 			if stage.has("packing"):
 				if not block.upload_ready(not sliced):return
-			elif sliced and not immediate and block.prepare_upload():
+			elif sliced and block.prepare_upload():
 				stage.packing=true
 				return
 			block._bake(block)
 			city.ground.register_block(block)
+			release_guard(city,stage.key)
 			city.buildings.append(block)
-			roofs+=block.solids.size()
+			roofs+=stage.plots.size()
 			live[stage.key]=block
 			stage.clear()
-		if budget and not immediate and Time.get_ticks_usec()>=budget:return
+		if budget and Time.get_ticks_usec()>=budget:return
 
 static func build(city,block,rect:Rect2) -> void:
 	var rng:RandomNumberGenerator=block._rng
@@ -132,6 +164,11 @@ static func build(city,block,rect:Rect2) -> void:
 			block._box(x,podium+height*.5,z+s*d*.25,w,height,.28,paint+Tag.PAVING)
 	block._box(x,top,z,w-.14,.17,d-.14,palette[rng.randi_range(0,palette.size()-1)]+Tag.GRAVEL)
 	var plant_x:=x+w*rng.randf_range(-.19,.19)
+	if japan:
+		# Use a separate address seed. Moving a roof vent must never
+		# change height or colour on the following building in this batch.
+		roof_plant(block,rect,top,paint,posmod(hash(rect.position),65521))
+		return
 	var plant_z:=z-d*.2
 	block._box(plant_x,top+1.22,plant_z,w*.43,2.41,d*.31,paint+Tag.TILE)
 	block._box(plant_x,top+2.47,plant_z,w*.43+.21,.19,d*.31+.21,ALUMINIUM)
@@ -141,7 +178,59 @@ static func build(city,block,rect:Rect2) -> void:
 		block._box(cx,top+.56,cz,1.78,1.,2.25,ALUMINIUM)
 		block._box(cx,top+1.09,cz,1.42,.08,1.84,INK)
 		block._box(cx,top+1.15,cz,.12,.06,1.92,ZINC)
-	if japan and w>10.:
-		for s:float in [-1.,1.]:
-			block._box(x+s*(w*.5-.58),top+.79,z,.135,1.49,d*.76,ALUMINIUM)
-			block._box(x+s*(w*.5-.59),top+1.45,z,.18,.15,d*.82,INK)
+
+static func roof_plant(block,rect:Rect2,top:float,paint:String,key:int) -> void:
+	var w:=rect.size.x
+	var d:=rect.size.y
+	var x:=rect.get_center().x
+	var z:=rect.get_center().y
+	var side:=1. if key&4 else -1.
+	var end:=1. if key&8 else -1.
+	var az:=z+end*d*.225
+	var deck:=top+.085
+	var tone:=paint+Tag.TILE
+	match key%4:
+		0:
+			# Two connected sheet-metal access sheds with a screened intake.
+			var cx:=x+side*w*.18
+			var span:=w*.35
+			block._box(cx,deck+1.42,az,span,2.84,d*.31,tone)
+			block._box(cx,deck+2.91,az,span+.24,.15,d*.31+.25,ZINC)
+			block._box(x-side*w*.18,deck+.84,az,w*.37,1.68,d*.23,ALUMINIUM)
+			block._box(x-side*w*.18,deck+1.71,az,w*.32,.07,d*.19,INK)
+			for i in 3:
+				block._box(x-side*w*.18,deck+1.79,az+(i-1)*d*.053,w*.335,.11,.16,ZINC)
+		1:
+			# A long raised clerestory on a dark curb, split into panes.
+			var span:=w*.72
+			block._box(x,deck+.64,az,span,1.28,d*.275,INK)
+			block._box(x,deck+1.33,az,span+.1,.12,d*.275+.12,ALUMINIUM)
+			block._box(x,deck+1.43,az,span-.24,.12,d*.275-.27,"46647f"+Tag.CLEAR)
+			for i in 4:
+				block._box(x+(i-1.5)*span*.23,deck+1.52,az,.105,.082,d*.275,ALUMINIUM)
+		2:
+			# A stair head to one side, conduits to the outside intake.
+			var cx:=x+side*w*.23
+			block._box(cx,deck+1.62,az,w*.28,3.24,d*.31,tone)
+			block._box(cx,deck+3.32,az,w*.28+.21,.17,d*.31+.22,BRONZE)
+			block._box(x-side*w*.27,deck+.75,az,w*.22,1.5,d*.29,ZINC)
+			block._box(x-side*w*.27,deck+1.53,az,w*.18,.07,d*.23,INK)
+			for i in [-1,1]:
+				block._box(x-side*w*.03,deck+.42,az+i*.28,w*.27,.25,.24,ALUMINIUM)
+		3:
+			# A pair of louvred cooling towers on a shared steel bed.
+			block._box(x,deck+.24,az,w*.72,.48,d*.34,ZINC)
+			for i in [-1,1]:
+				var cx:float=x+i*w*.18
+				block._box(cx,deck+1.13,az,w*.295,1.32,d*.28,ALUMINIUM)
+				block._box(cx,deck+1.83,az,w*.26,.13,d*.235,INK)
+				block._box(cx,deck+1.93,az,w*.28,.09,.15,ZINC)
+	# Banks leave a maintenance aisle and never overhang the parapet.
+	var count:=mini(4,1+int(w*.19))
+	var cz:=z-end*d*.244
+	var start:=x+side*(w*.5-1.64)
+	for i in count:
+		var cx:=start-side*i*2.12
+		block._box(cx,deck+.48,cz,1.69,.94,1.91,ZINC)
+		block._box(cx,deck+.98,cz,1.42,.12,1.59,INK)
+		block._box(cx,deck+1.06,cz,.144,.066,1.64,ALUMINIUM)

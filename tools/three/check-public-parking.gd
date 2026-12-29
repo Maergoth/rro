@@ -226,7 +226,26 @@ func check_utility_parking() -> void:
 	check(b.batches.has(key) and b.map_blocks[key].has(Parking.parcel(venues[0])),"Visitor parking reappears on return")
 	b.free()
 
+class ServicePad:
+	extends Node3D
+	var solids:Array[Rect2]=[]
+	func _box(_x,_y,_z,_w,_h,_d,_tone) -> void:pass
+
+func check_service_signs() -> void:
+	# Supply the surveyed pad centre, including stations whose service
+	# aisle would coincide exactly with a former 40 m street line.
+	for kind in ["fuel","clinic"]:
+		for x:float in [80.,90.85,100.,109.15,5627.36]:
+			var block:=ServicePad.new()
+			Parking.build(block,{"kind":kind,"id":"stop","x":x,"z":381.,"facing":-1})
+			check(block.get_child_count()==2,"One marker per row at "+str(x))
+			for title:Label3D in block.get_children():
+				var side:=signf(title.position.x-x)
+				check(is_equal_approx(title.basis.z.x,side) and absf(title.position.x-x)<10.85,"Parking marker faces open aisle "+str([kind,x,title.position]))
+			block.free()
+
 func run() -> void:
+	check_service_signs()
 	check_restaurant_blocks()
 	check_utility_parking()
 	cafe.merge({"shopShape":"block","buildWidth":24,"buildHeight":16},true)

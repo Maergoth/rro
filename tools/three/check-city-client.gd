@@ -810,6 +810,11 @@ func check_dealer(city) -> void:
 	var dealer=city.stops.dealer
 	var site:Dictionary=dealer.shop
 	var door:Vector2=dealer.entrance
+	if not OS.get_environment("RRO_TEST_PACKAGE"):
+		var paint:ShaderMaterial=dealer.building._paint
+		assert(paint!=city.district.paint and paint in city.district.ground.lighting.surfaces)
+		assert(paint.get_shader_parameter("showroom")==Vector3(door.x,door.y,1.))
+		assert(is_equal_approx(paint.get_shader_parameter("service_level"),site.level))
 	key(KEY_M)
 	var atlas=game.directory_view.launcher.body
 	atlas._results("dealership")
@@ -821,6 +826,7 @@ func check_dealer(city) -> void:
 	assert(walk(city,door+Vector2(3.55,5.6)))
 	city.aim=PI
 	assert(dealer.kiosk())
+	await cabin_frame(city,"kiosk",20)
 	key(KEY_E)
 	while dealer.pending:await process_frame
 	assert(dealer.menu_open() and dealer.ledger.offers.size()==12)
@@ -906,6 +912,12 @@ func check_pier(city) -> void:
 	assert(walk(city,at-Vector2(site.dz,-site.dx)*4.6))
 	city.aim=-Vector2.UP.angle_to(sea)
 	assert(box.shop())
+	if not OS.get_environment("RRO_TEST_PACKAGE"):
+		var paint:ShaderMaterial=box.structures[site.id]._paint
+		assert(paint!=city.district.paint and paint in city.district.ground.lighting.surfaces)
+		assert(paint.get_shader_parameter("pier_frame")==Vector4(at.x,at.y,sea.x,sea.y))
+		assert(is_equal_approx(paint.get_shader_parameter("service_level"),site.level))
+	await cabin_frame(city,"tackle",20)
 	key(KEY_E)
 	while box.busy:await process_frame
 	assert(box.data.shop and box.visible)
@@ -923,8 +935,10 @@ func check_pier(city) -> void:
 	assert(city.district.ground.water_at(city.player))
 	city.aim+=PI
 	assert(not box.water())
+	await cabin_frame(city,"walkway",12)
 	city.aim-=PI
 	assert(box.prompt()=="Fish at the railing")
+	await cabin_frame(city,"railing",20)
 	key(KEY_E)
 	while box.busy:await process_frame
 	assert(is_instance_valid(box.round_view) and box.visible)
@@ -936,6 +950,10 @@ func check_pier(city) -> void:
 	await finish()
 
 func check_stop(city,kind:String) -> void:
+	if OS.get_environment("RRO_TEST_NIGHT"):
+		assert(city.district.clock.localTime.begins_with("21:"))
+		print("Service clock ",city.district.clock.localTime)
+	await cabin_frame(city,"approach",30)
 	if kind=="flood":
 		assert(city.car.near_door(city.player))
 		key(KEY_E)
@@ -981,6 +999,7 @@ func check_stop(city,kind:String) -> void:
 		assert(not stops.at_counter(stop))
 		assert(walk(city,location))
 		assert(stops.at_counter(stop))
+		await cabin_frame(city,"reception",20)
 		key(KEY_E)
 		while city.pending:await process_frame
 		assert(stops.quote.physical<stops.quote.physicalMax and game.bootstrap.character.cashCents==cash)

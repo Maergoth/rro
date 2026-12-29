@@ -12,7 +12,7 @@ func _initialize() -> void:
 	create_timer(70.).timeout.connect(quit.bind(1))
 	run.call_deferred()
 
-func crowd(round_id:String) -> void:
+func roster(round_id:String) -> Dictionary:
 	var observer=city.service.observer
 	var room=observer.staged
 	var reply:={"id":observer.place.id,"serving":true,"accepting":true,"shiftId":"busy","canDine":true,
@@ -23,6 +23,14 @@ func crowd(round_id:String) -> void:
 		reply.parties.append({"id":round_id+str(id),"size":count,"state":"dining","tableObjectId":id,"platesOnTable":count})
 		seats+=count
 	assert(seats>=12)
+	return reply
+
+func crowd(round_id:String) -> void:
+	var observer=city.service.observer
+	var room=observer.staged
+	var reply:=roster(round_id)
+	var seats:=0
+	for party in reply.parties:seats+=int(party.size)
 	observer.activity(reply,100)
 	var count:int=room.coworkers.crew.size()
 	var steps:=0
@@ -134,7 +142,11 @@ func run() -> void:
 		assert(slices>5 and district.dining==next and observer.staged==next and not next.prepared_room)
 		assert(next.placed.size()==old_count and next.viewport_3d.world_3d==district.get_world_3d())
 		assert(district.trip.restaurantId=="nearby" and not observer.occupants and not next.diners.guests)
-		await process_frame
+		assert(district.retiring==room and not room.room.is_visible_in_tree())
+		assert(room.process_mode==Node.PROCESS_MODE_DISABLED and not room.is_in_group("room_lights"))
+		for i in 300:
+			await process_frame
+			if not is_instance_valid(room):break
 		assert(not is_instance_valid(room))
 		print("One cancelled replacement, one completed in ",slices," slices with ",cache_count," reused cuts")
 	await crowd("return")

@@ -87,10 +87,22 @@ func run() -> void:
 	state.dutySlots[1].npc.name="Alex"
 	floor_view.set_snapshot(state)
 	assert(not view.coworkers.crew.has("host-busser"))
+	# Interrupt an already allocated crew rig. Even a one-microsecond
+	# frame allowance must eventually advance the uniform by one piece.
+	for i in 120:
+		view.arrivals._worker(view,Time.get_ticks_usec()+1)
+		if view.arrivals.fitting:break
+		await process_frame
+	var interrupted=view.arrivals.fitting
+	assert(interrupted and not interrupted.visible)
+	view.arrivals._worker(view,Time.get_ticks_usec()+1)
+	assert(view.arrivals.fitted_parts>0)
+	await process_frame
 	state.shift.openingQueue=[{"id":"new","size":1,"arrivedAt":100}]
 	state.dutySlots[1].npc.name="Cameron"
 	state.parties[2].servedMeals=[]
 	floor_view.set_snapshot(state)
+	assert(not is_instance_valid(interrupted) and view.arrivals.paints.is_empty())
 	assert(not diners["c/1"].plate.visible and diners["c/1"].actor==original)
 	view.set_process(true)
 	for i in 180:

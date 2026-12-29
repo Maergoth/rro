@@ -59,6 +59,15 @@ func _send(body:Dictionary,action:String) -> void:
 	pending=true
 	if action:host.busy=true
 	_render()
+	# Confirm the walker before committing a tow. The Maps screen can be
+	# opened on the first street frame, before the first regular report.
+	if action=="tow" and body.get("city",false):
+		var city=_city()
+		await city.stops.confirm_walk()
+		if not _current():return
+		if not is_instance_valid(city) or city!=_city() or city.driving() or city.ride.driver_id:
+			_reply(false,{"error":{"message":"Park and step out of the car before calling a tow."}},0,action,body)
+			return
 	host.game.api.request_json(Energy.PATH,HTTPClient.METHOD_POST,body,_reply.bind(action,body),true)
 
 func refresh() -> void:

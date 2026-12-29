@@ -70,6 +70,7 @@ func configure(project:Dictionary,trip:Dictionary,paint:ShaderMaterial) -> void:
 	ground.set_shader_parameter("ground",true)
 	ground.set_shader_parameter("atlas_ground",true)
 	ground.set_shader_parameter("atlas_belt",belt)
+	ground.set_shader_parameter("guide_tiles",str(project.get("region","")).begins_with("jp-"))
 	for lot:Dictionary in project.get("pads",[]):add_pad(lot_rect(lot),lot.padCm*.01)
 	for lot:Dictionary in project.ordinary:add_pad(lot_rect(lot),lot.padCm*.01)
 	for lot:Dictionary in project.lots:
@@ -192,6 +193,13 @@ func height_at(at:Vector2) -> float:
 	var y2:=vertex_height(Vector2(xs[i],zs[j+1]))
 	if u+v<=1.:return (1.-u-v)*vertex_height(Vector2(xs[i],zs[j]))+u*y1+v*y2
 	return (u+v-1.)*vertex_height(Vector2(xs[i+1],zs[j+1]))+(1.-v)*y1+(1.-u)*y2
+
+func paved_around(at:Vector2) -> bool:
+	var cell:=tile_at(at)
+	for z in range(cell.y-1,cell.y+2):
+		for x in range(cell.x-1,cell.x+2):
+			if not tiles.has(Vector2i(x,z)):return false
+	return true
 
 func refresh(at:Vector2,rolling:=false) -> void:
 	lighting.update(at,rolling)

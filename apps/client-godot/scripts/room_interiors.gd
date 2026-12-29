@@ -26,6 +26,7 @@ var house_glass:StandardMaterial3D
 var dining_lens:=Shade.glass(1.)
 var kitchen_lens:=Shade.glass(1.)
 var counter_strip:ShaderMaterial
+static var _strip_shader:Shader
 var kitchen_strip:ShaderMaterial
 var minute_hands:Array[Node3D]=[]
 var hour_hands:Array[Node3D]=[]
@@ -162,10 +163,9 @@ func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
 # The bar's concealed strip sits in the brass lip below the worktop.
 # Keep its warm falloff on the cabinet, out of neighbouring aisles.
 func _counter_light(counter:MeshInstance3D) -> void:
-	if not counter_strip:
-		counter_strip=ShaderMaterial.new()
-		counter_strip.shader=Shader.new()
-		counter_strip.shader.code="""
+	if not _strip_shader:
+		_strip_shader=Shader.new()
+		_strip_shader.code="""
 shader_type spatial;
 render_mode unshaded,blend_add,depth_draw_never;
 uniform float power=1.;
@@ -178,6 +178,9 @@ void fragment(){
 	ALBEDO=OUTPUT_IS_SRGB?amber:pow(amber,vec3(2.2));
 }
 """
+	if not counter_strip:
+		counter_strip=ShaderMaterial.new()
+		counter_strip.shader=_strip_shader
 	if in_kitchen(counter.position):
 		if not kitchen_strip:
 			kitchen_strip=counter_strip.duplicate()
@@ -775,6 +778,12 @@ func _sconce(p:Vector3,yaw:float) -> void:
 	_lens(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
 
 func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={},cover:Dictionary={}) -> void:
+	for mount:Callable in _wall_mounts(layout,cells,blocked,cover):mount.call()
+
+# Decide spacing and print order once. A street approach can then spread
+# the actual mesh builds and picture imports across several frames.
+func _wall_mounts(layout:Dictionary,cells:Dictionary,blocked:Dictionary,cover:Dictionary) -> Array[Callable]:
+	var mounts:Array[Callable]=[]
 	# Only full exterior stretches, leaving doors, windows and their jambs
 	# clear. Kitchen zones take open shelving instead of framed prints.
 	var edges:={}
@@ -837,15 +846,16 @@ func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={},cover:Dicti
 			var p:=Vector3(a.x+end.x+1,0,a.y+end.y+1)*.25-face*.167+Vector3.UP*1.69
 			if run.section=="kitchen":
 				if length>=1.83 and stock<3:
-					_shelf(p+Vector3.UP*.075,yaw)
+					mounts.append(_shelf.bind(p+Vector3.UP*.075,yaw))
 					stock+=1
 				continue
 			if length<2.:
-				if length>=1.2:_sconce(p,yaw)
+				if length>=1.2:mounts.append(_sconce.bind(p,yaw))
 				continue
 			var axis:=Vector3(step.x,0,step.y)
 			if length>=3.:
-				for direction in [-1.,1.]:_sconce(p+axis*direction*minf(1.89,length*.352),yaw)
+				for direction in [-1.,1.]:
+					mounts.append(_sconce.bind(p+axis*direction*minf(1.89,length*.352),yaw))
 			# Leave the middle of the second wall for the clock. On long
 			# stretches hang a pair outside the sconces with clear margins.
 			var offsets:=[0.]
@@ -855,11 +865,12 @@ func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={},cover:Dicti
 				offsets=[-spacing,0.,spacing]
 			for offset:float in offsets:
 				if wall_count==1 and offset==0.:
-					_clock(p,yaw)
+					mounts.append(_clock.bind(p,yaw))
 				else:
-					_print(p+axis*offset,yaw,order[print_count%order.size()])
+					mounts.append(_print.bind(p+axis*offset,yaw,order[print_count%order.size()]))
 					print_count+=1
 			wall_count+=1
+	return mounts
 
 func build(view,layout:Dictionary) -> void:
 	advance(view,layout,{},0)
@@ -868,8 +879,12 @@ func build(view,layout:Dictionary) -> void:
 # stages. All generated nodes remain under their actual fixture or dressing.
 func advance(view,layout:Dictionary,state:Dictionary,until:int) -> bool:
 	if not state.has("lights"):
-		state.lights=_prepare(view,layout)
+		state.lights=_prepare(view,layout,state)
 		state.index=0
+		if until and Time.get_ticks_usec()>=until:return false
+	while state.mounts:
+		var mount:Callable=state.mounts.pop_back()
+		mount.call()
 		if until and Time.get_ticks_usec()>=until:return false
 	var lights:Array[Vector3]=state.lights
 	while state.index<layout.objects.size():
@@ -881,7 +896,7 @@ func advance(view,layout:Dictionary,state:Dictionary,until:int) -> bool:
 	_ceiling(view,layout,lights)
 	return true
 
-func _prepare(view,layout:Dictionary) -> Array[Vector3]:
+func _prepare(view,layout:Dictionary,state:Dictionary) -> Array[Vector3]:
 	pendants.clear()
 	diffusers.clear()
 	hood_lights.clear()
@@ -918,9 +933,11 @@ func _prepare(view,layout:Dictionary) -> Array[Vector3]:
 		if int(obj.rotation)%180:span=Vector2i(span.y,span.x)
 		for z in span.y:
 			for x in span.x:blocked[Vector2i(obj.x+x,obj.y+z)]=true
-	_walls(layout,cells,blocked,view.commercial.roof if layout.has("site") else {})
-	_light_switch(layout.get("lightSwitch",{}))
-	_medical_kit(layout.get("firstAid",layout.get("lightSwitch")))
+	var mounts:=_wall_mounts(layout,cells,blocked,view.commercial.roof if layout.has("site") else {})
+	mounts.append(_light_switch.bind(layout.get("lightSwitch",{})))
+	mounts.append(_medical_kit.bind(layout.get("firstAid",layout.get("lightSwitch"))))
+	mounts.reverse()
+	state.mounts=mounts
 	return lights
 
 func _decorate(view,obj:Dictionary,lights:Array[Vector3]) -> void:

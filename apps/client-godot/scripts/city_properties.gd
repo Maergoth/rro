@@ -16,7 +16,9 @@ var shell_models:=Tour.Furnishing.Shells.new()
 var tenants:={}
 var tours:={}
 var exits:={}
+var refits:={}
 var previews:={}
+var requested_tour:=""
 var built:={}
 var landings:={}
 var tower_layers:={}
@@ -117,6 +119,9 @@ func sync_homes(city,list:Array,player:=Vector2.INF) -> void:
 	for number in tenants.merged(fresh):
 		if fresh.get(number)==tenants.get(number):continue
 		var id:String=parcels[number].id
+		if parcels[number].get("model","") in ["house","studio"] and not parcels[number].get("tower",false):
+			city.low_roofs.invalidate(parcels[number])
+		if staging.get("id")==id:cancel_stage()
 		# While a visitor is in a unit that just changed locks, retain the
 		# last room they saw until both feet clear the threshold. Subsequent
 		# responses contain the public shell only.
@@ -128,10 +133,32 @@ func sync_homes(city,list:Array,player:=Vector2.INF) -> void:
 			if tour and tour.contains(player,city.gallery):
 				exits[id]=tour
 				break
-		if not exits.has(id):clear(city,id)
+		if exits.has(id):refits.erase(id)
+		elif not retain_occupied(city,id,player,tenants.get(number,{}),fresh.get(number,{})):clear(city,id)
 		remove_board(id)
 		city.focus=Vector2.INF
 	tenants=fresh
+
+# An editor or nearby owner can change a furnished room while someone
+# stands in it. Keep the old floor and collision until the complete new
+# version is ready. Ownership and key changes still take effect at once.
+func retain_occupied(city,id:String,player:Vector2,before:Dictionary,after:Dictionary) -> bool:
+	if not player.is_finite() or not built.get(id,false):return false
+	var occupied:=false
+	var changed:Dictionary=refits.get(id,{})
+	for index in before.merged(after):
+		var key:=id if index<=1 else id+"/"+str(index)
+		var room:Tour=city.tours.get(key)
+		if room and room.contains(player,city.gallery):occupied=true
+		if before.get(index)==after.get(index):continue
+		if not before.has(index) or not after.has(index):return false
+		var old:Dictionary=before[index]
+		var latest:Dictionary=after[index]
+		if not old.accessible or not latest.accessible or old.ownerId!=latest.ownerId or old.siteId!=latest.siteId:return false
+		changed[key]=true
+	if not occupied:return false
+	refits[id]=changed
+	return true
 
 # Only on a cold return. A saved pose can belong to a unit that changed
 # hands while this character was away. Use the actual room frame so other
@@ -164,7 +191,16 @@ func resume(city,p:Vector2) -> Vector2:
 			if result.is_finite():
 				city.gallery=city.ground.height_at(result)
 				return result
+	# Only mounted, accessible homes have a private stair solver. Leaving
+	# the shared public switchbacks to floor_at() preserves their landings.
+	for room:Tour in city.tours.values():
+		if resume_stair(room,p,city.gallery):break
 	return p
+
+func resume_stair(room:Tour,p:Vector2,height:float) -> bool:
+	if room.rooms.size()<2 or not room.bounds.has_point(p):return false
+	var first:=room.rooms[0]
+	return first.stairs.resume_flight(first.draft.steps,room.rooms.size(),room.local(p),(height-room.base)/Tour.HEIGHT)
 
 func start_tour(city,data:Dictionary) -> void:
 	var home:Dictionary=data.get("home",{})
@@ -174,6 +210,7 @@ func start_tour(city,data:Dictionary) -> void:
 	if tenants.get(number,{}).has(floor_index):return
 	previews[number]={"floor":floor_index,"snapshot":data.tourSite.snapshot,"layout":home.layout,
 		"furniture":data.furniture,"exterior":data.tourSite.exterior,"accessible":true}
+	requested_tour=parcels[number].id
 	clear(city,parcels[number].id)
 	city.focus=Vector2.INF
 
@@ -215,6 +252,7 @@ func publish_shell(city,id:String,block:Block) -> void:
 func clear(city,id:String) -> void:
 	if staging.get("id")==id:cancel_stage()
 	exits.erase(id)
+	refits.erase(id)
 	if not city.active.has(id):return
 	for key in tours.get(id,[]):city.tours.erase(key)
 	tours.erase(id)
@@ -264,6 +302,9 @@ func advance(city,until:int) -> void:
 			if riding:return
 		if Time.get_ticks_usec()>=until:return
 	if staging.remaining:
+		if staging.get("catalogue"):
+			if not staging.catalogue.ready(shell):return
+			staging.erase("catalogue")
 		var row:Array=staging.remaining.back()
 		var key:String=row[0].id
 		var layer:Block=row[3]
@@ -280,7 +321,13 @@ func advance(city,until:int) -> void:
 	if ready.get("recheck",false):city.focus=Vector2.INF
 	if ready.layers and tower_layers.has(id):
 		swap_flats(city,ready)
+		refits.erase(id)
 		return
+	if refits.has(id):
+		for key in ready.rooms:
+			var prior:Tour=city.tours.get(key)
+			if prior and prior.rooms[0].stairs.walking():
+				resume_stair(ready.rooms[key],last_position,city.gallery)
 	clear(city,id)
 	var block:Block=ready.block
 	city.buildings.append(block)
@@ -344,7 +391,9 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 	var cold:=not last_position.is_finite() or last_position.distance_squared_to(at)>100.*100.
 	last_position=at
 	if cold or (rolling and not riding):cancel_stage()
-	sliced=not cold and (incremental or rolling)
+	# A tow or venue change invalidates the old survey, not the frame
+	# budget. Only an explicit full load fills the whole street at once.
+	sliced=incremental or rolling
 	for id in exits.keys():
 		var room:Tour=exits[id]
 		if room.bounds.grow(Tour.SHOULDER).has_point(at):continue
@@ -368,7 +417,8 @@ func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 		window=Survey.new(city.origins,large,at)
 		window.advance(0)
 	for lot:Dictionary in window.signs:collect_sign(city,at,lot)
-	for lot:Dictionary in window.lots:consider(city,at,lot,nearby)
+	for lot:Dictionary in window.lots:consider(city,at,lot,nearby,cold)
+	requested_tour=""
 	for lot:Dictionary in commercial:collect_sign(city,at,lot)
 	for id in city.active.keys():
 		if not nearby.has(id):
@@ -388,7 +438,7 @@ func landing(city,lot:Dictionary,close:bool) -> int:
 	if last_position.distance_squared_to(Vector2(lot.centerX,lot.centerZ))>64.:return 1
 	return clampi(roundi((city.gallery-lot.padCm*.01)/Block.Facade.STOREY),1,int(lot.stories)-1)
 
-func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
+func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary,cold:=false) -> void:
 	var number:=int(lot.lot)
 	var p:=Vector2(lot.centerX,lot.centerZ)
 	if tenants.has(number) and tenants[number].get(0,{}).get("foundation"):
@@ -422,12 +472,20 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 			staging.recheck=true
 			return
 		cancel_stage()
-	if city.active.has(lot.id) and (vacant or (loaded==close and landings.get(lot.id,0)==level)):return
+	if city.active.has(lot.id) and not refits.has(lot.id) and (vacant or (loaded==close and landings.get(lot.id,0)==level)):return
 	if sliced:
+		# Restoring an indoor pose needs the actual floor and door locks
+		# now, before resume() or the first step. A just-requested tour
+		# can start at a public sign outside the deed.
+		if close and not riding and (requested_tour==lot.id or
+				(cold and Rect2(lot.x,lot.z,lot.width,lot.depth).has_point(at))):
+			build(city,lot,true)
+			return
 		# Newly discovered lots need a solid street shell before their tour.
 		if close and not city.active.has(lot.id):build(city,lot,false)
 		if close or distance>32.:
 			var priority:=-1. if level and distance<8. else distance
+			if refits.has(lot.id):priority=-2.
 			queued.append({"distance":priority,"lot":lot,"close":close})
 			return
 	build(city,lot,close)
@@ -494,7 +552,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		if i>1 and place.flatOnly:place.id=lot.id+"/"+str(i)
 		var layer:=block
 		if level:
-			if previous.has(place.id):
+			if previous.has(place.id) and not refits.get(lot.id,{}).has(place.id):
 				layers[place.id]=previous[place.id]
 				continue
 			layer=flat_layer(block)
@@ -535,6 +593,7 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		var remaining:=places.filter(func(row):return row[2])
 		remaining.reverse()
 		staging={"id":lot.id,"landing":level,"close":close,"block":block,"remaining":remaining,"rooms":{},"layers":layers,"at":last_position}
+		if remaining:staging.catalogue=Tour.Furnishing.Catalogue.start(block)
 		return
 	block._bake(block)
 	block.window_detail(close)

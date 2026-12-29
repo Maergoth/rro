@@ -114,6 +114,9 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			stair.part(block,0.,top-H+1.,rear,6.4,.079,.15,STEEL)
 		var depth:float=FACE-Stair.LAND-.12
 		stair.part(block,mid,(height+start)*.5,FACE-depth*.5,w,height-start,depth,band)
+		# A washable liner and a flush light at each half landing. Keep the
+		# ground passage open on the right and stay outside both handrails.
+		stair.part(block,s*1.577,(height+start)*.5,FACE-depth*.5,.021,height-start,depth,"e3dbc8fe")
 		if s<0.:
 			stair.barrier(block,mid,FACE-depth*.5,w,depth)
 		else:
@@ -168,30 +171,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	stair.part(block,2.46,H-(.405 if japanese else .32),FACE+.35,2.21,.055,.17,OPAL)
 	if japanese:
 		Street.entrance(block,stair,design,band)
-		# A folded sign case with two standoffs to the structural wall.
-		var blade_x:=dx-half+.68
-		var blade_z:=FACE+.38
-		var high:=minf(height-.2,8.4+float(seed_id%5))
-		var h:=high-3.
-		stair.part(block,blade_x,3.+h*.5,blade_z,.77,h,.34,band)
-		stair.part(block,blade_x,3.+h*.5,blade_z+.18,.685,h-.15,.045,enamel)
-		for y:float in [3.23,high-.23]:
-			stair.part(block,blade_x,y,FACE+.107,.446,.134,.24,FRAME)
-		for s:float in [-1.,1.]:
-			stair.part(block,blade_x+s*.327,3.+h*.5,blade_z+.214,.023,h-.24,.026,OPAL)
-		var title:String=["AOI","MORI","KIRI","SORA","KAI","REN","UME","NAGI","TSUKI","AKARI"][seed_id%10]
-		var text:=Label3D.new()
-		text.font=UI.font(840)
-		text.text="\n".join(title.split(""))
-		text.font_size=64
-		text.outline_size=0
-		text.pixel_size=minf(.0105,(h-.66)/(90.*title.length()))
-		var blade:=stair.point(blade_x,blade_z+.219)
-		text.position=Vector3(blade.x,3.04+h*.5,blade.y)
-		text.modulate=Color("fff6d9")
-		text.rotation.y=PI if lot.facing<0. else 0.
-		text.visibility_range_end=98.
-		block.add_child(text)
+		Street.nameplate(block,stair,dx-half+.68,height,band,lot.address)
 	var number:=Label3D.new()
 	number.font=UI.font(840)
 	number.text=lot.address

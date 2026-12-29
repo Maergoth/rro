@@ -95,6 +95,8 @@ func hint() -> String:
 	if resting or seated:return "Click or move to get up"
 	var piece:=target()
 	if not piece:return ""
+	if piece.kind in ["bath","shower"] and washing_here(piece.model):
+		return "Bath in use" if piece.kind=="bath" else "Shower in use"
 	if piece.kind=="bed":return Bindings.hint("E    Sleep here and set wake-up point")
 	if piece.kind=="wardrobe":return Bindings.hint("E    Open wardrobe")
 	if piece.kind in ["chair","sofa","armchair"]:return Bindings.hint("E    Sit down")
@@ -154,8 +156,18 @@ func use(confirmed:String) -> void:
 	saving=true
 	send(visit.merged({"action":"sleep","bedId":str(bed.name)}),slept)
 
+# The temporary actor belongs to the peer, so a disconnect or room swap
+# releases this hint even if the ordinary end-of-wash event never arrives.
+func washing_here(model:Node3D) -> bool:
+	return is_instance_id_valid(model.get_meta("bather",0))
+
 func wash(piece:Dictionary,confirmed:String) -> void:
 	var model:Node3D=piece.model
+	# Starting the tap is local. A second fill must not run under an
+	# occupied bath, even before the player tries to sit down.
+	if not confirmed and washing_here(model):
+		city.tell("That fixture is in use.")
+		return
 	if piece.kind=="bath":
 		var bath:=model.get_node_or_null("InUse") as Bath
 		if not bath:
@@ -283,6 +295,7 @@ func show_wash(g:Dictionary,room,model:Node3D,shower:bool,dt:float) -> void:
 		else:
 			cover.soak(model.get_meta("basin"),Scale.ACTOR)
 		g.washing={"actor":actor,"model":model,"cover":cover}
+		model.set_meta("bather",actor.get_instance_id())
 		g.body.hide()
 		if g.has("tag"):g.tag.hide()
 	g.washing.cover.animate(city.camera,dt)

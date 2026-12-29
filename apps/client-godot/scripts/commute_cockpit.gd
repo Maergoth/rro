@@ -69,8 +69,6 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 		phase=.8
 	else:
 		position.x=-width*.18
-		# Keep both palms within reach at full lock on the seated rig.
-		controls.position=Vector3(0,.921,-.325)
 		cabin_view=preload("res://scripts/car_cabin.gd").new()
 		add_child(cabin_view)
 		cabin_view.setup(view,day)
@@ -78,6 +76,8 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 		# that fitted height, including on low coupes and taller vehicles.
 		seat_height=position.y
 		eye=Vector3(0,minf(1.365,.961+cabin_view.pane_height-.135),.135)
+		# The instrument trim sets the final wheel height when fitted.
+		controls.position=Vector3(0,.96,-.325)
 	pose(0.,0.,0.)
 
 func seat_passenger(renderer,character:Dictionary) -> void:

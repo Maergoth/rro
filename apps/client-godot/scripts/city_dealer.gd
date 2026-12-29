@@ -4,7 +4,8 @@ extends "res://scripts/car_dealer.gd"
 ## handover bays stand on a single level pad in the live neighborhood.
 const Vehicle=preload("res://scripts/city_vehicle.gd")
 const Energy=preload("res://scripts/vehicle_energy.gd")
-const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
+const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const Tag=Surfaces.Tag
 var building
 var city
 var yard_view:Lot
@@ -17,6 +18,12 @@ func build() -> void:
 	city=street.city
 	send=submit
 	building=city.district.make_block(shop.level,shop.id)
+	# Restrict the display lights to this showroom, even on sloping streets.
+	building._paint=city.district.paint.duplicate() as ShaderMaterial
+	Surfaces.bind(building._paint)
+	building._paint.set_shader_parameter("showroom",Vector3(entrance.x,entrance.y,1.))
+	building._paint.set_shader_parameter("service_level",shop.level)
+	city.district.ground.lighting.surfaces.append(building._paint)
 	yard_view=Lot.new()
 	building.add_child(yard_view)
 	yard_view.build(building,entrance,branch_name())
@@ -26,7 +33,7 @@ func build() -> void:
 	# The directory is a walk-up terminal just inside the entrance.
 	var post:=x+3.55
 	building._box(post,.105,z+6.91,.64,.21,.48,"688493"+Tag.METAL)
-	building._box(post,.74,z+6.91,.238,1.2,.243,Lot.DARK+Tag.ENAMEL)
+	building._box(post,.61,z+6.91,.238,.84,.243,Lot.DARK+Tag.ENAMEL)
 	building._box(post,1.39,z+6.91,1.03,.745,.107,Lot.DARK+Tag.ENAMEL)
 	building._box(post,1.38,z+6.849,.954,.649,.026,"1c525e"+Tag.ENAMEL)
 	building._box(post,1.683,z+6.829,.946,.045,.027,Lot.AQUA+Tag.LAMP)
@@ -54,6 +61,7 @@ func distant() -> bool:
 	return not seated and not menu_open() and not pending and entrance.distance_squared_to(city.player)>310.*310.
 
 func unload() -> void:
+	city.district.ground.lighting.surfaces.erase(building._paint)
 	city.district.buildings.erase(building)
 	building.queue_free()
 	yard_view=null

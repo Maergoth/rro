@@ -107,7 +107,7 @@ func identify(room,pixel:Vector2) -> String:
 	caption=""
 	nearby.clear()
 	for worker in view.coworkers.crew.values():_consider(worker.actor,worker.display_name,origin)
-	for diner in view.diners.guests.values():_consider(diner.actor,"Customer",origin)
+	for diner in view.diners.guests.values():_consider(diner.actor,diner.get("display_name","Customer"),origin)
 	for trainer in view.diners.training.values():_consider(trainer.actor,trainer.name_tag.text,origin)
 	if view.diners.inspector:_consider(view.diners.inspector.actor,"Inspector",origin)
 	for person in room.snapshot.get("presences",[]):

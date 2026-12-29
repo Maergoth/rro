@@ -116,12 +116,13 @@ func advance(city,block:Block,until:int) -> bool:
 		view.viewport_3d.size=Vector2i(2,2)
 		view.match_site(frame.basis.x.length())
 		view.library.prepared_geometry=city.parcels.shell_models.take
+		view.library.relief.share_programs(city.parcels.shell_models.programs)
 		if until:
 			partial=view
 			cursor=0
 			view.setup(draft,true,true)
 			batch=Furnishing.new()
-			batch.prepare(view)
+			batch.prepare(view,city.parcels.shell_models)
 			view.tree_exiting.connect(batch.cancel,CONNECT_ONE_SHOT)
 			return false
 		view.setup(draft)

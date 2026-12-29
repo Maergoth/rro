@@ -8,17 +8,26 @@ var face: ShaderMaterial
 var elapsed:=0.
 var identity: String
 
+static func seated_player(snapshot:Dictionary,party:String,seat:int) -> Dictionary:
+	for table in snapshot.get("parties",[]):
+		if table.id!=party:continue
+		var id=table.get("guestCharacterId") if seat==1 else null
+		for place in table.get("guestSeats",[]):
+			if place.seat==seat:id=place.characterId
+		if id:
+			for player in snapshot.get("presences",[]):
+				if player.characterId==id:return player
+		break
+	return {}
+
 static func guest_style(game,party: String,seat: int) -> Dictionary:
 	if not is_instance_valid(game.current_floor):return {}
 	var iso=game.current_floor.get("iso")
 	if not is_instance_valid(iso):return {}
 	var person: Dictionary=iso.diners.guests.get(party+"/"+str(seat-1),{})
 	if person:return person.style
-	for table in game.latest_snapshot.get("parties",[]):
-		if table.id!=party or not table.get("guestCharacterId"):continue
-		for player in game.latest_snapshot.get("presences",[]):
-			if player.characterId==table.guestCharacterId:return iso.appearance.account(player)
-	return {}
+	var player:=seated_player(game.latest_snapshot,party,seat)
+	return iso.appearance.account(player) if player else {}
 
 func present(game,incident: Dictionary) -> void:
 	name="GuestReaction"

@@ -17,7 +17,8 @@ uniform bool ground = false;
 // trees. Keep the source canopies until their own block is unloaded.
 uniform bool atlas_lighting = false;
 uniform sampler2D atlas_levels : filter_nearest, repeat_enable;
-uniform bool showroom = false;
+uniform vec3 showroom = vec3(0.);
+uniform vec4 pier_frame = vec4(0.); // shore point and outward unit vector
 uniform vec3 clinic = vec3(0.); // reception x, z and enabled flag
 uniform float service_level = 0.;
 uniform vec3 relay = vec3(0.); // pump island centre, enabled only for the forecourt batch
@@ -79,6 +80,17 @@ void vertex() {
 		// The case faces either local Z direction. Keep the print upright
 		// on both sides of a street and on quarter-turned blocks.
 		saved_floor=vec3(.5+VERTEX.x*NORMAL.z,.5-VERTEX.y,abs(NORMAL.z));
+	}else if(COLOR.a>242.5/255. && COLOR.a<250.5/255.){
+		// Use each face's own right-hand axis. Both sides of a blade
+		// read correctly, including on quarter-turned parcels.
+		float w=length(MODEL_MATRIX[0].xyz),d=length(MODEL_MATRIX[2].xyz);
+		saved_floor=vec3(.5+VERTEX.x*NORMAL.z-VERTEX.z*NORMAL.x,.5-VERTEX.y,
+			w>d ? abs(NORMAL.z) : abs(NORMAL.x));
+	}else if(COLOR.a>250.5/255. && COLOR.a<254.5/255.){
+		// Local metres, measured from the bottom of the return wall.
+		// Rotation and elevation of the street never move a landing light.
+		saved_floor=vec3(VERTEX.x,(VERTEX.y+.5)*length(MODEL_MATRIX[1].xyz),
+			VERTEX.z*length(MODEL_MATRIX[2].xyz));
 	}
 }
 
@@ -169,6 +181,8 @@ vec3 land(vec2 coord,float feature,float dist,inout int kind) {
 	return mix(lawn,basin,water);
 }
 
+uniform sampler2D kerb_lamps : filter_linear, repeat_disable;
+uniform vec2 kerb_origin;
 #include "res://scripts/city_surface.gdshaderinc"
 
 void fragment() {
@@ -179,7 +193,8 @@ void fragment() {
 	vec3 base=COLOR.rgb;
 	vec3 n=normalize((to_street * INV_VIEW_MATRIX * vec4(NORMAL,0.)).xyz);
 	int skin=ground ? 0 : int(round(COLOR.a*255.));
-	bool equipment=(skin>=209 && skin<=213) || skin==217 || skin==232;
+	bool blade=skin>=243 && skin<=250;
+	bool equipment=(skin>=209 && skin<=213) || skin==217 || skin==232 || blade;
 	bool sash=skin==233 || skin==234 || skin==241 || skin==242;
 	bool city_pane=((skin>=218 && skin<=222) || (skin>=229 && skin<=231)) && abs(n.y)<.5;
 	bool exhibit=skin>=225 && skin<=228 && saved_floor.z>.5;
@@ -187,6 +202,8 @@ void fragment() {
 	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
 	if(skin==236)kind=6; // sawn sandstone
 	if(skin==237)kind=9; // folded zinc
+	bool stair=skin>=251 && skin<=254;
+	if(stair)kind=skin==252 ? 9 : skin==253 ? 4 : 1;
 	bool frontage_lamp=false;
 	float curb=24.;
 	float path_light=0.;
@@ -379,16 +396,35 @@ void fragment() {
 	}
 	// Only the original 40 m block has lamps at these grid coordinates.
 	if(!atlas_lighting && (!ground || frontage_lamp))sky+=vec3(.94,.64,.32)*pool*pool*(1.-day)*(1.-shade);
-	if(showroom){
+	if(atlas_ground && day<.88 && (kind==1 || kind==2) && curb<10.){
+		float reach=1.-smoothstep(180.,261.,length(eye.xz));
+		float kerb=textureLod(kerb_lamps,(world.xz-kerb_origin)/800.,0.).a;
+		sky+=vec3(1.06,.83,.55)*kerb*reach*(1.-smoothstep(.08,.88,day))*(1.-smoothstep(9.2,10.,curb));
+	}
+	if(showroom.z>.5){
 		// Two rows of canopy strips, one per bay. Keep this on the
 		// dealership batch so it costs no extra lights or shadow passes.
-		float row=abs(block.x-20.);
-		float dz=abs(mod(block.y-9.32+2.04,4.08)-2.04);
+		vec2 yard=world.xz-showroom.xy;
+		float row=abs(yard.x);
+		float dz=abs(mod(yard.y-9.32+2.04,4.08)-2.04);
 		float dx=max(0.,abs(row-7.42)-1.78);
 		float bay=1.-smoothstep(.35,3.15,length(vec2(dx,dz*1.32)));
 		float edge=1.-smoothstep(.3,2.84,abs(row-4.79));
-		float inside=smoothstep(6.0,7.5,block.y)*(1.-smoothstep(31.65,33.2,block.y));
-		sky+=vec3(.78,.71,.56)*(bay+.52*edge)*inside*(1.-.89*day)*(1.-smoothstep(3.1,3.26,world.y));
+		float inside=smoothstep(6.0,7.5,yard.y)*(1.-smoothstep(31.65,33.2,yard.y));
+		float entry=(1.-smoothstep(4.8,7.4,row))*(1.-smoothstep(.18,3.4,abs(yard.y-6.97)));
+		sky+=vec3(.78,.71,.56)*((bay+.52*edge)*inside+.65*entry)*(1.-.89*day)*(1.-smoothstep(3.1,3.26,local_y));
+	}
+	// The pier can face either bank. Follow the actual rail lanterns at
+	// 9, 20.5 and 32 m and the two sconces flanking the tackle window.
+	if(pier_frame.z!=0. || pier_frame.w!=0.){
+		vec2 delta=world.xz-pier_frame.xy;
+		vec2 q=vec2(dot(delta,vec2(pier_frame.w,-pier_frame.z)),dot(delta,pier_frame.zw));
+		float lamp_y=clamp(round((q.y-9.)/11.5),0.,2.)*11.5+9.;
+		vec3 rail=vec3(abs(q.x)-3.,q.y-lamp_y,local_y-1.91);
+		vec3 counter=vec3(abs(q.x+4.6)-2.02,q.y-1.676,local_y-2.12);
+		float deck=1.-smoothstep(.4,5.1,length(rail));
+		float window=1.-smoothstep(.38,3.7,length(counter));
+		sky+=vec3(.92,.66,.39)*(deck*.61+window*.86)*(1.-.94*day);
 	}
 	// The clinic keeps its four ceiling runs and task light over reception.
 	if(clinic.z>.5 && local_y<3.48){
@@ -398,7 +434,7 @@ void fragment() {
 		float dx=min(abs(abs(q.x)-3.35),abs(abs(q.x)-8.23));
 		float row=1.-smoothstep(.1,3.9,dx);
 		float desk=1.-smoothstep(1.,4.3,length(q-vec2(0.,.75)));
-		float fill=.68+.20*row+.35*desk+.09*n.y;
+		float fill=.61+.18*row+.19*desk+.042*n.y;
 		vec3 light=vec3(1.,.98,.93)*fill;
 		if(local_y>3.35 && dx<.21)light=vec3(1.22,1.31,1.5);
 		sky=mix(sky,max(sky,light),wall);
@@ -410,6 +446,28 @@ void fragment() {
 	vec3 glow=vec3(0.);
 	if(relay.z>.5)station_light(world.xz-relay.xy,local_y,n,day,sky,direct,glow);
 	vec3 lit=base*sky+glow+vec3(1.,.735,.415)*path_light;
+	if(stair) {
+		// Light the walking surface more than the riser and the underside.
+		float bounce=.44+.31*n.y;
+		float shade=1.-smoothstep(.39,1.,abs(saved_floor.x)*2.);
+		if(skin==251)bounce*=.83+.17*shade;
+		if(skin==254){
+			vec2 q=vec2(saved_floor.z,mod(saved_floor.y+.72,2.65)-1.325);
+			vec2 d=abs(q)-vec2(.46,.066);
+			float aa=clamp(fwidth(q.y)+.3*fwidth(q.x),.002,.06);
+			float edge=max(d.x,d.y);
+			float rail=1.-smoothstep(.012,.012+aa,abs(q.y+.57));
+			vec2 seam=abs(fract(saved_floor.zy*vec2(2.,4.))-.5);
+			float grout=smoothstep(.488-aa,.493+aa,max(seam.x,seam.y));
+			float pool_light=1.-smoothstep(.0,1.7,length(vec2(max(d.x,0.),q.y*.79)));
+			base*=mix(vec3(.21,.41,.46),vec3(1.),smoothstep(-.61,-.58,q.y));
+			base*=1.-.23*grout-.48*rail;
+			bounce=.27+.57*pool_light;
+			base*=.22+.78*smoothstep(.046,.046+aa,edge);
+			lit=base*sky*.52+vec3(1.38,1.09,.76)*(1.-smoothstep(-aa,aa,edge));
+		}
+		lit+=base*vec3(1.,.798,.554)*bounce*(1.-day*.47);
+	}
 	if(skin==240){
 		// The window's warmth fades across the wood stops and stone sill.
 		vec2 edge=max(abs(saved_floor.xy)-vec2(.57,.705),vec2(0.));
@@ -491,7 +549,10 @@ void fragment() {
 		if(relay.z>.5)reflection=station_reflection(world.xz-relay.xy,local_y,reflected,1.-gloss,day,reflection);
 		lit=mix(lit,reflection,lobe);
 		direct+=tint*spec*sun_power*(lobe*2.1+gloss*.59)*smoothstep(.0,.19,dot(n,sun));
-		if(skin==232){
+		if(blade && saved_floor.z>.5){
+			lit=blade_colour(skin-243,saved_floor.xy,day,reflection,grazing);
+			direct*=.058;
+		}else if(skin==232){
 			// Translucent enamel faces keep their pigment at dusk. Leave
 			// the metal returns and the white lettering independently lit.
 			float lamp=(1.-smoothstep(.07,.84,day))*(1.-abs(n.y));

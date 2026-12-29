@@ -25,6 +25,7 @@ var subject:Node3D
 var cover:Privacy
 var duration:=0.
 var distance:=1.6
+var framing:=Vector2.DOWN
 var lens_start:Transform3D
 var focus:Tween
 var prompt:=""
@@ -98,16 +99,32 @@ func doors(model:Node3D,open:bool) -> void:
 		slide.tween_property(door,"position",Vector3(side*.386,0,-.189) if open else Vector3(side*.438,0,.211),.44)
 	sound("rack_slide")
 
-func begin(model:Node3D) -> bool:
-	cabinet=model
+func clearance(model:Node3D,shot:Vector2) -> float:
 	var origin:=model.position+Vector3.UP
-	var direction:=model.basis.z.normalized()
-	distance=minf(1.74,room._obstruction(origin,direction)-.08)
+	var direction:=(model.basis.z*shot.y+model.basis.x*shot.x).normalized()
+	var clear:=minf(1.74,room._obstruction(origin,direction)-.08)
 	for key in room.targets:
 		if key==str(model.name):continue
 		var bounds:AABB=room.targets[key]
 		var hit:Variant=bounds.grow(.05).intersects_ray(origin,direction)
-		if hit!=null:distance=minf(distance,origin.distance_to(hit)-.04)
+		if hit!=null:clear=minf(clear,origin.distance_to(hit)-.04)
+	return clear
+
+func begin(model:Node3D,showering:=false) -> bool:
+	cabinet=model
+	framing=Vector2.DOWN
+	distance=clearance(model,framing)
+	# A vanity can reach the centreline in a small bathroom. Aim slightly
+	# across the stall from the open side, testing the whole sightline.
+	# Wardrobes still need standing space directly in front of the doors.
+	if showering and distance<.88:
+		for side:float in [-.25,.25,-.4,.4]:
+			var shot:=Vector2(side,1.).normalized()
+			var space:=clearance(model,shot)
+			if space>distance:
+				framing=shot
+				distance=space
+			if distance>=.88:break
 	if distance<.88:
 		say("Leave a little space in front to stand here.")
 		return false
@@ -124,7 +141,7 @@ func aim_at(y:float) -> void:
 	if focus:focus.kill()
 	var offset:=.54 if activity=="change" else 0. if activity=="shower" else .232
 	var target:=cabinet.to_global(Vector3(0,y,offset))
-	var eye:=cabinet.to_global(Vector3(0,y+.04,distance))
+	var eye:=cabinet.to_global(Vector3(framing.x*distance,y+.04,framing.y*distance))
 	var shot:=Transform3D(Basis.IDENTITY,eye).looking_at(target)
 	focus=create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
 	focus.tween_property(lens(),"global_transform",shot,.28)
@@ -132,7 +149,7 @@ func aim_at(y:float) -> void:
 	focus.tween_property(lens(),"fov",clampf(rad_to_deg(2.*atan(half_height/(distance-offset))),58.,114.),.28)
 
 func shower(model:Node3D) -> bool:
-	if not begin(model):return false
+	if not begin(model,true):return false
 	var game=street.city.game if street else builder.game
 	private_pose("shower",game.bootstrap.character.appearance)
 	prompt="Click to finish showering"

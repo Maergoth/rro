@@ -316,11 +316,41 @@ func prepare_floor(data:Dictionary,furniture:Array,worker:String) -> void:
 	hud.setup(self,room,panel)
 	await process_frame
 
+func check_host_sizes(data:Dictionary) -> void:
+	var previous:=root.size
+	var canvas:=root.content_scale_size
+	var id:String=data.hostStand.floorTables.back().tableObjectId
+	for area in [Vector2i(800,450),Vector2i(3840,2160)]:
+		root.size=area
+		root.content_scale_size=area
+		for i in 3:await process_frame
+		assert(hud.size==Vector2(area))
+		approach("host-stand")
+		for i in 3:await process_frame
+		var plan=hud.picker.get_node("HostFloor")
+		assert(plan._hitboxes.has(id) and hud.get_global_rect().encloses(plan.get_global_rect()))
+		await click(id)
+		for i in 3:await process_frame
+		var block:=hud.picker.find_child("HostBlock",true,false) as Button
+		assert(plan.selected==id and not block.disabled)
+		assert(hud.get_global_rect().encloses(block.get_global_rect()))
+		var list:ScrollContainer=hud.picker.find_children("*","ScrollContainer",true,false).front()
+		if list.is_ancestor_of(block):assert(list.get_global_rect().grow(1.).encloses(block.get_global_rect()))
+		block.pressed.emit()
+		assert(sent.back()[0]=="host.block" and sent.back()[1].tableObjectId==id)
+		sent.clear()
+		hud._close_picker()
+	root.content_scale_size=canvas
+	root.size=previous
+	for i in 3:await process_frame
+	print("Verified host map selection and visible block action at 800 × 450 and 3840 × 2160.")
+
 func run() -> void:
 	create_timer(15.).timeout.connect(quit.bind(1))
 	var file:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
 	var data:Dictionary=file.active
 	await prepare_floor(data,file.furniture,data.presences[0].characterId)
+	if DisplayServer.get_name()=="headless":await check_host_sizes(data)
 	approach("host-stand")
 	await capture("career-host-floor")
 	if file.has("menu"):await check_menu(data,file.menu)

@@ -20,7 +20,9 @@ const WALL_LABELS:={"plaster":"Painted plaster","glaze":"Glazed tile","brick":"B
 var _aliases:={}
 var _meshes:={}
 var _paint:={}
-var _shader:Shader
+# The program is identical in every venue. Uniforms, contact masks,
+# transforms and texture references stay on each room's own material.
+static var _shader:Shader
 var _quality:=-1
 static var _card:Shader
 

@@ -54,6 +54,28 @@ static func employee(identity:String,role:String) -> Dictionary:
 static func public_party(party:String) -> String:
 	return "front-"+party.sha256_text().left(14)
 
+# NPCs only. Use the same public party key as the portrait so employees
+# and street observers agree, even when a party spans several tables.
+const GIVEN:=["Alex","Nico","Noa","Ari","Camille","Jess","Ali","Rio",
+	"Ren","Sam","Mika","Lou","Avery","Jo","Kai","Devin",
+	"Quinn","Reese","Ellis","Dani","Jay","Rowan","Robin","Luca",
+	"Charlie","Sky","Kit","Harper","Emery","Taylor","Riley","Max",
+	"Drew","Blair","André","Parker","Toni","Aki","Jules","Rae",
+	"Casey","Morgan","Jordan","Lee","Remy","Eden","Indigo","Frankie"]
+const FAMILY:=["Mori","Brooks","Tran","García","Walker","Park","Adams","Leroux",
+	"Lee","Patel","Roy","Castillo","Aoki","Grant","Bell","Santos",
+	"Clark","Singh","Wilson","Bennett","Murphy","Nguyen","Gagnon","Suzuki",
+	"Okafor","Baker","Rivera","Rossi","Chen","Young","Martin","Evans",
+	"Petit","Olsen","Jensen","Reyes","Sato","Khan","Davis","Taylor",
+	"Kim","Bernard","White","Cooper","Gómez","Tanaka","Thomas","Mercier"]
+
+static func visitor_name(identity:String) -> String:
+	var party:=identity.get_slice("/",0)
+	if party.begins_with("party_"):party=public_party(party)
+	var seat:=identity.get_slice("/",1).to_int()
+	var key:=party.hash()
+	return GIVEN[(key+seat*13)%GIVEN.size()]+" "+FAMILY[((key>>12)+seat*19)%FAMILY.size()]
+
 # Each guest keeps their look through the queue, seating, reconnect and exit.
 # Use a party-wide permutation so even adjacent seats have different outfits.
 static func visitor(identity:String,seat:int) -> Dictionary:

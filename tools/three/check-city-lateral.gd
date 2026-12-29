@@ -72,6 +72,30 @@ func stairs_and_back(tour:Tour,inner:Vector2,inward:Vector2) -> Vector2:
 	p=leg(p,inner)
 	return p
 
+func stair_checkpoint() -> void:
+	label="private stair checkpoints"
+	var stairs=preload("res://scripts/home_stairs.gd")
+	var run=stairs.new()
+	var restored=stairs.new()
+	var opening:=Rect2i(10,11,2,3)
+	var center:=Vector2(opening.get_center())
+	for level in [0,1]:
+		for down in [false,true]:
+			var entry:=center+Vector2(-.44 if down else .37,1.36)
+			check(run.start(opening,level+int(down),3,entry,1.,.4),"Invalid take-off")
+			for i in range(3,98):
+				run.progress=i*.01
+				var at:Vector2=run.point()
+				var h:float=run.elevation(0,Tour.HEIGHT)/Tour.HEIGHT
+				check(restored.resume_flight(opening,3,at,h),"Lost step "+str(i))
+				check(restored.lower==level and restored.point().distance_to(at)<.025 and
+					absf(restored.elevation(0,Tour.HEIGHT)-h*Tour.HEIGHT)<.002,"Wrong flight "+str(i))
+				check(absf(restored.facing-restored.turn())<.001,"Facing jump after reconnect")
+				restored.leave()
+	check(not restored.resume_flight(opening,3,center,.5),"Reattached at the spindle")
+	check(not restored.resume_flight(opening,3,center+Vector2(.5,1.5),1.),"Grabbed a stationary landing")
+	check(not restored.resume_flight(opening,1,center,.5),"One-storey stair")
+
 func setup(lot:Dictionary,houses:Dictionary) -> void:
 	city=District.new()
 	root.add_child(city)
@@ -82,6 +106,46 @@ func setup(lot:Dictionary,houses:Dictionary) -> void:
 	city.add_child(city.sun)
 	city.daylight_setup()
 	city.parcels.parcels[int(lot.lot)]=lot
+
+func edit_on_stairs(lot:Dictionary,houses:Dictionary) -> void:
+	label="occupied terrace"
+	setup(lot,houses)
+	city.origins[Vector2i(floori(lot.x/160.),floori(lot.z/160.))]=[lot]
+	var home:Dictionary=houses.terrace.duplicate(true)
+	home.merge({"lot":lot.lot,"siteId":lot.id,"ownerId":"owner","accessible":true,"version":1})
+	city.sync_homes([home])
+	city.gallery=city.ground.h
+	city.parcels.stream(city,Vector2(lot.centerX,lot.centerZ))
+	var first:Tour=city.tours[lot.id]
+	var shaft:=first.rooms[0].stairs
+	var opening:Rect2i=first.rooms[0].draft.steps
+	check(shaft.start(opening,0,2,Vector2(opening.get_center())+Vector2(.5,1.4),1.,.5),"No stair start")
+	shaft.progress=.51
+	shaft.facing=shaft.turn()
+	var at:=first.point(shaft.point())
+	city.gallery=first.base+shaft.elevation(0,Tour.HEIGHT)
+	# The first save is replaced before its room can publish. A fresh
+	# version must take over on the same step with the same private shaft.
+	for version in [2,3]:
+		var edit:=home.duplicate(true)
+		edit.version=version
+		edit.layout.objects.resize(edit.layout.objects.size()-version+1)
+		city.sync_homes([edit],at)
+		check(city.parcels.staging.is_empty() and city.tours.get(lot.id)==first,"Kept stale work or dropped the occupied floor")
+		for i in 20:
+			city.parcels.stream(city,at,false,true)
+			if city.parcels.staging:break
+			await process_frame
+		check(not city.parcels.staging.is_empty(),"Edit never started")
+	for i in 400:
+		city.parcels.stream(city,at,false,true)
+		if city.tours.get(lot.id)!=first:break
+		await process_frame
+	var ready:Tour=city.tours[lot.id]
+	var current:=ready.rooms[0].stairs
+	check(ready.resident.version==3 and not city.parcels.refits,"Stale version published")
+	check(current.walking() and absf(current.progress-.51)<.001 and ready.point(current.point()).distance_to(at)<.002,"Lost a stair mid-edit")
+	city.free()
 
 # Check the actual visible models against the supplied floor records, not
 # just the draft. A floor can reuse furniture IDs from the neighbouring flat.
@@ -241,8 +305,24 @@ func tower_sprint(site:Dictionary,houses:Dictionary) -> void:
 	setup(lot,houses)
 	tower_floor(lot,houses.studio)
 	city.origins[Vector2i(floori(lot.x/160.),floori(lot.z/160.))]=[lot]
+	# Restore an upstairs checkpoint from across the district, without
+	# pumping even one frame. Then request a tour from the pavement.
+	var center:=Vector2(lot.centerX,lot.centerZ)
+	city.parcels.stream(city,center+Vector2.RIGHT*1780.,true,true)
+	city.gallery=city.ground.h+14.*Tour.HEIGHT
+	city.parcels.stream(city,center,false,true)
+	var saved:Tour=city.tours.get(lot.id+"/14")
+	check(saved!=null and city.tours.size()==3,"Lost saved floor on a long move")
+	if saved:
+		var point:=saved.bounds.get_center()
+		check(saved.contains(point,city.gallery) and city.parcels.resume(city,point)==point,"Lost upstairs room on resume")
+	var layout:Dictionary=houses.studio.layout.duplicate(true)
+	layout.objects.pop_back()
+	city.start_tour({"home":{"parcel":lot,"apartmentFloor":1,"layout":layout},
+		"tourSite":houses.studio,"furniture":houses.studio.furniture})
 	city.gallery=city.ground.h
-	city.parcels.stream(city,Vector2(lot.centerX,lot.centerZ))
+	city.parcels.stream(city,Vector2(lot.x-.8,lot.centerZ),false,true)
+	check(city.tours.has(lot.id) and city.tours[lot.id].rooms[0].placements.size()==layout.objects.size(),"Tour did not open the requested door immediately")
 	var shell:District.Block=city.active[lot.id]
 	var stair:District.Block.Apartment=shell.apartments_by_id[lot.id]
 	check(stair.first_flight==0 and stair.end_flight==20,"Partial staircase on foot")
@@ -541,6 +621,7 @@ func tower_upload(lot:Dictionary,houses:Dictionary) -> void:
 	check(not Retirement.tasks,"Worker jobs survived district teardown")
 
 func run() -> void:
+	stair_checkpoint()
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("RRO_LATERAL")))
 	await tower_upload(data.tower,data.houses)
 	await process_frame
@@ -548,6 +629,8 @@ func run() -> void:
 		await drive_shell(data.cases[1].site,data.houses,vacant)
 		await process_frame
 	apartments(data.cases[1].site,data.houses)
+	await process_frame
+	await edit_on_stairs(data.cases[1].site,data.houses)
 	await process_frame
 	await tower_sprint(data.cases[1].site,data.houses)
 	await process_frame

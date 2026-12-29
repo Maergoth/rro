@@ -42,22 +42,8 @@ var _ground_key:int
 var _walk_speed:float
 var _static_boxes:int
 
-# Only file names from the material library cross the thread boundary.
-# Keep two decoded pages at most. Texture creation stays on this thread.
-const Relief=preload("res://runtime3d/surface_relief.gd")
-class Page:
-	var name:String
-	var task:int
-	var image:Image
-
-	func decode(path:String) -> void:
-		var decoded:=Image.new()
-		if FileAccess.file_exists(path) and decoded.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
-			decoded.generate_mipmaps()
-			image=decoded
-
-var _waiting_pages:Array[String]=[]
-var _reading:Array[Page]=[]
+const Surfaces=preload("res://scripts/surface_queue.gd")
+var _surfaces:=Surfaces.new()
 var _wall_keys:Array[String]=[]
 var _wall_cursor:=0
 var _wall_pieces:={}
@@ -178,51 +164,26 @@ func family_members(home:Dictionary) -> Array[Dictionary]:
 
 func _plan_pages() -> void:
 	var level:int=library.relief.level
-	var names:={}
 	var ids_used:={}
 	for wall in draft.plan.walls:
 		ids_used[wall.wallStyleId]=true
 		var label:String="wall-"+wall.wallStyleId+"-"+wall.openingType
 		if ids.has(label):_wall_keys.append(ids[label])
 	for tile in draft.plan.cells:ids_used["site-earth" if tile.get("unfinished",false) else tile.surfaceId]=true
-	for id:String in ids_used:
-		var source:=id
-		var style:Array=finishes.STYLES.get(id,finishes.SHELL.get(id,[]))
-		if style:
-			source=style[0]
-			if level>0:names[finishes._detail(id)]=true
-			if level>=2 and style[1] in finishes.JOINTS:names["joint-"+style[1]]=true
-		var key:="wall-"+source+"-"
-		if level>0 and Relief.WALL.has(key):names[Relief.WALL[key][0]]=true
-		if not Relief.FLOOR.has(source):continue
-		if level>0:names[Relief.FLOOR[source][0]]=true
-		if level>1:names[source]=true
-		if source in ["oak-plank","walnut-plank","slate-tile"]:names[source+"-color"]=true
+	var names:=Surfaces.pages(finishes,level,ids_used)
 	if level>0:
 		for page in ["timber","steel","woven","glazed","honed"]:names[page]=true
-	_waiting_pages.assign(names.keys())
-	_start_pages()
-
-func _start_pages() -> void:
-	while _waiting_pages and _reading.size()<2:
-		var page:=Page.new()
-		page.name=_waiting_pages.pop_front()
-		var path:String=library.relief.root+"relief-"+page.name+".bin"
-		if Relief._shared.has(path) and Relief._shared[path].get_ref():continue
-		page.task=WorkerThreadPool.add_task(page.decode.bind(path),false,"Home surface")
-		_reading.append(page)
+		# The imported desk, chairs and appliances use the restaurant finish.
+		# Queue its extra page alongside the procedural furniture maps.
+		for item in draft.plan.objects:
+			if item.definitionId in HomeArt.PREFABS:
+				names.resin=true
+				break
+	_surfaces.start(library.relief,names)
 
 func start_approach(until:int) -> bool:
 	if approach!=Approach.SHELL:return true
-	while _reading:
-		var page:Page=_reading.front()
-		if not WorkerThreadPool.is_task_completed(page.task):return false
-		WorkerThreadPool.wait_for_task_completion(page.task)
-		_reading.pop_front()
-		if page.image and (library.relief.level>0 or page.name.ends_with("-color")):
-			library.relief.load_map(page.name,page.image)
-		_start_pages()
-		if Time.get_ticks_usec()>=until:return false
+	if not _surfaces.advance(library.relief,until):return false
 	# Construct the real wall pieces off the scene tree in plan order.
 	# The shared wall pass still determines openings, joins and placement.
 	while _wall_cursor<_wall_keys.size():
@@ -247,9 +208,7 @@ func place(parent:Node3D,key:String,point:Vector3,turn:=0.) -> Node3D:
 	return wall
 
 func _cancel_approach_art() -> void:
-	for page in _reading:preload("res://scripts/worker_retirement.gd").submit(page,page.task)
-	_reading.clear()
-	_waiting_pages.clear()
+	_surfaces.cancel()
 	# Merged doors and unfinished exteriors can consume fewer original
 	# panels. Detached pieces have no parent to dispose of them for us.
 	for pieces in _wall_pieces.values():

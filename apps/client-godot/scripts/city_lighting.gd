@@ -4,12 +4,19 @@ extends RefCounted
 ## finished roof or leaves a shadow on the garden after it unloads.
 const StreetSun=preload("res://scripts/street_sun.gd")
 const Radiance=StreetSun.Radiance
+const Lamps=preload("res://scripts/city_lanterns.gd")
 const Weather=StreetSun.Weather
 const Video=StreetSun.Video
 var light:=StreetSun.new()
 var surfaces:Array[ShaderMaterial]=[]
 var levels:Image
 var heights:ImageTexture
+var lamps:ImageTexture
+var cookie:=Lamps.stamp()
+var posts:={}
+var lamp_revision:=0
+var painted:=0
+var lamp_center:=Vector2.ZERO
 var sources:={}
 var pending:={}
 var focus:=Vector2i(99999,99999)
@@ -31,6 +38,8 @@ func install(paint:ShaderMaterial,ground:ShaderMaterial,daylight:Weather,sun:Dir
 	levels=Image.create(Radiance.SIZE,Radiance.SIZE,false,Image.FORMAT_RF)
 	levels.fill(Color.BLACK)
 	heights=ImageTexture.create_from_image(levels)
+	lamps=ImageTexture.create_from_image(Lamps.paint(cookie,Vector2.ZERO,[]))
+	ground.set_shader_parameter("kerb_lamps",lamps)
 	surfaces=[paint,ground]
 	for surface in surfaces:
 		surface.set_shader_parameter("district_sun",true)
@@ -61,6 +70,9 @@ func sync_sun() -> void:
 func register(block:Node3D) -> void:
 	var id:=block.get_instance_id()
 	var covered:={}
+	if "lamp_points" in block and block.lamp_points:
+		posts[id]=PackedVector2Array(block.lamp_points)
+		lamp_revision+=1
 	for row in Radiance.take_reflectors(block,block.transform):
 		var box:AABB=row[1]
 		var first:=Vector2i((Vector2(box.position.x,box.position.z)/Radiance.SPAN).floor())
@@ -73,9 +85,10 @@ func register(block:Node3D) -> void:
 				sources[key][id].append(row)
 				covered[key]=true
 				pending[key]=true
-	if covered:block.tree_exiting.connect(unregister.bind(id,covered.keys()),CONNECT_ONE_SHOT)
+	if covered or posts.has(id):block.tree_exiting.connect(unregister.bind(id,covered.keys()),CONNECT_ONE_SHOT)
 
 func unregister(id:int,keys:Array) -> void:
+	if posts.erase(id):lamp_revision+=1
 	for key in keys:
 		sources[key].erase(id)
 		if sources[key].is_empty():sources.erase(key)
@@ -92,15 +105,22 @@ class Repaint:
 	var heights:Image
 	var color_bytes:PackedByteArray
 	var height_bytes:PackedByteArray
+	var posts:Array
+	var revision:int
+	var origin:Vector2
+	var cookie:Image
+	var pools:Image
 
 	func run() -> void:
+		if cookie:pools=Lamps.paint(cookie,origin,posts)
+		if not groups:return
 		raster.map=Image.create_from_data(Radiance.SIZE,Radiance.SIZE,true,Image.FORMAT_RGBA8,color_bytes)
 		heights=Image.create_from_data(Radiance.SIZE,Radiance.SIZE,false,Image.FORMAT_RF,height_bytes)
 		for key:Vector2i in groups:
 			if not groups[key]:
-				var origin:=Radiance.offset(key)
-				raster.pages.erase(origin)
-				var page:=Rect2i(origin,Vector2i.ONE*Radiance.PAGE)
+				var offset:=Radiance.offset(key)
+				raster.pages.erase(offset)
+				var page:=Rect2i(offset,Vector2i.ONE*Radiance.PAGE)
 				raster.map.fill_rect(page,Radiance.EMPTY)
 				heights.fill_rect(page,Color.BLACK)
 				continue
@@ -120,11 +140,17 @@ func cancel_jobs() -> void:
 
 func publish() -> void:
 	var field:Radiance=light.field
-	field.map=batch.raster.map
-	field.pages=batch.raster.pages
-	field.texture.update(field.map)
-	levels=batch.heights
-	heights.update(levels)
+	if batch.groups:
+		field.map=batch.raster.map
+		field.pages=batch.raster.pages
+		field.texture.update(field.map)
+		levels=batch.heights
+		heights.update(levels)
+	if batch.pools:
+		lamps.update(batch.pools)
+		surfaces[1].set_shader_parameter("kerb_origin",batch.origin)
+		painted=batch.revision
+		lamp_center=batch.origin+Vector2.ONE*Lamps.HALF
 	field.last_upload=Time.get_ticks_msec()
 	focus=batch.center
 	batch=null
@@ -143,7 +169,8 @@ func update(at:Vector2,rolling:=false) -> void:
 			WorkerThreadPool.wait_for_task_completion(batch.task)
 			publish()
 		else:return
-	if center==focus and not pending:return
+	var repaint:=lamp_revision!=painted or (not posts.is_empty() and at.distance_squared_to(lamp_center)>10000.)
+	if center==focus and not pending and not repaint:return
 	if field.last_upload and Time.get_ticks_msec()-field.last_upload<180 and center.distance_squared_to(focus)<9:return
 	var changes:={}
 	for j in Radiance.GRID:
@@ -156,15 +183,21 @@ func update(at:Vector2,rolling:=false) -> void:
 				changes[key]=sources[key].values()
 	# Subsequent registrations and removals stay pending during this batch.
 	pending.clear()
-	if not changes:
+	if not changes and not repaint:
 		focus=center
 		return
 	batch=Repaint.new()
 	batch.center=center
 	batch.groups=changes
-	batch.raster.pages=field.pages.duplicate()
-	batch.color_bytes=field.map.get_data()
-	batch.height_bytes=levels.get_data()
+	if changes:
+		batch.raster.pages=field.pages.duplicate()
+		batch.color_bytes=field.map.get_data()
+		batch.height_bytes=levels.get_data()
+	if repaint:
+		batch.cookie=cookie
+		batch.origin=at.floor()-Vector2.ONE*Lamps.HALF
+		batch.revision=lamp_revision
+		batch.posts=posts.values()
 	if rolling:
 		batch.task=WorkerThreadPool.add_task(batch.run,false,"City indirect light")
 	else:

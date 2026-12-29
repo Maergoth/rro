@@ -6,24 +6,30 @@ const ROOT := "res://models/"
 const Motion = preload("motion.gd")
 const Relief = preload("surface_relief.gd")
 const Steel = preload("brushed_steel.gd")
-# One parsed catalogue per model root. Each room still owns its shader,
-# mutable index entries, templates and surface settings.
+# One parsed catalogue per model root and one stock vertex-color program.
+# Rooms keep private materials, mutable index entries and surface settings.
 static var catalogues:Dictionary={}
+static var _stock_program:Shader
 var relief := Relief.new()
 var data: Dictionary
 var index: Dictionary = {}
 var templates: Dictionary = {}
 var prepared_geometry:Callable
 var resource_time:Callable
-var pigment := Shader.new()
+var pigment:Shader
 var base_path: String
+
+static func read_catalogue(location:String=ROOT) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(location+"catalog.json"))
 
 func _init(location: String=ROOT) -> void:
 	base_path=location
 	relief.root=location
 	refresh_surfaces()
 	# The compatibility renderer lights in sRGB, glTF stores linear vertex colors.
-	pigment.code = "shader_type spatial;\n"+Steel.CODE+"""
+	if not _stock_program:
+		_stock_program=Shader.new()
+		_stock_program.code="shader_type spatial;\n"+Steel.CODE+"""
 uniform float metal = 0.0;
 uniform float finish = 0.65;
 uniform bool porous = false;
@@ -45,8 +51,9 @@ void fragment(){
 	EMISSION = base * glow + steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }
 """
+	pigment=_stock_program
 	if not catalogues.has(base_path):
-		catalogues[base_path]=JSON.parse_string(FileAccess.get_file_as_string(base_path+"catalog.json"))
+		catalogues[base_path]=read_catalogue(base_path)
 	data=catalogues[base_path]
 	for entry in data.models:
 		index[entry.key]=entry.duplicate(true) if entry.id=="pos-terminal" else entry

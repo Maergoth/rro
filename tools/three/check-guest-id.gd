@@ -7,6 +7,11 @@ const Wardrobe=preload("res://runtime3d/wardrobe.gd")
 func run() -> void:
 	create_timer(18.).timeout.connect(fail.bind("ID check timeout"))
 	await prepare_room()
+	var group:={"parties":[{"id":"pair","guestCharacterId":"a","guestSeats":[{"seat":2,"characterId":"b"}]}],
+		"presences":[{"characterId":"a","name":"Ari Park"},{"characterId":"b","name":"Nico Tran"}]}
+	assert(Card.Reaction.seated_player(group,"pair",1).name=="Ari Park")
+	assert(Card.Reaction.seated_player(group,"pair",2).name=="Nico Tran")
+	assert(Card.Reaction.seated_player(group,"pair",3).is_empty())
 	game.line.merge({"part":"drink","verifyIds":true,"reaction":"","line":"A lager please."},true)
 	for tablets in [false,true]:
 		await _open(tablets)
@@ -48,6 +53,10 @@ func present_ids(tablets:bool) -> void:
 	var check:Card=round_view.inspection
 	assert(check.is_visible_in_tree() and check.card==card)
 	var labels:=check.desk.find_children("*","Label",true,false).map(func(l):return l.text)
+	var holder:String=view.diners.guests["party/0"].display_name
+	var printed:String=view.diners.guests["party/1"].display_name
+	assert(printed in labels and holder!=printed)
+	assert(Card.Appearance.visitor_name("party_test/1")==Card.Appearance.visitor_name(Card.Appearance.public_party("party_test")+"/1"))
 	assert("Dec 27, 2005" in labels and "Jan 3, 2027" in labels and labels.any(func(l):return "Dec 27, 2026" in l))
 	assert(Card._date("2024-02-29")=="Feb 29, 2024")
 	verify_face(check.desk.find_child("Guest",true,false),"party/0")
@@ -85,6 +94,7 @@ func present_ids(tablets:bool) -> void:
 	round_view.acknowledge(str(wire.size()),{"idCard":replacement,"idResult":{"message":"Check the replacement ID."}})
 	await _settle()
 	verify_face(check.desk.find_child("Photo",true,false),"party/0")
+	assert(check.desk.find_children("*","Label",true,false).any(func(l):return l.text==holder))
 	game.click(check.accept)
 	assert(wire.back().idNumber==replacement.number)
 	var next:=card.merged({"seat":2,"born":"2005-12-28","number":"E202173BE2A9"},true)

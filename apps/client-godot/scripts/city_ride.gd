@@ -68,8 +68,7 @@ func sync(city,data:Dictionary) -> void:
 		city.district.gallery=exit.y
 		if exit.reason in ["flooded","disconnected"]:
 			if seat:seat.leave()
-			city.district.stream(city.player,false,true)
-			city.stops.stream()
+			city.restore_street()
 		else:
 			city.alight(seat,true)
 		seat=null

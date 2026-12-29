@@ -32,6 +32,7 @@ func stream() -> void:
 		if not structures.has(site.id) and d<255.*255.:
 			structures[site.id]=Pier.build(city.district,site)
 		elif structures.has(site.id) and d>310.*310.:
+			city.district.ground.lighting.surfaces.erase(structures[site.id]._paint)
 			city.district.retire(structures,site.id)
 
 func shop() -> bool:

@@ -96,6 +96,24 @@ func _initialize() -> void:
 	var near:=place(76.,-8.)
 	props.stream(city,Vector2(84.,0.),true,true)
 	if not city.active.has(near.id) or props.retired.has(tower.id):failures.append("stale driving queue or missing near shell")
+	# A 1.78 km tow must install the collision set on the same call, but
+	# leave outer addresses queued. Reverse before that work finishes.
+	var remote:=Vector2(1864.,0.)
+	var row:Array[Dictionary]=[]
+	for i in 8:row.append(place(remote.x-8.+24.*i,-8.))
+	props.stream(city,remote,true,true)
+	for lot in row.slice(0,2):
+		if not city.active.has(lot.id) or props.built.get(lot.id):failures.append("tow lost solid street shell")
+	if props.queued.size()<5 or not props.retired:failures.append("tow synchronously rebuilt the street")
+	props.stream(city,Vector2(84.,0.),true,true)
+	if props.queued.any(func(job):return row.has(job.lot)):failures.append("stale job after reverse tow")
+	props.stream(city,remote,false,true)
+	if not props.built.get(row[0].id) or props.queued.size()<5:failures.append("indoor return lost room or loaded whole street")
+	for i in 300:
+		if not props.queued and not props.retired and not props.pending_boards:break
+		props.stream(city,remote,false,true)
+	if props.queued or props.retired or props.pending_boards or city.active.size()!=row.size():
+		failures.append("relocated street did not converge")
 	if failures:
 		for reason in failures:push_error(reason)
 		quit(1)

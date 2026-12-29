@@ -1,6 +1,8 @@
 extends SceneTree
 ## Called by check-city-streets.mjs. Use the street viewport and actual district
-## without a player, input capture, moving traffic, HUD or network connection.
+## without input capture, HUD or a network connection. With --activity, the
+## actual street controller runs traffic and neighbourhood visits locally.
+const Play=preload("res://scripts/city_play.gd")
 const Terrain=preload("res://scripts/city_terrain.gd")
 const Neighborhood=preload("res://scripts/city_neighborhood.gd")
 const Venue=preload("res://scripts/city_venue.gd")
@@ -10,7 +12,8 @@ var directory:=OS.get_environment("RRO_STREET_TEST")
 var config:Dictionary
 var district:Neighborhood
 var camera:Camera3D
-var view:=SubViewport.new()
+var view:SubViewport
+var play:Play
 var frames:={}
 var failed:=false
 
@@ -40,11 +43,26 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 	camera.position=district.world(p,district.gallery+eye)
 	var point:=district.world(target,district.ground.height_at(target)+at)
 	camera.look_at(point)
-	for i in (9 if config.render else 1):
+	if play:
+		play.player=p
+		play.aim=camera.rotation.y
+		play.tilt=camera.rotation.x
+		play.stops.stream()
+		play.traffic.refresh=0.
+	var warmup:=9 if config.render else 1
+	if play:warmup=90 if name=="spawn" else 20
+	for i in warmup:
 		district.stream(p)
+		if play:
+			play.traffic.tick(.03)
+			play.walkers.step(.03)
 		district.tick(p,.03,camera)
 		await process_frame
-	frames[name]={"camera":[p.x,camera.position.y,p.y],"look_at":[point.x,point.y,point.z]}
+	frames[name]={"camera":[p.x,camera.position.y,p.y],"look_at":[point.x,point.y,point.z],
+		"time":district.clock.localTime,"daylight":district.daylight.daylight,"rain":district.daylight.rain}
+	if play:
+		frames[name].cars=play.traffic.cars.values().filter(func(c):return c.has("node")).size()
+		frames[name].pedestrians=play.walkers.visible.size()
 	if not config.render:return
 	await RenderingServer.frame_post_draw
 	var path:String=config.out.path_join(district.region+"-"+name+".png")
@@ -56,12 +74,26 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 # An active house can still be behind the camera or another building.
 func counts(p:Vector2) -> Dictionary:
 	var result:={"50m":0,"100m":0,"185m":0,"300m":0,"500m":0,"active":0,"with_geometry":0}
+	var distant:={}
+	for layer in [district.skyline,district.low_roofs]:
+		for page in layer.live.values():
+			if not page.batch.is_visible_in_tree():continue
+			for i in page.shown:
+				distant[page.ids[page.order[i]]]=true
+	result["distant_houses"]=0
+	result["distant_towers"]=0
 	for lot:Dictionary in district.project.ordinary:
 		if lot.model=="plot":continue
 		var r:=p.distance_to(Vector2(lot.centerX,lot.centerZ))
 		if r>500.:continue
 		result["500m"]+=1
-		if r<=300.:result["300m"]+=1
+		if r<=300.:
+			result["300m"]+=1
+			if district.active.has(lot.id)==distant.has(lot.id):
+				failed=true
+				push_error(district.region+" missing or doubled residence "+str(lot.id)+" "+str(lot.model))
+			elif distant.has(lot.id):
+				result["distant_towers" if lot.get("tower",false) else "distant_houses"]+=1
 		if r>185.:continue
 		result["185m"]+=1
 		if r<=100.:result["100m"]+=1
@@ -110,6 +142,120 @@ func street_view(p:Vector2,forward:Vector2) -> Array[Vector2]:
 			if best>=12:return [sidewalk,target]
 	return [sidewalk,target]
 
+func light(time:String,rain:=0.) -> void:
+	district.clock={"localTime":time,"weather":{"cloud":.27 if not rain else .85,"rain":rain}}
+	district.daylight._sample(district.clock)
+	district.ground.lighting.sync_sun()
+	district.dining.weather.update(district.dining,district.clock)
+	district.dining.interiors.service({"shift":{"service":district.clock,"lightLevel":district.dining.light_level}})
+	if play:play.walkers.sync({"serverTime":int(play.traffic.time*1000.),"clock":district.clock})
+
+func walk_tokyo(phase:String) -> void:
+	var routes:=preload("res://scripts/city_walk_routes.gd").new()
+	routes.network(district.ground,Vector2(353.55,7820.83),150.)
+	var gates:=[]
+	var homes:Array[Dictionary]=[]
+	for address:String in ["6 Takada Station Avenue","18 Haruno Crossing Way"]:
+		for lot:Dictionary in district.project.ordinary:
+			if lot.address!=address:continue
+			gates.append(routes.gate(routes.home_path(lot)[-1]))
+			homes.append(lot)
+			break
+	assert(gates.size()==2 and gates.min()>=0)
+	var path:=routes.graph.get_point_path(gates[0],gates[1])
+	assert(path.size()>2)
+	if phase=="rain":path.reverse()
+	district.stream(path[0])
+	district.gallery=district.ground.height_at(path[0])
+	var length:=await follow(path)
+	assert(length>0. and length<75.,"Missing near-side crossing on the Takada junction")
+	print("Tokyo public walk ",phase," ",snappedf(length,.1)," m, ",path.size()," waypoints")
+	if phase=="rain":return
+	var lot:Dictionary=homes[1]
+	var block:Neighborhood.Block=district.active[lot.id]
+	var stair:Neighborhood.Block.Apartment=block.apartments_by_id[lot.id]
+	var course:=PackedVector2Array([path[-1],Terrain.Survey.home_walk(lot),Terrain.Survey.home_porch(lot)])
+	var levels:=4
+	for i in levels:
+		for q:Vector2 in [Vector2(-.77,.85),Vector2(-.77,stair.TURN+.66),Vector2(.77,stair.TURN+.66),Vector2(.77,.85),Vector2(0.,.85)]:
+			course.append(district.flat(block.transform*district.world(stair.point(q.x,q.y))))
+	var height:=block.position.y+levels*stair.Facade.STOREY
+	await follow(course)
+	assert(absf(district.gallery-height)<.02 and stair.end_flight>levels)
+	var look:=district.flat(block.transform*district.world(stair.point(-.77,stair.TURN+.66)))
+	var p:=course[-1]
+	var eyes:=height+Neighborhood.EYE
+	await capture("landing-"+phase,p,look,eyes-district.ground.height_at(p),eyes+.3-district.ground.height_at(look))
+	district.gallery=height
+	course.reverse()
+	await follow(course)
+	assert(absf(district.gallery-district.ground.height_at(path[-1]))<.03)
+
+func follow(path:PackedVector2Array) -> float:
+	var p:=path[0]
+	var length:=0.
+	var ticks:=0
+	for i in range(1,path.size()):
+		var target:=path[i]
+		var stops:=0
+		while p.distance_to(target)>.01:
+			var direction:=p.direction_to(target)
+			var next:=district.walk(p,p.move_toward(target,.18)-p)
+			if next.distance_to(target)>=p.distance_to(target)-.005:
+				stops+=1
+				if stops>120:
+					failed=true
+					push_error("Blocked Tokyo sidewalk at "+str(p)+" toward "+str(target))
+					return -1.
+			else:stops=0
+			length+=next.distance_to(p)
+			p=next
+			play.player=p
+			camera.position=district.world(p,district.gallery+Neighborhood.EYE)
+			camera.look_at(district.world(p+direction,district.gallery+Neighborhood.EYE))
+			play.aim=camera.rotation.y
+			district.stream(p,false,true)
+			play.traffic.tick(.05)
+			play.walkers.step(.05)
+			district.tick(p,.05,camera)
+			ticks+=1
+			if ticks%3==0:await process_frame
+	print("Travelled ",snappedf(length,.1)," m in ",ticks," movement steps")
+	return length
+
+func matched(id:String,sites:Array) -> void:
+	var location:=Vector2(sites[0].x,sites[0].z)
+	var forward:=Vector2.UP.rotated(-sites[0].yaw)
+	var street:=street_view(location,forward)
+	var overhead:=Vector2(353.55,7820.83) if id=="jp-kanto" else location
+	for phase:String in ["day","night"]:
+		light("15:30" if phase=="day" else "21:00")
+		await capture("street-"+phase,street[0],street[1],Neighborhood.EYE,8.)
+		await capture("overhead-"+phase,overhead,overhead+Vector2.UP*.1,215.,0.)
+		await capture("roofs-"+phase,overhead+Vector2(-32.,-42.),overhead+Vector2(24.,42.),85.,13.)
+		if id=="jp-kanto":
+			await capture("takada-"+phase,Vector2(335.52,7802.261),Vector2(350.521,7799.267),Neighborhood.EYE,2.6)
+			if play:await walk_tokyo(phase)
+			await capture("haruno-"+phase,Vector2(363.2,7837.7),Vector2(370.5,7846.25),Neighborhood.EYE,2.5)
+			await capture("crossing-"+phase,Vector2(343.7,7823.2),Vector2(380.,7836.),Neighborhood.EYE,5.)
+			await capture("upper-"+phase,Vector2(368.,7844.),Vector2(334.,7802.),14.4,4.)
+		elif id=="us-gulf-coast":
+			await capture("danneel-"+phase,Vector2(2596.,6678.6),Vector2(2602.,6666.),Neighborhood.EYE,2.5)
+		elif id=="fr-provence":
+			for site:Dictionary in sites.slice(1):
+				var p:=Vector2(site.x,site.z)
+				var f:=Vector2.UP.rotated(-site.yaw)
+				await capture(site.type+"-"+phase,p-f*10.,p+f*4.+f.orthogonal()*3.,Neighborhood.EYE,2.)
+	light("18:18",.78)
+	if id=="jp-kanto" and play:await walk_tokyo("rain")
+	await capture("wet-dusk",street[0],street[1],Neighborhood.EYE,8.)
+	for key:String in frames:
+		if not key.ends_with("-day"):continue
+		var other:Dictionary=frames[key.replace("-day","-night")]
+		var frame:Dictionary=frames[key]
+		assert(frame.camera==other.camera and frame.look_at==other.look_at)
+		assert(frame.daylight>.99 and other.daylight<.01)
+
 func sample(id:String,houses:Dictionary) -> void:
 	var project:=read(id+".city")
 	if project.revision!=config.revision:
@@ -121,20 +267,47 @@ func sample(id:String,houses:Dictionary) -> void:
 	var f:=Vector2.UP.rotated(-project.spawn.yaw)
 	var tangent:=f.orthogonal()
 	frames={}
-	district=Neighborhood.new()
-	view.add_child(district)
-	camera=Camera3D.new()
-	district.add_child(camera)
-	camera.near=.035
-	camera.far=1300.
-	camera.current=true
-	district.clock={"localTime":"15:30","weather":{"cloud":.27}}
-	district.configure(project,trip,houses,Terrain.new(),Venue.plan(trip))
-	camera.environment=district.exterior
-	district.open_restaurant()
+	var clock:={"localTime":"15:30","weather":{"cloud":.27}}
+	if config.get("activity"):
+		play=Play.new()
+		root.add_child(play)
+		play.set_process(false)
+		play.setup(root,id,{},"review")
+		play.marker.hide()
+		play.player=p
+		play.build_district({"project":project,"trip":trip,"houses":houses,"clock":clock,"revision":config.revision})
+		view=play.view
+		district=play.district
+		camera=play.camera
+		district.stream(p)
+		play.build_activity({})
+		play.traffic.sync_time(1720000000000)
+	else:
+		district=Neighborhood.new()
+		view.add_child(district)
+		camera=Camera3D.new()
+		district.add_child(camera)
+		camera.near=.035
+		camera.far=1300.
+		camera.current=true
+		district.clock=clock
+		district.configure(project,trip,houses,Terrain.new(),Venue.plan(trip))
+		camera.environment=district.exterior
+		district.open_restaurant()
 	await capture("spawn",p,p+f)
 	var stock:=counts(p)
 	print(id," ",p," ",stock)
+	if config.get("pairs"):
+		await matched(id,project.sites)
+	else:await survey_views(id,project.sites,p,f,tangent)
+	report(id,project.sites,stock)
+	if play:
+		play.free()
+		play=null
+	else:district.free()
+	await process_frame
+
+func survey_views(id:String,sites:Array,p:Vector2,f:Vector2,tangent:Vector2) -> void:
 	await capture("entrance",p-f*9.,p+f*6.+tangent*3.5,Neighborhood.EYE,3.)
 	await capture("street",p,p+tangent*30.+f*2.)
 	# Preserve both of the original Tokyo study poses while the local
@@ -144,7 +317,7 @@ func sample(id:String,houses:Dictionary) -> void:
 	if id=="jp-kanto":
 		await capture("comparison",Vector2(335.52,7802.261),Vector2(350.521,7799.267),Neighborhood.EYE,2.)
 	var street:Array[Vector2]=[]
-	for site:Dictionary in project.sites:
+	for site:Dictionary in sites:
 		var location:=Vector2(site.x,site.z)
 		var forward:=Vector2.UP.rotated(-site.yaw)
 		var along:=forward.orthogonal()
@@ -156,10 +329,10 @@ func sample(id:String,houses:Dictionary) -> void:
 		else:
 			await capture(site.type,location,location+along*15.+forward*2.)
 			await capture(site.type+"-house",location-forward*7.,location+forward*8.+along*3.,Neighborhood.EYE,2.)
-	var dusk:={"localTime":"18:28","weather":{"cloud":.24}}
-	district.daylight._sample(dusk)
-	district.ground.lighting.sync_sun()
+	light("18:28")
 	await capture("night",street[0],street[1],Neighborhood.EYE,8.)
+
+func report(id:String,sites:Array,stock:Dictionary) -> void:
 	var file:=FileAccess.open(config.out.path_join(id+".json"),FileAccess.WRITE)
 	if not file:
 		failed=true
@@ -167,20 +340,20 @@ func sample(id:String,houses:Dictionary) -> void:
 	else:
 		file.store_string(JSON.stringify({"region":id,"revision":config.revision,"clock":district.clock,
 			"preset":config.preset,"rendered":config.render,"viewport":[view.size.x,view.size.y],
-			"residences":stock,"sites":project.sites,"frames":frames},"  "))
-	district.free()
-	await process_frame
+			"residences":stock,"sites":sites,"frames":frames},"  "))
 
 func run() -> void:
 	Video.read_preferences(ConfigFile.new(),root)
 	Video.values.dlss=0
 	Video.preset(config.preset)
 	Video.apply_quality(root)
-	var canvas:=Surface.new()
-	root.add_child(canvas)
-	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	view.own_world_3d=true
-	canvas.mount(view)
+	if not config.get("activity"):
+		var canvas:=Surface.new()
+		root.add_child(canvas)
+		canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		view=SubViewport.new()
+		view.own_world_3d=true
+		canvas.mount(view)
 	var houses:=read("houses.json")
 	for id:String in config.ids:await sample(id,houses)
 	print("Checked ",config.ids.size()," streets on ",config.revision)

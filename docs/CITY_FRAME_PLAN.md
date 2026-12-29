@@ -14,12 +14,12 @@ The enclosed left bay displays local crafts behind glass. These are exhibits in 
 
 | Driving exterior sample | Before, box instances | After, box instances |
 | --- | ---: | ---: |
-| 6 Takada Station Avenue, 5 floors | 367 | 324 |
-| 18 Haruno Crossing Way, 19 floors | 759 | 593 |
-| 17 Shiro Way, 20 floors | 863 | 502 |
-| 117 towers within 185 m of Haruno | 58,110 | 45,285 |
+| 6 Takada Station Avenue, 5 floors | 367 | 326 |
+| 18 Haruno Crossing Way, 19 floors | 759 | 598 |
+| 17 Shiro Way, 20 floors | 863 | 504 |
+| 117 towers within 185 m of Haruno | 58,110 | 45,723 |
 
-The last row is a separate neighbourhood total. The same survey and street-only landing policy produced 22.1% fewer instances and retained 1,053 collision shapes. The driving exterior includes two stair flights. The walk-up keeps the entire stair and loads the adjacent flats as the player climbs. Instance counts measure assembly work, not draw calls or FPS.
+The last row is a separate neighbourhood total. The same survey and street-only landing policy produced 21.3% fewer instances and retained 1,053 collision shapes. The driving exterior includes two stair flights. The walk-up keeps the entire stair and loads the adjacent flats as the player climbs. Instance counts measure assembly work, not draw calls or FPS.
 
 ### Streaming and tests
 
@@ -32,7 +32,7 @@ In a headless 4.4.1 run at 17 Shiro Way, 24 samples per path gave the following 
 | On foot | 1,850 | 169 | 1.044 ms | 0.062 ms |
 | Driving | 502 | 174 | 0.522 ms | 0.069 ms |
 
-Large groups of secondary buildings behind the street also use the worker. A relocation of 100 m or more during incremental loading cancels stale work and installs collision within 36 m immediately. The other groups continue in distance order. The skyline check exercises 1,016 instances on 35 footprints, including cancellation, ordinary completion, a synchronous flush and a jump directly onto the block.
+Large groups of secondary buildings behind the street also use the worker. A relocation of 100 m or more during incremental loading cancels stale work and reserves collision for pages within 73 m before uploading their meshes. The survey recentres every 36 m. The other groups continue in distance order. The skyline check exercises 1,081 instances on 35 footprints, including cancellation, ordinary completion, a synchronous flush and a jump directly onto the block.
 
 Across two Tokyo stream checks, 152–153 new frontages had p95 1.201–1.315 ms, p99 1.799–1.832 ms and peaks of 3.047–3.461 ms. Four furnished rooms took 354–370 slices with p95 1.552–1.561 ms and peaks of 4.303–4.484 ms. Both walk-up peaks already exceed the whole 4.17 ms frame target. See [restaurant arrivals](performance/MULTITHREADING.md#current-city-route) for separate first-host, plate and return costs.
 
@@ -45,7 +45,7 @@ With server data built and `GODOT` set to the client executable, use the followi
 
 Both the 4.4.1 stable and 4.8 development engines passed the frontage, skyline, lateral and dining checks headlessly. A separate Windows Desktop data export from an isolated copy passed the frontage and skyline checks via `--main-pack`. Repeat the artwork check with `node tools/three/check-tokyo-frontage.mjs --pack=path/to/client.pck`. The exporter regenerated missing local script UIDs from cache. The project verification suite passed 1,647 tests.
 
-**Remaining visual check.** Walk the two Tokyo frontages in both directions at dusk and in rain, then turn onto the side street. Watch the same windows as the street replaces the skyline. Inspect sign contrast, reflected light, shadows, awning clearance, stair sightlines and the view from an upper flat. Repeat the abrupt turn, vehicle exit and restaurant return in a rendered client with traffic. The checks above cannot establish the final image, frame pacing or multiplayer visibility.
+See the [packaged day and night review](performance/CITY_STREETS.md) for the two frontages, the corrected walking route and the overhead comparison. The [first-entry measurements](performance/HOME_ENTRY.md) cover furnished rooms and stair reversals. The [upstairs shift](performance/UPSTAIRS_SERVICE.md) covers guest and staff movement.
 
 ## Build 43.1 measured baseline
 

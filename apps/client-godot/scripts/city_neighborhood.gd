@@ -12,6 +12,7 @@ var traffic
 var parcels=preload("res://scripts/city_properties.gd").new()
 var copses=preload("res://scripts/city_groves.gd").new()
 var skyline=preload("res://scripts/city_skyline.gd").new()
+var low_roofs=preload("res://scripts/city_skyline.gd").new(true)
 var infill_cache:={}
 var blocks=preload("res://scripts/city_block_interiors.gd").new()
 var origins:={}
@@ -36,6 +37,8 @@ var cafe:Block
 var shop:Block.Shop
 var host:Transform2D
 var dining:Room
+var venue_programs:={}
+var retiring:Room
 var solver:=preload("res://scripts/movement.gd").new()
 var apartment:Block
 var carpark:Block
@@ -67,6 +70,7 @@ func daylight_setup() -> void:
 	paint.shader=preload("res://scripts/commute_surface.gdshader")
 	if region.begins_with("jp-"):
 		paint.set_shader_parameter("street_exhibits",load("res://assets/objects/tokyo-displays.svg"))
+		paint.set_shader_parameter("street_blades",load("res://assets/objects/tokyo-blades.svg"))
 	Preparation.Surfaces.bind(paint)
 	paint.set_shader_parameter("sun",daylight.sun)
 	paint.set_shader_parameter("horizon",daylight.horizon)
@@ -97,6 +101,7 @@ func configure(data:Dictionary,itinerary:Dictionary,catalogue:Dictionary,terrain
 	ground.install_sun(paint,daylight,sun)
 	for lot:Dictionary in project.ordinary:
 		if lot.get("tower",false):skyline.index(lot)
+		elif data.has("revision") and lot.model in ["house","studio"]:low_roofs.index(lot)
 		if lot.id==trip.unit.id:continue
 		var key:=Vector2i(floori(lot.x/160.),floori(lot.z/160.))
 		if not origins.has(key):origins[key]=[]
@@ -144,7 +149,9 @@ func _mount_venue() -> void:
 	shop=cafe.shops[plan.restaurant.id]
 
 func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null) -> void:
-	if is_instance_valid(dining):dining.queue_free()
+	if is_instance_valid(dining):
+		if prepared:_retire(dining)
+		else:dining.queue_free()
 	for block in [cafe,carpark]:
 		buildings.erase(block)
 		block.queue_free()
@@ -153,6 +160,45 @@ func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null) -> 
 	host=Transform2D.IDENTITY
 	_mount_venue()
 	open_restaurant(prepared)
+
+# The pavement, solver and observer swap together. Disposing 100 skeletons
+# in the same frame as that swap can take longer than building the room.
+# Keep one hidden, inactive branch at most. It is still parented here so
+# an interrupted trip or application exit releases the whole branch.
+func _retire(old:Room) -> void:
+	if is_instance_valid(retiring):retiring.queue_free()
+	retiring=old
+	old.process_mode=PROCESS_MODE_DISABLED
+	old.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	old.room.hide()
+	old.remove_from_group("room_lights")
+	old.remove_from_group("scaled_views")
+	if not get_tree().process_frame.is_connected(_drain_room):
+		get_tree().process_frame.connect(_drain_room)
+
+func _drain_room() -> void:
+	var start:=Time.get_ticks_usec()
+	while is_instance_valid(retiring):
+		var parent:Node3D=retiring.room
+		# Preserve the camera, environment and render controller through
+		# _exit_tree, including the hardware lighting shutdown hook.
+		if parent.get_child_count() and parent.get_child(-1)==retiring.renderer:parent=retiring.dressing
+		if parent.get_child_count()==0:
+			retiring.queue_free()
+			retiring=null
+			break
+		var child:=parent.get_child(-1)
+		# Large fixture and floor batches are independent of their siblings.
+		# A person, including the rig and all attachments, retires as a unit.
+		if child.name=="FloorTiles" and child.get_child_count():child=child.get_child(-1)
+		child.free()
+		if Time.get_ticks_usec()-start>=680:break
+	Room.Hitches.record(&"room_retire",start)
+	if not is_instance_valid(retiring):get_tree().process_frame.disconnect(_drain_room)
+
+func _exit_tree() -> void:
+	if get_tree().process_frame.is_connected(_drain_room):
+		get_tree().process_frame.disconnect(_drain_room)
 
 func sync_homes(list:Array,player:=Vector2.INF) -> void:
 	parcels.sync_homes(self,list,player)
@@ -203,10 +249,13 @@ func plant(lot:Dictionary) -> Block:
 # see, approach and use the existing restaurant. Only the final handoff
 # changes the surveyed lot, collision, host position and active World3D.
 func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
+	var start:=Time.get_ticks_usec()
 	var next:=Room.new()
 	# Reuse neutral meshes and unpainted templates, never identities,
 	# skeletons, in-flight worker state or scene nodes from the old venue.
 	if is_instance_valid(dining):
+		next.supply_index=dining.supply_index.duplicate()
+		next.supply_goods=dining.supply_goods.duplicate()
 		next.diners.outfits.meshes=dining.diners.outfits.meshes.duplicate()
 		next.diners.outfits.separates=dining.diners.outfits.separates.duplicate()
 		# The bounded serving cache keys include recipe, modifiers, cooking
@@ -222,14 +271,20 @@ func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
 	next.process_mode=PROCESS_MODE_DISABLED
 	next.hide()
 	add_child(next)
+	next.library.relief.share_programs(venue_programs)
 	if is_instance_valid(dining):next.renderer.wardrobe_templates=dining.renderer.wardrobe_templates.duplicate()
+	# A suspended target otherwise inherits the default no-AA scenario.
+	# Compile the street's sample count as each mesh joins the private room.
+	next.viewport_3d.msaa_3d=get_viewport().msaa_3d
 	next.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	next.viewport_3d.size=Vector2i(2,2)
 	next.eye_level(true)
 	next.light_level=int(data.get("lightLevel",2))
 	next.load_supplies()
+	start=Room.Hitches.record(&"venue_node",start)
 	if data.layout.has("site"):next.scenery._paint=paint
 	next.stage(data.layout,data.restaurant,incremental)
+	Room.Hitches.record(&"venue_stage",start)
 	return next
 
 func open_restaurant(prepared:Room=null) -> void:
@@ -389,6 +444,7 @@ func stream(at:Vector2,riding:=false,incremental:=false) -> void:
 		ground.refresh(at,rolling or incremental)
 		parcels.stream(self,at,rolling,incremental)
 		skyline.stream(self,at,rolling or incremental,parcels.shell_revision)
+		low_roofs.stream(self,at,rolling or incremental,parcels.shell_revision)
 		blocks.stream(self,at,rolling or incremental)
 		copses.stream(self,at,rolling or incremental)
 		return

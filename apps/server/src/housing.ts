@@ -482,15 +482,17 @@ function deedPlan(layout:HomeLayout){
   return plan;
 }
 
-// Only the exact, unedited layouts shipped with the original street
+// Only the exact, unedited layouts shipped with the earlier street
 // catalogue qualify. A moved chair, stored fixture, changed switch or
 // painted panel makes a home ineligible. Preserve all IDs used by beds,
 // cabinets and wardrobes, and do not repack the resident's inventory.
 export function retrofitStockHomes(db:Database){
-  if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES ('fitted_kitchens_v1','1')").run().changes)return;
+  if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES ('fitted_kitchens_v2','1')").run().changes)return;
   const stock=new Map<string,()=>HomeLayout>([
     ["016a77431f776a8269f30ba193aa7d49def5e89fc9ccb32a9a01c509396db968",familyPlan],
     ["f49998479ef19708fbe35fac1cbbb8b5e596809f396cd0246cf8ee6f01c9606f",()=>deedPlan(cityHouses.studio.layout)],
+    // The first fitted studio had cooking appliances but no serving surface.
+    ["0b910501e5fd1c576880d388d99525f697da2ae7e5f19985aca97f450e150df6",()=>deedPlan(cityHouses.studio.layout)],
     ["94b3fc2fc5b23291bf7669613af13f1f025b4cb672ec649bd9f12f4aadfc9c26",()=>deedPlan(cityHouses.cottage.layout)],
     ["09fb33f95844d6ef1688356c6484155c8cc746dac4ecb703643946e1cb23f796",()=>deedPlan(cityHouses.terrace.layout)],
     ["bf6943befdfd478fa84ad1c9d98f2419327445a641c70f3a4d763db063a85982",()=>deedPlan(cityHouses.manors[0]!.layout)],

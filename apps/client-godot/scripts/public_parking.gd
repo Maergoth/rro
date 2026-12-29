@@ -161,7 +161,11 @@ static func build(block,place:Dictionary) -> void:
 	for i in on_site(place):
 		var bay:=slot(place,i)
 		row.center=Vector2(bay.x,bay.z)
-		row.out=(entrance(bay)-row.center).normalized()
+		# Real-world service lots can lie anywhere between the legacy
+		# grid lines. Both aisles open away from the shop on their pad.
+		if place.kind in ["fuel","clinic"]:
+			row.out=Vector2(signf(bay.x-place.x),0.)
+		else:row.out=(entrance(bay)-row.center).normalized()
 		row.side=Vector2(0.,-place.facing) if row.out.x else Vector2(1. if fposmod(place.x,40.)<20. else -1.,0.)
 		var row_start:=i%4==0 if place.kind=="parking" else i%(2 if place.kind=="restaurant" else 3)==0
 		var taken:=bool(int(place.get("takenBays",0))&(1<<i))
@@ -188,7 +192,9 @@ static func build(block,place:Dictionary) -> void:
 		row.box(-2.65,2.48,-1.48,.27,.085,.86,INK)
 		row.box(-2.569,2.43,-1.48,.086,.028,.68,"ffda81"+Tag.LAMP)
 		var post:=row.at(-2.579,-1.48)
-		Letters.label_3d(block,Vector3(post.x,1.965,post.y),bay.yaw+PI,"P",WHITE,.62,.59)
+		# A driver's parking yaw can point either way. Face the lettering
+		# along the lit side of the actual sign, toward the open aisle.
+		Letters.label_3d(block,Vector3(post.x,1.965,post.y),atan2(row.out.x,row.out.y),"P",WHITE,.62,.59)
 	if place.kind=="parking":court(block,place)
 
 static func court(block,place:Dictionary) -> void:

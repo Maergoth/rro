@@ -24,7 +24,7 @@ The server uses the driver’s verified position, damage and vehicle for the who
 
 The client builds circuits as nearby streets come into view. Circuit distance weights the number of homes beside the route when estimating demand. The same route stays populated across dense blocks and open country. A shared timestamp, local time and region seed determine starting positions and vehicle choices. A circuit starts from its lowest lane ID so clients can approach from opposite directions and still place a car at the same point. Only nearby cars become active. The client decodes the production models on workers and applies the same tyre contact, paint, wheel and brake-light conventions as the player's car.
 
-Drivers yield locally to pedestrians, other traffic and reported vehicles. A pedestrian can check approaching cars before crossing. Parking and actual player poses remain server-controlled. Passing vehicles do not reserve spaces, move money or generate network updates. Two clients can see different braking or queue positions after local obstacles.
+Drivers yield locally to pedestrians, other traffic and reported vehicles. A pedestrian checks for approaching cars before crossing. Nearby walkers and incoming traffic respect the footprint of another player's car as soon as its presence arrives, even while its mesh loads. A stopped vehicle uses its reported position and heading for clearance while the model eases into place. Moving vehicles use their visible interpolated pose. Parking and player poses remain server-controlled. Passing vehicles do not reserve spaces, move money or generate network updates.
 
 ## Local schedules
 
@@ -48,8 +48,24 @@ After producing all surveys with `node tools/three/city-parcels.mjs`, run `node 
 
 The separate headless journey passed in all 13 regions. It walks from an upstairs apartment to a parked car and the host stand, then steers from the actual driveway to the street. The driver visits the manor, drives to the coast, walks to the water and returns to the same bay and apartment. The journey uses the vehicle controller and building collision geometry. Passing traffic is tested separately.
 
-`node tools/three/check-city-walkers.mjs` exercised 62 restaurant approaches, 17 local visits, 62 crossings and 77 daily commutes across all 13 regions. The schedule checks cover the local clock, shifting demand, repeat identities, departure and return, crossing delays and absence from the street while working.
+### December 29, 2026 · Staff travel and stopped drivers
+
+`node tools/three/check-city-walkers.mjs` exercised 65 restaurant approaches, 46 local visits, 76 crossings and 82 daily commutes in 13 regions. The test opens a temporary service at each venue. It checks each commuter's name and role against its public shift roster, then checks the street for duplicates when that worker is on duty. Two copies of the street controllers compared 24 carpool queues and 51 pedestrian waits on mapped crossings. The remaining seven walking trips had no qualifying crossing. Before the fix, a bystander could see a person walk through the driver's car or a carpool spawn on top of it.
+
+Three samples had no carpools. The eligibility check used all 96 nearby homes per restaurant at 1.42 m/s to distinguish the selected staff trips from the wider street network. A separate check tried every pairing of eligible stops along the sampled staff paths.
+
+| Region | Walking trips | Other eligible routes out of 96 | Reason the crew walked |
+| --- | ---: | ---: | --- |
+| Northwest England | 6 | 17 | No pair of usable stops met the loop and minimum distance rules. |
+| Gulf Coast | 6 | 34 | One trip had no qualifying pair. The other five saved at most 17.8 seconds in the slower direction, below the 18 second threshold. |
+| Mid-Atlantic | 8 | 12 | No pair of usable stops met the loop and minimum distance rules. |
+
+The schedule still chooses homes independently of transport. The diagnostic left pickup spacing, safety clearances, the 1,550 metre loop cap and the time requirement intact.
+
+`node tools/three/check-city-commuters.mjs` runs two separate headless Godot clients against a temporary in-memory HTTP server. The driver and pedestrian sign in separately. Each reconstructs the Tokyo roster and commute from the survey and the same test clock. A stopped driver holds cook Inés Singh's carpool and a second car for 1.5 seconds. Both clients track the queue until the cook exits and walks from the curb to the host. In the initial single-car test, smoothing the reported stop on the observer produced a 0.505 metre difference and a 0.10 second delay. After the fix the two-car test agreed to within a millimetre through 674 samples at 50 ms intervals, including the same 3.70 second arrival delay on both clients. The test synchronizes receipt of street reports. Packet delay, different frame rates and late joins can still change locally simulated traffic.
+
+Additional checks passed on 801,946 directed lanes, 6,336 comparisons against exhaustive traffic gaps, the regional passenger ride and 15 ride, guest parking and public room server tests.
 
 `node tools/three/check-city-client.mjs --flood` drives through a mapped water edge on an isolated server. A confirmed flood returns the player and damaged vehicle to a free space at a nearby Relay. The server checks also retry the same incident after a lost response and verify a single charge.
 
-Rendered views and real two-client observation are still open. Check dusk and rain, tyre contact on grades, curb clearance, an occupied crossing, the front door after shift change and the return drive after another player takes a bay.
+Rendered observation on two installed clients remains open. Check dusk and rain, tyre contact on grades, curb clearance, an occupied crossing, the front door after shift change and the return drive after another player takes a bay.

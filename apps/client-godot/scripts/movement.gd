@@ -116,6 +116,11 @@ static func queue_walk(entry:Dictionary,points:Array,stamp:int) -> void:
 	var seconds:=clampf((stamp-last)*.001,.1,1.) if stamp>last else 1.
 	entry.walk_speed=clampf(distance/(seconds+.08),.05,3.)
 
+# A route can start partway through a step. The closest graph node is
+# still ahead when it marks the transition between slope and level floor.
+static func landing_turn(start:Vector3,corner:Vector3,next:Vector3) -> bool:
+	return not is_equal_approx(start.y,corner.y) and is_equal_approx(corner.y,next.y)
+
 # Public street snapshots omit the employee's movement history. Split the
 # interpolated footprint at each landing once per packet, so even a single
 # step spanning a whole flight follows both flat sections and the ramp.

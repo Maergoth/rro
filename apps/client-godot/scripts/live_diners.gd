@@ -5,6 +5,7 @@ const UI:=preload("res://scripts/atlas_ui.gd")
 const TRAINING_GOLD:=Color("ffd184")
 const Paper=preload("res://scripts/dining_paper.gd")
 const Glass=preload("res://scripts/table_glass.gd")
+const Walk=preload("res://scripts/movement.gd")
 const Idle=preload("res://scripts/standing_idle.gd")
 const Turn=preload("res://scripts/character_turn.gd")
 const MEAL_PHASES:=["server-two-bite-check","server-dessert-check-read","server-split-payment","host-busser-reset-sequence","last-request"]
@@ -288,7 +289,7 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	var party:=identity.get_base_dir()
 	var pair:=absi(hash(party+"/"+str(number & ~1)))
 	var g:={"actor":actor,"style":style,"panels":panels,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
-		"identity":identity,"party":party,"neighbor":party+"/"+str(number ^ 1),"pair_seed":pair,
+		"identity":identity,"display_name":view.appearance.visitor_name(identity),"party":party,"neighbor":party+"/"+str(number ^ 1),"pair_seed":pair,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
 		"plate":null,"cup":null,"wait":Vector3.ZERO,"trainer":trainer}
 	if special:_visitor_tag(view,g)
@@ -307,6 +308,7 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 	if approach and g.actor.position.z>=street.z-.9:outside=true
 	if g.actor.position.y>.05:outside=false
 	if outside:origin=door
+	var corner:=_center(origin)
 	var path:Array[Vector3]=[]
 	if behind>=0:
 		g.follow_goal=goal
@@ -331,6 +333,10 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 		if approach:path=approach+path
 		path.push_front(line_head)
 		path.push_front(street)
+	elif path and Walk.landing_turn(g.actor.position,corner,path[0]):
+		# A host changing course can redirect us just before a landing.
+		# Keep the edge in the walk and in the history used for departure.
+		path.push_front(corner)
 	g.path=path
 
 func _book(view,g: Dictionary,table: String) -> void:

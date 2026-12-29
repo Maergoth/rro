@@ -10,6 +10,10 @@ var workers:Array=[]
 var uniform:Outfit
 var base:Outfit
 var preparing:=[]
+var fitting
+var pieces:PackedStringArray
+var fitted_parts:=0
+var paints:=[]
 var staff_turn:=false
 var frame:=-1
 
@@ -28,6 +32,9 @@ func refresh(data:Dictionary) -> void:
 	if guests or workers:pending=data
 	if not guests or workers:base=null
 	if uniform and (not workers or preparing!=workers[0]):
+		if is_instance_valid(fitting):fitting.free()
+		paints.clear()
+		fitting=null
 		uniform=null
 		preparing=[]
 
@@ -65,17 +72,42 @@ func _guest(view,until:int) -> bool:
 	view.diners.sync(view,pending,Callable(),row[0])
 	return true
 
-func _worker(view) -> void:
+func _worker(view,until:int) -> void:
 	if not uniform:
 		preparing=workers[0]
 		var look:Dictionary=view.appearance.employee(preparing[0],preparing[1])
-		uniform=Outfit.new(view.wardrobe.outfit(look))
+		pieces=view.wardrobe.outfit(look)
+		fitted_parts=0
+		uniform=Outfit.new(pieces)
 		uniform.prefetch(view.renderer)
 	if not uniform.advance(view.renderer):return
-	workers.pop_front()
 	var start:=Time.get_ticks_usec()
-	view.coworkers.sync(view,pending,Callable(),preparing[0])
+	_fit_worker(view,until)
+	# Keep overrides alive while unbound panels are waiting for the rig,
+	# including through interrupted cleanup in the headless renderer.
+	if fitting:paints.append_array(view.renderer.contours)
+	else:paints.clear()
+	view.renderer.contours.clear()
 	preload("res://scripts/frame_hitches.gd").record(&"crew_spawn",start)
+
+func _fit_worker(view,until:int) -> void:
+	# Templates share geometry. Each employee still has to attach clothes
+	# to a private skeleton. Keep it hidden until the whole uniform fits.
+	if not fitting:
+		fitting=view.wardrobe.new()
+		fitting.hide()
+		view.room.add_child(fitting)
+		fitting.setup(view.renderer.load_art)
+		if until and Time.get_ticks_usec()>=until:return
+	while fitted_parts<pieces.size():
+		var id:=pieces[fitted_parts]
+		if id!="person":fitting.cache_part(id)
+		fitted_parts+=1
+		if until and Time.get_ticks_usec()>=until:return
+	workers.pop_front()
+	view.coworkers.sync(view,pending,Callable(),preparing[0],fitting)
+	if not fitting.visible:fitting.free()
+	fitting=null
 	if view.equipment.mop_worker:view.equipment.sync(view,pending,view.mirrors.viewer_id)
 	uniform=null
 	preparing=[]
@@ -96,6 +128,6 @@ func advance_one(view,until:int) -> void:
 	if guests and (not workers or not staff_turn) and _guest(view,until):
 		staff_turn=true
 	elif workers and (not guests or staff_turn or Time.get_ticks_usec()<until):
-		_worker(view)
+		_worker(view,until)
 		staff_turn=false
 	if not guests and not workers:pending={}

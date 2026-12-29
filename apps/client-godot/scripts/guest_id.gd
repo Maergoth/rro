@@ -105,7 +105,10 @@ func inspect(game,info:Dictionary,result:Dictionary={}) -> void:
 	var look:=Reaction.guest_style(host,party,index+1) if host else {}
 	if look.is_empty():look=Appearance.visitor(key,index)
 	var photo_key:String=card.photoKey
-	var photo:=look if photo_key==key else Appearance.visitor(photo_key,int(photo_key.get_slice("/",photo_key.get_slice_count("/")-1)))
+	var photo_index:=int(photo_key.get_file())
+	var player:=Reaction.seated_player(host.latest_snapshot,party,photo_index+1) if host else {}
+	var photo:=look if photo_key==key else Appearance.account(player) if player else Appearance.visitor(photo_key,photo_index)
+	var printed:String=player.get("name",Appearance.visitor_name(photo_key))
 	UI.text(desk,Rect2(24,12,210,44),"Seat %d"%(index+1),24,UI.PAPER,760,0,true)
 	UI.text(desk,Rect2(235,12,425,44),"Today   "+_date(card.today)+"      •      Ages 21+",18,UI.MINT,680)
 	var surround:=Panel.new()
@@ -116,7 +119,7 @@ func inspect(game,info:Dictionary,result:Dictionary={}) -> void:
 	paper.name="Credential"
 	paper.add_theme_stylebox_override("panel",UI.box(Color("fff1d0"),Color("ffdc91"),17,2))
 	UI.place(desk,paper,Rect2(256,69,525,267))
-	UI.text(paper,Rect2(19,6,380,44),"Service District",27,SEA,820,0,true)
+	UI.text(paper,Rect2(19,6,340,44),printed,25,SEA,820,0,true)
 	UI.text(paper,Rect2(366,9,140,40),"PHOTO ID",16,SEA,850,HORIZONTAL_ALIGNMENT_RIGHT,false,2)
 	UI.block(paper,Rect2(0,53,525,5),SEA)
 	UI.block(paper,Rect2(19,73,148,175),Color("a3c9c5"))

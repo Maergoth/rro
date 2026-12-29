@@ -3,9 +3,12 @@ extends RefCounted
 ## and no interiors, lights, collision, or per-building scene nodes.
 const Tower=preload("res://scripts/city_tower.gd")
 const Roof=preload("res://scripts/city_tower_roof.gd")
+const Paint=preload("res://scripts/exterior_art.gd").PALETTE
+const CAPS:=["gable","hip","flat","shed","mansard"]
 const PAGE:=320.
 const STEP:=64.
 const RANGE:=650.
+const LOW_RANGE:=390.
 const REACH:=RANGE+45.+STEP+10. # Shader cutoff, refresh interval and footprint.
 const NEAR:=185.+42.+STEP+10. # Include the shell streamer's retirement margin.
 var cells:={}
@@ -17,6 +20,15 @@ var shell:=BoxMesh.new()
 var material:=ShaderMaterial.new()
 var sun:=Vector3.INF
 var weather:=Vector3.INF
+var low:bool
+var pitch:=PAGE
+var reach:=REACH
+
+func _init(houses:=false) -> void:
+	low=houses
+	if low:
+		pitch=160.
+		reach=LOW_RANGE+STEP+45.+10.
 
 class Page:
 	var batch:=MultiMeshInstance3D.new()
@@ -25,11 +37,64 @@ class Page:
 	var poses:Array[Transform3D]=[]
 	var roofs:Array[Transform3D]=[]
 	var colors:Array[Color]=[]
+	var covers:Array[Color]=[]
 	var order:=PackedInt32Array()
 	var shown:=0
 	var stride:=1
 
-	func _init(lots:Array,shell:BoxMesh,material:ShaderMaterial) -> void:
+	func _init(lots:Array,shell:BoxMesh,material:ShaderMaterial,city=null) -> void:
+		var bounds:=_houses(lots,city) if city else _towers(lots)
+		order=PackedInt32Array(range(ids.size()))
+		var mesh:=MultiMesh.new()
+		mesh.transform_format=MultiMesh.TRANSFORM_3D
+		mesh.use_custom_data=true
+		mesh.mesh=shell
+		mesh.instance_count=ids.size()*stride
+		batch.multimesh=mesh
+		batch.custom_aabb=bounds.grow(.01)
+		batch.material_override=material
+		batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+
+	func _houses(lots:Array,city) -> AABB:
+		var bounds:=AABB()
+		stride=2
+		for lot:Dictionary in lots:
+			var unit:Dictionary=city.houses.get(lot.get("homePlan","studio"),city.houses.studio)
+			var tenants:Dictionary=city.parcels.tenants.get(int(lot.lot),{})
+			if tenants:
+				unit=tenants[tenants.keys().min()]
+				# A player-built foundation can contain several buildings or
+				# no building at all. Never show the old stock home in its place.
+				if unit.has("foundation") or unit.snapshot.get("buildSite",false):continue
+			var place:Dictionary=city.parcels.make_place(city,lot,unit,0,false)
+			var size:=Tower.Facade.plot_size(place)
+			var frame:=Tower.Facade.to_street(place,size,0,Tower.Facade.entry_offset(place),place.exterior)
+			if lot.get("lateral",false):
+				frame=Transform3D(Basis(Vector3(0.,0.,-1.),Vector3.UP,Vector3.RIGHT),Vector3.ZERO)*frame
+			frame.origin.y=float(lot.padCm)*.01
+			var rooms:=int(place.get("apartmentStories",place.stories))
+			var height:=Tower.H*rooms+Tower.Facade.FLOOR+.33
+			var extent:=Vector3(size.x*.5,height,size.y*.5)
+			var body:=frame*Transform3D(Basis.from_scale(extent),extent*.5)
+			var box:=body*AABB(-Vector3.ONE*.5,Vector3.ONE)
+			bounds=box if ids.is_empty() else bounds.merge(box)
+			var wall:=Color(Paint.get(place.exterior.get("wallColorId","cream"),"f7e5bd"))
+			if wall.get_luminance()>.83:wall=wall.darkened(.115)
+			var roof:Dictionary=place.exterior.get("roof",{})
+			var cap:=maxi(0,CAPS.find(roof.get("styleId","gable")))
+			var rise:=.33 if cap==2 else 1.43 if cap>=3 else 2.
+			var dimensions:=Vector3(extent.x+.38,rise,extent.z*(6.32/6.))
+			var top:=frame*Transform3D(Basis.from_scale(dimensions),Vector3(extent.x*.5,height+rise*.5-.01,extent.z*.5))
+			bounds=bounds.merge(top*AABB(-Vector3.ONE*.5,Vector3.ONE))
+			ids.append(lot.id)
+			poses.append(body)
+			roofs.append(top)
+			colors.append(Color(wall,64.+rooms))
+			covers.append(Color(Color(Paint.get(roof.get("colorId","slate"),"4b5769")),96.+cap))
+		return bounds
+
+	func _towers(lots:Array) -> AABB:
 		var bounds:=AABB()
 		# A page belongs to one region. Keep one occupancy check per deed
 		# and one draw per page, including the Japanese roof silhouettes.
@@ -75,17 +140,7 @@ class Page:
 				bounds=bounds.merge(AABB(anchor-extent*.5,extent))
 			colors.append(Color(tone,levels))
 		if japanese:stride=2
-		order=PackedInt32Array(range(ids.size()))
-		var mesh:=MultiMesh.new()
-		mesh.transform_format=MultiMesh.TRANSFORM_3D
-		mesh.use_custom_data=true
-		mesh.mesh=shell
-		mesh.instance_count=ids.size()*stride
-		batch.multimesh=mesh
-		batch.custom_aabb=bounds.grow(.01)
-		batch.material_override=material
-		batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		batch.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+		return bounds
 
 	func show_at(mesh:MultiMesh,source:int,target:int) -> void:
 		var i:int=order[source]
@@ -96,9 +151,12 @@ class Page:
 		mesh.set_instance_custom_data(slot,colors[i])
 		if stride==2:
 			mesh.set_instance_transform(slot+1,roofs[i])
-			mesh.set_instance_custom_data(slot+1,Color(colors[i],.5))
+			mesh.set_instance_custom_data(slot+1,covers[i] if covers else Color(colors[i],.5))
 
 	func sync(active:Dictionary) -> void:
+		if ids.is_empty():
+			batch.visible=false
+			return
 		if not near and shown==ids.size():return
 		# The visible prefix is dense. Fill holes from its tail instead of
 		# uploading every subsequent tower when one shell arrives. Walk
@@ -119,13 +177,20 @@ class Page:
 			batch.visible=shown>0
 
 func index(lot:Dictionary) -> void:
-	var key:=Vector2i((Vector2(lot.centerX,lot.centerZ)/PAGE).floor())
+	var key:=Vector2i((Vector2(lot.centerX,lot.centerZ)/pitch).floor())
 	if not cells.has(key):cells[key]=[]
 	cells[key].append(lot)
 
+func invalidate(lot:Dictionary) -> void:
+	var key:=Vector2i((Vector2(lot.centerX,lot.centerZ)/pitch).floor())
+	if live.has(key):
+		live[key].batch.queue_free()
+		live.erase(key)
+		pending.append(key)
+
 func gap(key:Vector2i) -> float:
-	var origin:=Vector2(key)*PAGE
-	return focus.distance_squared_to(focus.clamp(origin,origin+Vector2.ONE*PAGE))
+	var origin:=Vector2(key)*pitch
+	return focus.distance_squared_to(focus.clamp(origin,origin+Vector2.ONE*pitch))
 
 func stream(city,at:Vector2,incremental:bool,shell_revision:=-1) -> void:
 	if cells.is_empty():return
@@ -135,7 +200,10 @@ func stream(city,at:Vector2,incremental:bool,shell_revision:=-1) -> void:
 		sun=lighting.last_sun
 		weather=lighting.last_weather
 		lighting.light.set_weather(material,true)
+		# Haze belongs to the whole street. Shortening the fog range for
+		# cottages alone turns them sky blue next to the apartment roofs.
 		material.set_shader_parameter("visibility_km",minf(RANGE*.001,lerpf(1.03,.53,weather.z)))
+		if low:material.set_shader_parameter("roof_range",LOW_RANGE)
 	var moved:=focus.distance_squared_to(at)
 	# Light, weather and queued pages still advance on a stationary
 	# frame. A raw survey without a revision always checks occupancy.
@@ -146,20 +214,20 @@ func stream(city,at:Vector2,incremental:bool,shell_revision:=-1) -> void:
 		pending.clear()
 		for key:Vector2i in live.keys():
 			var d:=gap(key)
-			if d>REACH*REACH:
+			if d>reach*reach:
 				live[key].batch.queue_free()
 				live.erase(key)
 			else:live[key].near=d<=NEAR*NEAR
-		var lo:=Vector2i(((at-Vector2.ONE*REACH)/PAGE).floor())
-		var hi:=Vector2i(((at+Vector2.ONE*REACH)/PAGE).floor())
+		var lo:=Vector2i(((at-Vector2.ONE*reach)/pitch).floor())
+		var hi:=Vector2i(((at+Vector2.ONE*reach)/pitch).floor())
 		for z in range(lo.y,hi.y+1):
 			for x in range(lo.x,hi.x+1):
 				var key:=Vector2i(x,z)
-				if cells.has(key) and not live.has(key) and gap(key)<=REACH*REACH:pending.append(key)
+				if cells.has(key) and not live.has(key) and gap(key)<=reach*reach:pending.append(key)
 		pending.sort_custom(func(a,b):return gap(a)>gap(b))
 	while not pending.is_empty():
 		var key:Vector2i=pending.pop_back()
-		var page:=Page.new(cells[key],shell,material)
+		var page:=Page.new(cells[key],shell,material,city if low else null)
 		page.near=gap(key)<=NEAR*NEAR
 		city.add_child(page.batch)
 		live[key]=page

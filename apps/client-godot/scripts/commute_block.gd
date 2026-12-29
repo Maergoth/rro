@@ -126,7 +126,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		if place.kind=="dealer":
 			_paint=surface.duplicate() as ShaderMaterial
 			Surfaces.bind(_paint)
-			_paint.set_shader_parameter("showroom",true)
+			_paint.set_shader_parameter("showroom",Vector3(origin.x+20.,origin.y,1.))
 			dealer_lot=Lot.new()
 			add_child(dealer_lot)
 			dealer_lot.build(self,origin+Vector2(20.,0.),place.get("branchName","Motor Row"))

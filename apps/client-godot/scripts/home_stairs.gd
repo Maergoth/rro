@@ -12,6 +12,7 @@ const SWEEP:=TAU-START*2.
 const RADIUS:=.326
 const RUN_IN:=.16
 const RUN_OUT:=1.-RUN_IN
+const FIRST_RISER:=.09
 const LENGTH:=4.05
 const HOME_EYE:=preload("res://scripts/local_walk.gd").EYE
 var lower:=-1
@@ -50,18 +51,58 @@ func turn() -> float:
 	if progress>RUN_OUT:return lerpf(curve,PI,smoothstep(RUN_OUT,1.,progress))
 	return curve
 
-func point() -> Vector2:
-	var center:=Vector2(opening.get_center())
-	var t:=clampf(inverse_lerp(RUN_IN,RUN_OUT,progress),0.,1.)
+static func flight_offset(distance:float,low:Vector2,high:Vector2) -> Vector2:
+	var t:=clampf(inverse_lerp(RUN_IN,RUN_OUT,distance),0.,1.)
 	var angle:=START+SWEEP*t
 	var arc:=Vector2(sin(angle),cos(angle))*(2.*RADIUS)
-	if progress<RUN_IN:return center+low_entry.lerp(arc,progress/RUN_IN)
-	if progress>RUN_OUT:return center+arc.lerp(high_entry,(progress-RUN_OUT)/RUN_IN)
-	return center+arc
+	if distance<RUN_IN:return low.lerp(arc,distance/RUN_IN)
+	if distance>RUN_OUT:return arc.lerp(high,(distance-RUN_OUT)/RUN_IN)
+	return arc
+
+func point() -> Vector2:
+	return Vector2(opening.get_center())+flight_offset(progress,low_entry,high_entry)
 
 static func rise(t:float) -> float:
 	# Smooth continuous walking surface immediately above the tread noses.
-	return clampf(inverse_lerp(.09,.91,t),0.,1.)
+	return clampf(inverse_lerp(FIRST_RISER,1.-FIRST_RISER,t),0.,1.)
+
+# A checkpoint stores the actual feet and height, including on the curved
+# steps. Recover the tangent separately from the player's saved look angle.
+func resume_flight(steps:Rect2i,count:int,at:Vector2,level:float) -> bool:
+	if count<2 or not steps.has_area() or level<-.0001 or level>count-1+.0001:return false
+	var offset:=at-Vector2(steps.get_center())
+	if absf(offset.x)>.74 or offset.y<-.67 or offset.y>=1.32:return false
+	var index:=floori(level)
+	var t:=lerpf(FIRST_RISER,1.-FIRST_RISER,level-index)
+	if absf(level-roundf(level))<.0001:
+		# Both ends have a short flat run. Height alone cannot identify
+		# which flight meets a through landing.
+		var floor_index:=roundi(level)
+		var up:=floor_index==0 or (floor_index<count-1 and offset.x>=0.)
+		index=floor_index if up else floor_index-1
+		t=remap(offset.y,1.5,cos(START)*RADIUS*2.,0.,RUN_IN)
+		if t>FIRST_RISER+.016:return false
+		t=minf(t,FIRST_RISER)
+		if not up:t=1.-t
+	var low:=Vector2(.5,1.5)
+	var high:=Vector2(-.5,1.5)
+	# An approach may start off-centre. Recover its endpoint while there
+	# is still a measurable straight segment, then check the fitted path.
+	var weight:=1.-minf(t,1.-t)/RUN_IN
+	if weight>.015:
+		var correction:=(offset-flight_offset(t,low,high))/weight
+		if t<RUN_IN:low+=correction
+		else:high+=correction
+		var edge:=low if t<RUN_IN else high
+		if absf(edge.x)>.78 or edge.y<1.26 or edge.y>1.65:return false
+	if flight_offset(t,low,high).distance_to(offset)>.025:return false
+	opening=steps
+	progress=t
+	low_entry=low
+	high_entry=high
+	lower=index
+	facing=turn()
+	return true
 
 func elevation(level:int,height:float) -> float:
 	return (lower-level+rise(progress))*height

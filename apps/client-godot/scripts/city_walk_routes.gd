@@ -152,20 +152,22 @@ static func to_host(street) -> PackedVector2Array:
 				return path
 	return path
 
-func plan(street,limit:=4) -> Dictionary:
+# Capture the live door and interior approach before handing the street
+# search to a worker. The planner never reads a room, lot or solver there.
+static func capture(street) -> Dictionary:
+	var previous:Vector2=street.solver.position
+	var elevation:float=street.solver.elevation
 	var host:=to_host(street)
+	street.solver.position=previous
+	street.solver.elevation=elevation
 	var door:Vector2=street.service_door
 	var normal:Vector2=street.front
 	var court:=PackedVector2Array(street.plan.path)
 	court.resize(court.size()-2)
 	court.append_array(host)
-	var routes:={"court":court}
-	network(street.ground,door)
 	var entrance:=door+normal*2.
 	if street.trip.room.layout.has("site"):entrance=court[street.plan.path.size()-3]
-	var destination:=gate(entrance)
-	if destination<0:return routes
-	var available:=[]
+	var homes:=[]
 	var origin:=Terrain.tile_at(door)
 	for z in range(origin.y-2,origin.y+3):
 		for x in range(origin.x-2,origin.x+3):
@@ -173,28 +175,53 @@ func plan(street,limit:=4) -> Dictionary:
 				if lot.model=="plot":continue
 				var route:=home_path(lot)
 				if route[-1].distance_to(door)>245.:continue
-				var index:=gate(route[-1])
-				if index<0:continue
-				var points:=graph.get_point_path(index,destination)
-				if points.is_empty():continue
-				var distance:=0.
-				for i in range(1,points.size()):distance+=points[i-1].distance_to(points[i])
-				if distance>390.:continue
-				route.append_array(points)
-				route.append(entrance)
-				route.append_array(host)
-				available.append([lot.id,route,distance])
-	var unit:String=street.trip.unit.id
+				homes.append([lot.id,route])
+	return {"door":door,"entrance":entrance,"host":host,"court":court,"homes":homes,"unit":street.trip.unit.id}
+
+func plan(street,limit:=4) -> Dictionary:
+	return solve(street.ground.survey,capture(street),limit)
+
+func solve(mapping:Terrain.Survey,request:Dictionary,limit:int) -> Dictionary:
+	var routes:={"court":request.court}
+	build_network(mapping,request.door,330.)
+	var destination:=gate(request.entrance)
+	if destination<0:return routes
+	var available:=[]
+	for home:Array in request.homes:
+		var route:PackedVector2Array=home[1]
+		var index:=gate(route[-1])
+		if index<0:continue
+		var points:=graph.get_point_path(index,destination)
+		if points.is_empty():continue
+		var distance:=0.
+		for i in range(1,points.size()):distance+=points[i-1].distance_to(points[i])
+		if distance>390.:continue
+		route.append_array(points)
+		route.append(request.entrance)
+		route.append_array(request.host)
+		available.append([home[0],route,distance])
+	var unit:String=request.unit
 	available.sort_custom(func(a,b):
 		if a[0]==unit or b[0]==unit:return a[0]==unit and b[0]!=unit
 		return a[2]<b[2] if a[2]!=b[2] else a[0]<b[0])
 	for i in mini(available.size(),limit):routes[available[i][0]]=available[i][1]
 	return routes
 
+# The same two visits per 160 m page left even the busiest residential
+# streets empty. Count real occupied frontages plus one extra household
+# per four upper floors, and bound the number of local trips per page.
+static func visit_limit(homes:Array) -> int:
+	var weight:=0
+	for lot:Dictionary in homes:
+		if lot.model=="plot":continue
+		weight+=1+clampi(floori((float(lot.get("stories",1))-1.)*.25),0,5)
+	return clampi(ceili(weight/12.),2,8)
+
 func visits(homes:Array) -> Dictionary:
 	# Follow mapped sidewalks for local visits too. Avoid a straight line
 	# through gardens or traffic between two unrelated frontage streets.
 	var visits_by_home:={}
+	var limit:=visit_limit(homes)
 	var points:=[]
 	for lot:Dictionary in homes:
 		if lot.model=="plot":continue
@@ -213,5 +240,5 @@ func visits(homes:Array) -> Dictionary:
 		route.append_array(walk)
 		route.append_array(tail)
 		visits_by_home[a[0]]=route
-		if visits_by_home.size()==2:break
+		if visits_by_home.size()==limit:break
 	return visits_by_home

@@ -2,6 +2,8 @@ extends RefCounted
 ## Short lookahead for a street approach. Workers see one public catalog
 ## filename each, never the layout, template cache, renderer or scene.
 const Hitches=preload("res://scripts/frame_hitches.gd")
+const Surfaces=preload("res://scripts/surface_queue.gd")
+var floors:=Surfaces.new()
 const AHEAD:=3
 var pending:Dictionary={}
 var paths:=PackedStringArray()
@@ -44,6 +46,12 @@ func prepare(view,objects:Array) -> void:
 		unique[key]=true
 	_start()
 
+func prepare_floors(view,cells:Array) -> void:
+	var styles:={}
+	for cell:Dictionary in cells:styles[cell.surfaceId]=true
+	var relief=view.library.relief
+	floors.start(relief,Surfaces.pages(view.finishes,relief.level,styles))
+
 func _start() -> void:
 	while pending.size()<AHEAD and cursor<paths.size():
 		var path:=paths[cursor]
@@ -76,6 +84,7 @@ func take(path:String) -> Node3D:
 	return scene
 
 func cancel() -> void:
+	floors.cancel()
 	for source:Source in pending.values():Source.retire(source)
 	pending.clear()
 	paths.clear()

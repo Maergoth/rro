@@ -13,6 +13,7 @@ const OPENINGS:=["door","service-door","arch"]
 const WALL_HEIGHT:=2.65
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
+const OutfitGear=preload("res://runtime3d/outfit_gear.gd")
 const BusTub=preload("res://scripts/bus_tub.gd")
 const Facilities=preload("res://scripts/restroom.gd")
 var washroom:=Facilities.new()
@@ -223,7 +224,7 @@ func _ready() -> void:
 	room.relief.align_room(room.global_transform)
 	wardrobe=load("res://runtime3d/wardrobe.gd")
 	appearance=load("res://runtime3d/appearance.gd")
-	gear=load("res://runtime3d/outfit_gear.gd").new(library)
+	gear=OutfitGear.new(library)
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
 	renderer.shaders(playable or residential,residential)
@@ -454,7 +455,7 @@ static func center_furniture(model:Node3D,center:Vector3) -> void:
 	var lift:=float(model.get_meta("hanger",model.get_meta("base_height",0.)))
 	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))+Vector3.UP*lift
 
-func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=null,cover:Dictionary={}) -> void:
+func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=null,cover:Dictionary={},deferred:Dictionary={}) -> void:
 	# Work in quarter-metres so opposite edge labels share a centre. The
 	# server's half-metre cells mark traversable centre lines, not jambs.
 	var spans:={}
@@ -487,10 +488,23 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 	elif commercial:weather.place_windows(self,spans,preview.position.y)
 	if playable and panels and not preview and map_size.x*map_size.y>=300.:
 		wall_occluder=panels.occluder(self,spans)
+	# Keep all neighbours available for exact cuts, even when the next
+	# frame starts partway through a contiguous run of doors.
+	var job:={"spans":spans,"keys":spans.keys(),"cursor":0,"cuts":cuts}
+	if deferred:deferred.walls=job
+	else:_wall_slice(job,panels,preview,0)
+
+func _wall_slice(job:Dictionary,panels,preview:Node3D,until:int) -> bool:
+	var spans:Dictionary=job.spans
+	var cuts:Dictionary=job.cuts
+	var first_panel:int=job.cursor
 	# An isolated door needs space on both sides of its centre for shoulders.
 	# Recess neighbouring panels by exactly what the frame takes. Merge
 	# consecutive passage cells so there is never a post in the walking path.
-	for at: Vector2i in spans:
+	while job.cursor<job.keys.size():
+		if job.cursor>first_panel and until and Time.get_ticks_usec()>=until:return false
+		var at:Vector2i=job.keys[job.cursor]
+		job.cursor+=1
 		var span: Dictionary=spans[at]
 		var step: Vector2i=span.axis
 		if span.open and spans.get(at-step,{}).get("open",false):continue
@@ -527,6 +541,7 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 		if inner and span.open:
 			passages.append({"at":wall.position,"normal":normal,"across":wall.basis.x.normalized(),
 				"half":width*.5,"meshes":wall.find_children("*","MeshInstance3D",true,false),"faded":false})
+	return true
 
 # A full-height header can hide a cook several steps behind the pass. Only
 # fade a frame when the ray from a crew member's head intersects it.
@@ -616,13 +631,15 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		base.position=Vector3(focus.x,-.119,focus.z)
 	var panels=preload("res://scripts/wall_tiles.gd").new() if playable else null
 	var finishes_for_room:=surface_finishes(layout,venue)
+	if imports:imports.prepare_floors(self,finishes_for_room.cells)
 	if commercial:
 		commercial.start(self,layout,venue,finishes_for_room)
 		# The district can stage the public layout without a shift snapshot.
 		if street_room and layout.has("lot"):
 			load_supplies()
 			set_frontage(venue.get("frontage",{}),layout.get("parking",[]),layout.get("outside",[]),layout.lot,layout.get("restaurantId",""))
-	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels,null,commercial.roof if commercial else {})
+	prepared_room={"plan":layout,"panels":panels,"finishes":finishes_for_room,"cursor":0,"phase":0}
+	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels,null,commercial.roof if commercial else {},prepared_room if incremental else {})
 	for zone in layout.get("rooms",[]):
 		var plaque:=Node3D.new()
 		dressing.add_child(plaque)
@@ -632,7 +649,6 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		var width:=1.5 if zone.name=="Private dining" else 1.04
 		# Set the face just proud of the lintel so oblique views stay legible.
 		washroom.sign_at(plaque,Vector3(-.12,0,0),zone.name.to_upper(),Color("193b52"),width)
-	prepared_room={"plan":layout,"panels":panels,"finishes":finishes_for_room,"cursor":0,"phase":0}
 	if not incremental:
 		while not furnish_slice(0):pass
 
@@ -677,13 +693,26 @@ func furnish_slice(budget:int) -> bool:
 	if not prepared_room:return true
 	var layout:Dictionary=prepared_room.plan
 	var until:=Time.get_ticks_usec()+budget
+	# Decode the actual floor finishes while wall runs and appliances
+	# assemble. No blocking joins if a player steps directly inside.
+	var floors_ready:=true
+	if budget and imports:
+		floors_ready=imports.floors.advance(library.relief,until)
+		if Time.get_ticks_usec()>=until:return false
+	if prepared_room.has("walls"):
+		if not _wall_slice(prepared_room.walls,prepared_room.panels,null,until if budget else 0):return false
+		prepared_room.erase("walls")
+		if budget and Time.get_ticks_usec()>=until:return false
 	while prepared_room.cursor<layout.objects.size():
+		var fixture:Dictionary=layout.objects[prepared_room.cursor]
+		if budget and fixture.definitionId=="bar-well" and not bar_art.prepare(int(fixture.get("rank",1)),until):return false
 		if budget and imports and imports.fixtures.has(prepared_room.cursor):
 			if not imports.ready(imports.fixtures[prepared_room.cursor],until):return false
 		_fixture(layout.objects[prepared_room.cursor])
 		prepared_room.cursor+=1
 		if budget and Time.get_ticks_usec()>=until:return false
 	if prepared_room.phase==0:
+		if not floors_ready:return false
 		_stop_imports()
 		if not prepared_room.has("interior"):
 			while int(prepared_room.get("fitting",0))<4:
@@ -829,7 +858,9 @@ func badge(parent: Node3D, text: String, height: float, color: Color) -> Label3D
 func staff(p: Dictionary, kit: Array) -> Node3D:
 	var actor=wardrobe.new()
 	room.add_child(actor)
-	actor.position=Vector3(p.x,0,p.y)*.5
+	# The first snapshot can already be upstairs. Attach carried items
+	# at the confirmed height even before the first animation update.
+	actor.position=Vector3(p.x*.5,float(p.get("elevation",0.)),p.y*.5)
 	actor.scale=Vector3.ONE*ACTOR_SCALE
 	actor.setup(renderer.load_art)
 	var data: Dictionary=appearance.account(p)

@@ -17,6 +17,7 @@ type Ride={
 // Each database hosts a district directory. No persistent motion history,
 // idle simulation, timers or per-frame work on unoccupied cars.
 type Invitation={id:string;driver:string;driverSession:string;passenger:string;riderSession:string;name:string;
+  pickup?:{x:number;y:number;z:number};
   vehicle:string;region:string;expires:number;error?:string;city?:boolean};
 type Directory={byCharacter:Map<string,Ride>;requests:Map<string,Invitation>};
 const directories=new WeakMap<Database,Directory>();
@@ -139,6 +140,14 @@ export function rideNotice(db:Database,id:string,session:string,now=Date.now(),c
   }
   const r=index.requests.get(id);
   if(!r||!!r.city!==city||session!==(r.driver===id?r.driverSession:r.riderSession))return;
+  // A cold cockpit can outlast a visible street pose. Keep only the
+  // passenger's pending request while they stand at the stopped car.
+  // Explicit departures cancel it. Acceptance still checks both live poses.
+  if(id===r.passenger&&r.pickup&&!r.error&&now<r.expires&&!cityPlayer(db,r.driver,now)){
+    const p=participant(db,id,now,true);
+    if(p?.mode==="foot"&&p.session===r.riderSession&&p.regionId===r.region&&Math.abs(p.y-r.pickup.y)<.9
+      &&Math.hypot(p.x-r.pickup.x,p.z-r.pickup.z)<=boardingRadius)return {request:r.id,waiting:true};
+  }
   if(!r.error&&!withinReach(db,r,now))cancel(index,r,now>=r.expires?"Ride request expired.":"You’re no longer at the same stopped car.");
   if(id===r.driver)return r.error?undefined:{request:r.id,name:r.name,seconds:Math.ceil((r.expires-now)/1000)};
   if(r.error){
@@ -161,6 +170,7 @@ function directRequest(db:Database,index:Directory,id:string,session:string,body
       passenger:id,riderSession:session,region:regionId,name:"",expires:now+20_000,city};
     if(!withinReach(db,r,now)||!active(db,id,session,now)||!active(db,driverId,driver.session,now,driver.vehicle))
       throw new ApiError(409,"Stand beside a stopped car to request a ride.");
+    if(city)r.pickup={x:driver.x,y:driver.y,z:driver.z};
     r.name=String(db.prepare("SELECT name FROM characters WHERE id=?").get(id)!.name);
     index.requests.set(id,r);
     index.requests.set(driverId,r);

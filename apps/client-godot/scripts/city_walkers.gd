@@ -3,6 +3,7 @@ extends RefCounted
 ## a table, occupy a player seat, or generate synthetic server activity.
 const Routes=preload("res://scripts/city_walk_routes.gd")
 const Residents=preload("res://scripts/city_residents.gd")
+const Traffic=preload("res://scripts/city_traffic.gd")
 const People=preload("res://scripts/street_players.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Retirement=preload("res://scripts/worker_retirement.gd")
@@ -17,19 +18,20 @@ class Visits:
 	var tile:Vector2i
 	var survey:Routes.Terrain.Survey
 	var homes:Array[Array]=[]
-	var initial_routes:Routes
+	var request:Dictionary={}
+	var planned:Dictionary={}
 	var paths:Dictionary={}
 	var task:=-1
 
 	func run() -> void:
+		var planner:=Routes.new()
+		var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
+		if request:planned=planner.solve(survey,request,96)
 		if not homes:return
-		var planner:=initial_routes
-		if not planner:
+		if not request or center.distance_to(request.door)>125.:
 			planner=Routes.new()
-			var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
 			planner.build_network(survey,center,365.)
 		for page in homes:paths.merge(planner.visits(page))
-		initial_routes=null
 
 # Only local pedestrians follow a known set of pavement and restaurant
 # routes. Networked players can be anywhere, including apartment stairs.
@@ -142,38 +144,40 @@ static func at_time(record:Dictionary,seconds:float) -> Dictionary:
 func destinations() -> void:
 	var street=city.district
 	var tile:=Routes.Terrain.tile_at(city.player)
-	var initial_routes:Routes
+	var request:={}
 	if street.trip.restaurantId!=venue or building!=street.dining.get_instance_id():
 		cancel_visits()
 		building=street.dining.get_instance_id()
 		venue=street.trip.restaurantId
 		paths.clear()
-		var walks:=Routes.new()
-		block=UNSET
-		# Keep local visitors on the shortest walks. Crew may live farther
-		# away, on any connected route in the surveyed neighborhood.
-		var planned:=walks.plan(street,96)
-		for key:String in planned:
-			if paths.size()>=5:break
-			paths[key]=journey(venue+"/"+key,planned[key])
 		commutes.clear()
-		for resident in Residents.shifts(street.region,venue,street.trip.room,planned):
-			var commute:=journey(resident.id,planned[resident.home]).merged(resident)
-			if street.trip.room.get("residents") and city.traffic:
-				var pool:Dictionary=city.traffic.carpool(commute)
-				if pool:commute.pool=pool
-			commutes.append(commute)
-		var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
-		if street.service_door.distance_to(center)<=125.:initial_routes=walks
-	neighborhood(street,tile,initial_routes)
+		block=UNSET
+		request=Routes.capture(street)
+	neighborhood(street,tile,request)
 
-func neighborhood(street,tile:Vector2i,initial_routes:Routes=null) -> void:
+func _publish_routes(street,planned:Dictionary) -> void:
+	# Only install commuters for the current venue. Traffic, including
+	# the decision to board a carpool, stays on the live street.
+	for key:String in planned:
+		if paths.size()>=5:break
+		paths[key]=journey(venue+"/"+key,planned[key])
+	for resident in Residents.shifts(street.region,venue,street.trip.room,planned):
+		var commute:=journey(resident.id,planned[resident.home]).merged(resident)
+		if street.trip.room.get("residents") and city.traffic:
+			var pool:Dictionary=city.traffic.carpool(commute)
+			if pool:commute.pool=pool
+		commutes.append(commute)
+
+func neighborhood(street,tile:Vector2i,request:Dictionary={}) -> void:
 	# Keep walking the last routes until the entire replacement is ready.
 	# Coalesce rapid turns and teleports to one outstanding job. A stale
 	# result can never replace the active block, even on a same-frame U-turn.
 	if pending:
 		if not WorkerThreadPool.is_task_completed(pending.task):return
 		WorkerThreadPool.wait_for_task_completion(pending.task)
+		# A different venue cancels the full request. Moving to another
+		# tile at the same venue invalidates only the local errands.
+		if pending.planned:_publish_routes(street,pending.planned)
 		if pending.tile==tile:
 			var next_errands:={}
 			for id:String in pending.paths:
@@ -185,7 +189,7 @@ func neighborhood(street,tile:Vector2i,initial_routes:Routes=null) -> void:
 	pending=Visits.new()
 	pending.tile=tile
 	pending.survey=street.ground.survey
-	pending.initial_routes=initial_routes
+	pending.request=request
 	for z in range(tile.y-1,tile.y+2):
 		for x in range(tile.x-1,tile.x+2):
 			var key:=Vector2i(x,z)
@@ -206,6 +210,20 @@ func waiting(stop:Dictionary) -> bool:
 	if a.distance_to(b)<12. or city.district.ground.road_distance((a+b)*.5)>.05:return false
 	var curb:Vector2=a.move_toward(b,a.distance_to(b)*.5-6.7)
 	return absf((curb-stop.point).dot(a.direction_to(b)))<.24 and traffic.approaching(curb,1.2)
+
+func vehicle_blocks(point:Vector2) -> bool:
+	if city.car and city.car.blocks(point):return true
+	var peers=city.get("peers")
+	if not peers:return false
+	# Match the clearance in CityVehicle.blocks for a car seen by a bystander.
+	for key in peers.others:
+		var peer:Dictionary=peers.others[key]
+		if peer.mode!="car" or not peer.has("size"):continue
+		var center:=Traffic.obstacle_point(peer)
+		if point.distance_squared_to(center)>64.:continue
+		var offset:Vector2=(point-center).rotated(Traffic.obstacle_yaw(peer)).abs()
+		if offset.x<peer.size.x*.5+.3 and offset.y<peer.size.z*.5+.3:return true
+	return false
 
 func update(record:Dictionary,rows:Array,span:float) -> void:
 	var worker:=record.has("work")
@@ -232,7 +250,7 @@ func update(record:Dictionary,rows:Array,span:float) -> void:
 	if near_door and not street.trip.room.layout.has("site"):street.dining.lobby.hold=.42
 	var indoors:bool=street.plan.restaurant_bounds.has_point(p)
 	var blocked:bool=not indoors and not near_door and not street.clear_at(p,p,.25)
-	if waiting(location) or blocked or city.car and city.car.blocks(p):
+	if waiting(location) or blocked or vehicle_blocks(p):
 		record.delay+=span
 		if not people.others.has(record.id):return
 		location=at_time(record,seconds)

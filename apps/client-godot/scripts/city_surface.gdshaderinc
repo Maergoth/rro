@@ -1,6 +1,7 @@
 // Metric streets and banks use the same response, normals and wet-weather
 // reflections as the rest of the block. CitySurvey supplies local line lists.
 uniform bool atlas_ground = false;
+uniform bool guide_tiles = false;
 uniform sampler2D city_cover : filter_linear, repeat_disable;
 uniform float atlas_belt = 640.;
 uniform int atlas_court = 0;
@@ -11,6 +12,26 @@ vec4 survey_segment(int i){
 
 float cross_2d(vec2 a,vec2 b){
 	return a.x*b.y-a.y*b.x;
+}
+
+// On Japanese footways the guide follows the public walk. A perpendicular
+// spur meets the same surveyed crossing as the pedestrians and painted bars.
+// Filter out ribbing and studs before their subpixel repetitions shimmer.
+vec3 guidance(vec3 paving,float curb,float phase,float crossing,float dist){
+	float strip=abs(curb-8.25);
+	float spur=max(crossing-.16,max(6.43-curb,curb-8.41));
+	float stop=max(crossing-1.28,abs(curb-6.56)-.32);
+	float coverage=stripe(min(strip-.16,min(spur,stop)))*(1.-smoothstep(54.,99.,dist));
+	float edge=abs(fract(phase*3.)-.5);
+	float seam=1.-.21*stripe(.023-edge);
+	float guide=mix(strip,crossing,step(spur,0.));
+	float ridge=abs(fract(guide*12.5)-.5);
+	float relief=stripe(ridge-.18);
+	float studs=stripe(length(fract(vec2(curb,crossing)*16.)-.5)-.27);
+	relief=mix(relief,studs,step(min(stop,max(strip,crossing)-.24),0.));
+	float close=1.-smoothstep(3.,14.,dist);
+	vec3 pigment=vec3(.972,.704,.218)*mix(1.,seam*(.86+.24*relief),close);
+	return mix(paving,pigment,coverage*.93);
 }
 
 float survey_bank(vec2 pos,vec2 anchor,ivec2 shore,float coast){
@@ -215,6 +236,10 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 	if(kind<=2){
 		vec3 before=pigment;
 		neighborhood_ground(pigment,pos,vec2(curb-6.,phase),vec2(curb),kind);
+		if(guide_tiles && kind==1 && curb<9. && (flags&8)==0 && shoulder<.01 && distance(viewer,pos)<100.){
+			float density=textureLod(city_cover,pos/vec2(12000.,8960.),0.).r;
+			pigment=mix(pigment,guidance(pigment,curb,phase,lateral,distance(viewer,pos)),smoothstep(.42,.69,density));
+		}
 		if(kind==0){
 			pigment*=mix(vec3(1.),vec3(1.74,1.055,1.13),field);
 			pigment=mix(pigment,before,smoothstep(.37,.46,feature));

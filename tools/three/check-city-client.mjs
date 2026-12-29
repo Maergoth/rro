@@ -1,8 +1,14 @@
 // Temporary API, account, car and house. Never open a player's save.
+// Add --package=path/to/extracted/client and optionally --rtx for a release check.
+// --night shifts only this fixture's service clock to 21:30 local time.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {mkdirSync} from "node:fs";
+import {mkdirSync,mkdtempSync} from "node:fs";
+import {rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {copyCityProject} from "./city-test-package.mjs";
+import {regionalTime} from "../../dist/server/regional-time.js";
 import {resolve} from "node:path";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
@@ -32,13 +38,24 @@ const furnish=process.argv.includes("--furnish");
 const stop=process.argv.includes("--flood")?"flood":process.argv.includes("--clinic")?"clinic":process.argv.includes("--relay")?"fuel":
   process.argv.includes("--pier")?"fishing":process.argv.includes("--dealer")?"dealer":"";
 const studio=process.argv.includes("--studio");
-const cabin=process.argv.includes("--capture-cabin");
-const ride=process.argv.includes("--ride")||(cabin&&stop!=="dealer");
+const captureDir=process.argv.slice(2).find(x=>x.startsWith("--capture-cabin="))?.slice(16);
+const cabin=process.argv.includes("--capture-cabin")||!!captureDir;
+const ride=process.argv.includes("--ride")||(cabin&&!stop);
 const stream=process.argv.includes("--stream");
-const root=resolve(cabin?"run/client-city-cabin"+(stop?"-"+stop:""):stream?"run/client-city-stream":ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city");
+const root=resolve(captureDir||(cabin?"run/client-city-cabin"+(stop?"-"+stop:""):stream?"run/client-city-stream":ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city"));
 mkdirSync(root,{recursive:true});
 const host=process.argv.includes("--host")||work;
-const content=loadContent(),db=createDatabase(":memory:",content),regionId=host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
+const regionId=host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
+if(process.argv.includes("--night")){
+  // Anchor the server before signup so session, rental and fishing clocks
+  // all advance normally with real elapsed time, including across midnight.
+  const start=Date.UTC(2027,3,16,12);
+  const [h,m]=regionalTime(regionId,start).localTime.split(":").map(Number);
+  const tick=Date.now,offset=start+(21*60+30-h*60-m)*60000-tick();
+  Date.now=()=>tick()+offset;
+  assert.equal(regionalTime(regionId).localTime,"21:30");
+}
+const content=loadContent(),db=createDatabase(":memory:",content);
 const setup=(username)=>{
   const {account,sessionToken}=signup(db,content,{username,password:"TestingHomes123",email:username+"@test.invalid",displayName:username});
   const id=account.characterId;
@@ -59,9 +76,10 @@ server.listen(0,"127.0.0.1");
 await once(server,"listening");
 const url="http://127.0.0.1:"+server.address().port;
 const sku="boardwalk-surf-wagon-00";
-let timer,curb,studioTile;
+let timer,curb,studioTile,workdir;
 const env={...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
-  RRO_TEST_URL:url,RRO_TEST_TOKEN:sessionToken,RRO_TEST_SHIFT:"",RRO_TEST_WORK:work?"yes":"",RRO_TEST_INVITE:invite?"yes":""};
+  RRO_TEST_URL:url,RRO_TEST_TOKEN:sessionToken,RRO_TEST_SHIFT:"",RRO_TEST_WORK:work?"yes":"",RRO_TEST_INVITE:invite?"yes":"",
+  RRO_TEST_NIGHT:process.argv.includes("--night")?"1":""};
 let entered=false;
 try{
   if(ride){
@@ -173,9 +191,17 @@ try{
   }
   if(stream)env.RRO_TEST_STREAM="1";
   if(cabin)env.RRO_TEST_CABIN=root;
-  const mode=cabin?["--position","-32000,-32000","--resolution","1600x900","--rendering-method","forward_plus","--max-fps","60"]:["--headless"];
-  const child=spawn(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path","apps/client-godot",
-    "--script","../../tools/three/check-city-client.gd"],{env,timeout:100000,windowsHide:true});
+  const mode=cabin?["--position","-32000,-32000","--resolution","1600x900","--rendering-method","forward_plus","--rendering-driver","vulkan","--max-fps","60"]:["--headless"];
+  const source=process.argv.slice(2).find(x=>x.startsWith("--package="))?.slice(10);
+  env.RRO_TEST_PACKAGE=source?"1":"";
+  let target={exe:process.env.GODOT??"godot",project:"apps/client-godot"};
+  if(source||cabin){
+    workdir=mkdtempSync(resolve(tmpdir(),"rr-"));
+    if(source)target=copyCityProject(source,workdir,process.argv.includes("--rtx")?"rtx-game":"game");
+    env.APPDATA=env.LOCALAPPDATA=env.XDG_DATA_HOME=workdir;
+  }
+  const child=spawn(target.exe,[...mode,"--audio-driver","Dummy","--path",target.project,
+    "--script",resolve("tools/three/check-city-client.gd")],{env,timeout:100000,windowsHide:true});
   let log="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{
     log+=data;
@@ -243,4 +269,5 @@ try{
   server.close();
   live.stop();
   db.close();
+  if(workdir)await rm(workdir,{force:true,recursive:true,maxRetries:8,retryDelay:250});
 }

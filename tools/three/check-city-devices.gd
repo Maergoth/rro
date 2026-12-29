@@ -213,8 +213,12 @@ func run() -> void:
 				var peer:={"node":anchor,"body":actor,"style":{},"target":host.player,"target_height":city.gallery,"home_pose":pose.homePose}
 				assert(use.show_peer(peer,.016) and not actor.visible)
 				assert(peer.washing.cover.bars.size()==2 and peer.washing.cover.water==shower)
+				assert(use.hint().contains("in use"))
+				use.use("")
+				assert(not model.has_node("InUse") and not use.active())
 				use.end_wash(peer)
 				assert(actor.visible and not peer.has("washing"))
+				assert(not use.washing_here(model))
 				anchor.free()
 		await process_frame
 	host.free()

@@ -59,7 +59,9 @@ func run() -> void:
 	root.add_child(b)
 	var data:=fixture("furnished")
 	var cabinet:={"id":"closet","definitionId":"wardrobe","x":3,"y":0,"rotation":0}
-	var shower:={"id":"rain","definitionId":"shower","x":6,"y":0,"rotation":0}
+	# The cottage's wall runs between columns six and seven. Give the
+	# two-tile shower a clear footprint and a real approach on one side.
+	var shower:={"id":"rain","definitionId":"shower","x":8,"y":0,"rotation":0}
 	data.home.layout.objects=[cabinet,shower]
 	var look:={"head":3,"hair":1,"tone":5,"broad":false,"beard":0,"top":0,"legs":0,"shoes":0,
 		"apron":2,"earrings":false,"towel":false,"primary":"394331","secondary":"6f726f","hair_primary":"56321a","hair_secondary":"694923"}
@@ -229,7 +231,8 @@ func run() -> void:
 	b.view.occupants([other],"local")
 	check_form(b.view.actors.other.actor,b.view.actors.other.private_pose)
 	check_coverage(b.view.actors.other.actor,b.view.actors.other.private_pose,b.view.lens)
-	b.view.lens.look_at_from_position(Vector3(3.5,1.1,2.),Vector3(3.5,.87,.5))
+	var center:Vector3=b.view.furnishings.get_node("rain").position
+	b.view.lens.look_at_from_position(center+Vector3(0,1.1,1.5),center+Vector3.UP*.87)
 	await shot("guest")
 	for angle in [0.,PI*.5,PI,PI*1.5]:
 		var seen:Dictionary=b.view.actors.other

@@ -190,7 +190,9 @@ func check_light(terrain:Terrain,paint:ShaderMaterial) -> void:
 	sky._sample({"localTime":"08:00"})
 	var sun:=DirectionalLight3D.new()
 	terrain.install_sun(paint,sky,sun)
-	check(sun.light_color==Color.BLACK and sun.light_cull_mask==Radiance.LAYER and sun.basis.z.x>.45,"Sun mask and morning orientation")
+	var expected:=Color("fff0d4") if RenderingServer.get_current_rendering_method()=="forward_plus" else Color.BLACK
+	check(sun.light_color==expected,"Directional light colour for the active renderer")
+	check(sun.light_cull_mask==Radiance.LAYER and sun.basis.z.x>.45,"Sun mask and morning orientation")
 	var one:=building(terrain,40.,-18.)
 	var two:=building(terrain,56.,9.)
 	var field:=terrain.lighting.light.field
@@ -318,8 +320,19 @@ func run() -> void:
 				check((c-a).cross(b-a).y>0.,"Ground winding")
 				check(absf(terrain.height_at(Vector2(mid.x,mid.z))-mid.y)<.002,"Surface mismatch "+str(mid))
 			check(is_equal_approx(terrain.height_at(at),12.5),"Restaurant foundation")
+			check(terrain.paved_around(at),"Loaded neighbourhood")
+			terrain.refresh(terrain.beach,true)
+			check(not terrain.paved_around(terrain.beach) and terrain.jobs.size()<=2,"A distant tow should queue the terrain")
+			var previous:=terrain.tiles.size()
+			for i in 180:
+				await process_frame
+				terrain.refresh(terrain.beach,true)
+				check(terrain.tiles.size()<=previous+1,"Publish at most one terrain mesh per frame")
+				previous=terrain.tiles.size()
+				if terrain.paved_around(terrain.beach):break
+			check(terrain.paved_around(terrain.beach) and terrain.waiting.size()>0,"Reveal the nearby terrain before the horizon")
 			terrain.refresh(terrain.beach)
-			check(terrain.tiles.size()==49 and not terrain.tiles.has(key) and tile.is_queued_for_deletion(),"Release unloaded blocks")
+			check(terrain.tiles.size()==49 and not terrain.tiles.has(key) and not is_instance_valid(tile),"Release unloaded blocks")
 		total+=1
 		terrain.free()
 		await process_frame

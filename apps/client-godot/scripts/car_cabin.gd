@@ -276,6 +276,11 @@ func instrument_panel(t,day:float) -> void:
 	# A continuous double return over the dials with a shadowed inner lip.
 	add_child(cluster)
 	cluster.setup(day,accent,design.recipe,design.price)
+	# Set the steering angle to the actual speed digits and fitted seat.
+	# The EV reads above its power bar and sports trims read below it.
+	wheel.position.y=.96+.52*cluster.speed.position.y+.28*(get_parent().eye.y-1.365)
+	# The fixed column runs up from below the dials. Only the hub turns.
+	t.tube(Vector3(0,.787,-.605),wheel.position-wheel.basis.z*.042,.044,INK,28)
 	cluster.position=Vector3(0,.959,-.553)
 	cluster.scale=Vector3(.87,.90,1.)
 	cluster.rotation.x=-.29
@@ -289,7 +294,7 @@ func instrument_panel(t,day:float) -> void:
 			t.frame.origin+=t.frame.basis.x*s*.103
 			t.rim(.082,.005,.006,design.chrome,-PI,PI,48,8)
 			if design.family in ["twin","cage","blade"]:
-				t.rim(.091,.011,.008,PAD,-1.72,1.72,24,6)
+				t.rim(.091,.011,.008,PAD,-1.02,1.02,24,6)
 		t.frame=cluster.transform
 	var path:=PackedVector3Array()
 	for j in 31:

@@ -417,7 +417,14 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	g.vehicle=vehicle
 	g.generation=int(g.generation)+1
 	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
-	for key:String in ["body","model","wheels","washing"]:g.erase(key)
+	for key:String in ["body","model","wheels","washing","size","car_spec"]:g.erase(key)
+	# Give approaching traffic and walkers the vehicle footprint on the
+	# first presence update, even if another mesh is still loading.
+	if mode=="car":
+		var spec:=find_vehicle(vehicle,false)
+		if spec:
+			g.car_spec=spec
+			g.size=Vector3(spec.width,spec.get("height",1.45),spec.length)
 	var root:=Node3D.new()
 	street.district.add_child(root)
 	var tag:=Label3D.new()
@@ -482,7 +489,7 @@ func build_step() -> void:
 func start(g:Dictionary) -> void:
 	job={"id":g.id,"generation":g.generation,"kind":"car" if g.mode=="car" else "body"}
 	if g.mode=="car":
-		var found:=find_vehicle(str(g.vehicle),false)
+		var found:Dictionary=g.get("car_spec",{})
 		if found.is_empty():
 			job={}
 			return
@@ -511,7 +518,6 @@ func car_step(g:Dictionary) -> void:
 	var wheels:Array=model.find_children("wheel*","Node3D",true,false)
 	g.model=model
 	g.wheels=wheels
-	g.size=Vector3(float(found.width),float(found.get("height",1.45)),float(found.length))
 	g.radius=(wheels[0] as Node3D).position.y if wheels else .33
 	place(g)
 	job={}

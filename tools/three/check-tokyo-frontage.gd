@@ -20,15 +20,20 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 	city.daylight_setup()
 	assert(city.paint.shader.get_shader_uniform_list().any(func(p):return p.name=="street_exhibits"))
 	var art:Texture2D=city.paint.get_shader_parameter("street_exhibits")
+	var signage:Texture2D=city.paint.get_shader_parameter("street_blades")
 	if jp:
 		assert(art and art.get_size()==Vector2(2048,1024))
 		assert(art.get_image().get_mipmap_count()==11)
-	else:assert(not art)
+		assert(signage and signage.get_size()==Vector2(1024,1024))
+		assert(signage.get_image().get_mipmap_count()==10)
+	else:assert(not art and not signage)
 	var survey:=Survey.new()
 	survey.setup({"nodes":[],"edges":[],"water":[]},{"outlets":[],"waterBeyondM":640})
 	survey.frontage(project,{},40.)
 	var cursor:=0
 	var designs:={}
+	var names:={}
+	var profiles:={}
 	var cases:={}
 	var combinations:={}
 	var faces:={}
@@ -41,6 +46,8 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 		place.landing=0
 		var block:=City.Block.new()
 		Tower.build(block,lot,place)
+		if site.address in ["6 Takada Station Avenue","18 Haruno Crossing Way","17 Shiro Way"]:
+			print(site.address," driving shell ",block._boxes.size())
 		var stair:Tower.Stair=block.apartments_by_id[site.id]
 		boxes+=block._boxes.size()
 		solids+=block.solids.size()
@@ -69,6 +76,8 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 		var walk:=AABB(Vector3(1.80,.09,1.76),Vector3(1.51,2.08,Tower.FACE+.64-1.76))
 		var displays:=0
 		var portals:=0
+		var blades:=0
+		var liners:=0
 		for row:Array in block._boxes:
 			var bounds:AABB=row[0]*UNIT
 			var middle:=bounds.get_center()
@@ -76,15 +85,34 @@ func district(project:Dictionary,studio:Dictionary) -> void:
 			bounds.position=Vector3(at.x,middle.y-Tower.Facade.FLOOR,at.y)-bounds.size*.5
 			assert(not walk.intersects(bounds),site.address+" blocked passage "+str(bounds))
 			var tag:String=row[1]
+			if tag.ends_with("fe"):
+				assert(absf(bounds.get_center().x)-bounds.size.x*.5>stair.HALF)
+				assert(bounds.position.y>=-0.001 and bounds.end.y<=stair.levels*Tower.H+.001)
+				if bounds.position.x>0.:assert(bounds.position.y>=Tower.H-.001)
+				liners+=1
 			if tag.ends_with(Street.LIGHTBOX):portals+=1
+			if tag.right(2) in Street.PLATES:
+				assert(tag.ends_with(Street.PLATES[Street.building_name(site.address)]))
+				assert(bounds.position.y>=2.99 and bounds.end.y<=stair.levels*Tower.H)
+				assert(bounds.end.x< -1.59 and bounds.end.z<Tower.FACE+1.58)
+				var dims:Vector3=row[0].basis.get_scale().abs()
+				assert(is_equal_approx(dims.y,maxf(dims.x,dims.z)*8.))
+				names[tag]=true
+				profiles[bounds.size.x>bounds.size.z]=true
+				blades+=1
 			if not tag in Street.EXHIBITS:continue
 			displays+=1
 			assert(tag==Street.EXHIBITS[panel])
 			assert(bounds.end.x< -1.59 and bounds.end.y<Tower.H)
 			assert(absf(at.x+profile.z-(profile.z-1.59-profile.x+.41)*.5)<.004)
-		assert(displays==int(jp) and portals==2*int(jp))
+		assert(displays==int(jp) and portals==int(jp) and blades==int(jp) and liners==2)
 		block.free()
 	if project.region=="jp-kanto":
+		assert(names.size()==8 and profiles.size()==2)
+		var adjacent:={}
+		for i in [18,22,23,24,25]:
+			adjacent[Street.building_name(str(i)+" Haruno Crossing Way")]=true
+		assert(adjacent.size()==5)
 		assert(designs.size()==4 and cases.size()==4 and faces.size()==4 and combinations.size()>=12)
 		assert(boxes<project.ordinary.size()*425,"Excessive Tokyo street geometry")
 	print(city.region," towers ",project.ordinary.size()," shell boxes ",boxes," solids ",solids," combinations ",combinations.size() if jp else 0)

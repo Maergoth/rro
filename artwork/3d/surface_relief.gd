@@ -8,6 +8,7 @@ var level := -1
 var _meshes: Array = []
 var _materials := {}
 var _shaders := {}
+var _programs:Dictionary={}
 static var _shared:Dictionary={}
 var _maps := {}
 var _pigments := {}
@@ -44,11 +45,17 @@ const WALL := {
 	"wall-stainless-kitchen-": ["steel",.30,.26,.6,.34],
 }
 
+# Only shader source variants are identical between floors. The materials,
+# wall footprint and world transform still belong to the individual room.
+func share_programs(bank:Dictionary) -> void:
+	_programs=bank
+	_shaders=bank.get_or_add(level,{})
+
 func refresh(quality: int) -> void:
 	if level == quality:return
 	level=quality
 	_materials.clear()
-	_shaders.clear()
+	_shaders=_programs.get_or_add(level,{}) if _programs else {}
 	if level == 0:_maps.clear()
 	props.refresh(self)
 	for entry in _meshes:
@@ -133,8 +140,11 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 			if not _board_base.has(name):
 				var bare:=ShaderMaterial.new()
 				bare.resource_name=plain.resource_name
-				bare.shader=Shader.new()
-				bare.shader.code="shader_type spatial;\n#define FLAT_BOARDS\n"+CODE
+				if not _shaders.has("boards"):
+					var program:=Shader.new()
+					program.code="shader_type spatial;\n#define FLAT_BOARDS\n"+CODE
+					_shaders.boards=program
+				bare.shader=_shaders.boards
 				bare.set_shader_parameter("finish",FLOOR[name][4])
 				bind_room(bare)
 				_board_base[name]=bare

@@ -7,6 +7,19 @@ float trim_line(float d,float half_width,float aa){
 // Four opaque exhibit panels behind glass. Interpret pigment in the same
 // sRGB space as street paint. Sample only on the outward face of a case.
 uniform sampler2D street_exhibits : filter_linear_mipmap_anisotropic, repeat_disable;
+// Eight enamel signs, one strip each. Keep the border wider than the
+// filtered footprint so type never bleeds from the adjacent panel.
+uniform sampler2D street_blades : filter_linear_mipmap_anisotropic, repeat_disable;
+vec3 blade_colour(int panel, vec2 uv, float daylight, vec3 reflection, float grazing){
+	vec2 aa=min(vec2(.23),fwidth(uv)*1.3);
+	vec2 pitch=vec2(.125,1.);
+	vec2 paper=(vec2(float(panel),0.)+clamp(uv,aa,1.-aa))*pitch;
+	vec3 pigment=textureGrad(street_blades,paper,pitch*dFdx(uv),pitch*dFdy(uv)).rgb;
+	float lamp=1.-smoothstep(.08,.86,daylight);
+	float falloff=1.-.26*pow(abs(uv.x*2.-1.),4.);
+	vec3 enamel=pigment*mix(vec3(.9,.92,.96),vec3(1.29,1.16,1.02)*falloff,lamp);
+	return mix(enamel,reflection,.032+(.06+.15*daylight)*grazing);
+}
 vec3 street_case(int panel,vec2 uv,vec3 view_dir,vec3 n,vec3 environment,float day,float grazing,vec3 casing){
 	vec2 site=vec2(float(panel%2),float(panel/2));
 	vec2 axis=vec2(view_dir.x*n.z-view_dir.z*n.x,-view_dir.y);

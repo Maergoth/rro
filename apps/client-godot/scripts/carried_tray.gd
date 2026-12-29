@@ -393,6 +393,15 @@ func pose(view,worker: Dictionary) -> void:
 		tray.position=(grip-Vector3.UP*.45)/view.ACTOR_SCALE
 		worker.actor.grip("_R",grip/view.ACTOR_SCALE,Vector3(.015,-.072,.046))
 		return
+	if tray.get_meta("hand_glass",false):
+		# A loose glass sits above the counter, with the right palm on the
+		# side of the glass. The ordinary tray grip would put both hands
+		# below the mat and leave the glass floating when seen by a guest.
+		var base:=Vector3(-.15,1.16,.33)+sway
+		tray.position=base/view.ACTOR_SCALE
+		var palm:=base+Vector3(-.049,.056,-.014)
+		worker.actor.grip("_R",palm/view.ACTOR_SCALE,Vector3(.031,.005,.069))
+		return
 	var center:=Vector3(0,.918,.374)+sway
 	tray.position=center/view.ACTOR_SCALE
 	var grip_width:=.215

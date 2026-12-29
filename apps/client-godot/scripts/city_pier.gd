@@ -43,6 +43,11 @@ static func post(b,x:float,z:float,lamp:bool) -> void:
 static func build(district,site:Dictionary):
 	var frame:=Transform3D(Basis(Vector3.UP,atan2(site.dx,site.dz)),Vector3(site.x,0.,site.z))
 	var b=district.make_block(site.level,site.id,frame)
+	b._paint=district.paint.duplicate() as ShaderMaterial
+	preload("res://scripts/outdoor_surfaces.gd").bind(b._paint)
+	b._paint.set_shader_parameter("pier_frame",Vector4(site.x,site.z,site.dx,site.dz))
+	b._paint.set_shader_parameter("service_level",site.level)
+	district.ground.lighting.surfaces.append(b._paint)
 	# A timber apron, framed underside, individually jointed planks and
 	# capped piles carry the path directly out from the existing shore walk.
 	b._box(0.,-.13,20.5,6.1,.31,23.,WOOD)

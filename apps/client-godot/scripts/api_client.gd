@@ -11,7 +11,7 @@ var _orders: Dictionary = {}
 
 # A moving car crosses a 160 m chunk boundary with the next few blocks
 # still in memory. Decode the district on a worker while the car continues.
-# Keep the HTTP request, travel sequence guard and callbacks on the main thread.
+# Keep the travel sequence guard and callbacks on the main thread.
 class Reply:
 	var data:Variant={}
 	var valid:=false
@@ -66,6 +66,10 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 	if not order.is_empty():
 		payload=payload.merged({"operationId":order.id})
 	var request:=ChunkRequest.new() if streaming else HTTPRequest.new()
+	# A cold street, cockpit or phone can hold up the next frame. Let the
+	# connection progress for city interactions, including ride consent and
+	# roadside service. Frequent presence reports stay on the normal path.
+	request.use_threads=(path=="/v1/city" and (not quiet or payload.has("ride"))) or path=="/v1/character/energy"
 	request.timeout = 15.0
 	add_child(request)
 	var dispatch:=func(reply:Reply,result:int,response_code:int) -> void:

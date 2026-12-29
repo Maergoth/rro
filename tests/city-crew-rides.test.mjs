@@ -77,6 +77,37 @@ test("regional pickup needs a nearby stopped car and explicit renewed consent fr
   assert.equal(inSharedRide(db,a,w.now),false);
 });
 
+test("a pending invitation survives a cold cockpit frame, without granting a stale seat",t=>{
+  const w=setup(t),{a,b,car,call,db}=w;
+  const request=w.request();
+  w.now+=9000;
+  assert.equal(w.state(a),undefined);
+  assert.deepEqual(call(b,door(car,-1)).ride,{request,waiting:true});
+  assert.equal(inSharedRide(db,b,w.now),false);
+  assert.equal(call(a,drive(car)).ride.request,request);
+  assert.equal(w.answer(request).ride.driver,true);
+  assert.equal(w.rider().ride.driver,false);
+});
+
+test("waiting for a cold cockpit still respects distance, expiry and explicit departure",t=>{
+  const w=setup(t),{a,b,car,call,db}=w;
+  const walked=w.request();
+  w.now+=9000;
+  assert.match(call(b,{...door(car,-1),z:car.z+9}).ride.error,/no longer/);
+  assert.throws(()=>w.answer(walked),/ended/);
+  call(b,door(car,-1));
+  call(a,drive(car));
+  const expired=w.request();
+  w.now+=20000;
+  assert.match(call(b,door(car,-1)).ride.error,/expired/);
+  assert.throws(()=>w.answer(expired),/ended/);
+  call(a,drive(car));
+  w.request();
+  leaveCity(db,a);
+  assert.match(call(b,door(car,-1)).ride.error,/cancelled/);
+  assert.equal(inSharedRide(db,b,w.now),false);
+});
+
 test("a passenger shares the driver's footprint and damage, cannot drive, and exits at a clear door",t=>{
   const w=setup(t),{db,a,b,c,call,car}=w;
   assert.equal(w.accept().ride.driver,true);

@@ -16,6 +16,7 @@ const EXHIBITS:=["213b49e1","284440e2","47372ce3","3d2530e4"]
 const RIBBON:="4a6572e5"
 const CURTAIN:="3f5361e6"
 const LIGHTBOX:="e8"
+const PLATES:=["f3","f4","f5","f6","f7","f8","f9","fa"]
 enum Kind { REEDS, LOGGIA, FRAMEWORK, TERRACE }
 
 static func design(site:String) -> int:
@@ -23,6 +24,39 @@ static func design(site:String) -> int:
 
 static func exhibit(site:String) -> int:
 	return posmod(hash([site,"display"]),EXHIBITS.size())
+
+static func building_name(address:String) -> int:
+	# Walk through eight names on each frontage. Offset the odd side by
+	# four to avoid repeating the sign directly across the road.
+	var number:=address.get_slice(" ",0).to_int()
+	var street:=address.substr(address.find(" ")+1)
+	return posmod(hash(street)+3*(number>>1)+4*(number%2),PLATES.size())
+
+# A folded lightbox and two steel shoes at least three metres above
+# the walk. The projecting two-sided version reads along the street.
+# The flush mount faces across it. Both share one draw with the building.
+static func nameplate(block,stair:Stair,x:float,height:float,band:String,address:String) -> void:
+	var seed_id:=posmod(hash([stair.site,"building name"]),65521)
+	var face:String="263d49"+PLATES[building_name(address)]
+	var projected:=seed_id%5<3
+	var span:=minf(height-3.27,5.56+.42*(seed_id%6))
+	var y:=3.+span*.5
+	var width:=span*.125
+	var lip:=BRONZE if seed_id&8 else STEEL
+	if projected:
+		var depth:=FACE+.57+width*.5
+		stair.part(block,x,y,depth,.25,span,width,face)
+		for side:float in [-1.,1.]:
+			stair.part(block,x,y+side*(span*.5-.045),depth,.292,.098,width+.06,lip)
+			stair.part(block,x,y,depth+side*(width*.5+.016),.267,span-.098,.034,FRAME)
+			stair.part(block,x,y,depth+side*(width*.5+.039),.062,span-.16,.02,OPAL)
+			stair.part(block,x,y+side*(span*.5-.26),FACE+.27,.169,.156,.62,band)
+	else:
+		stair.part(block,x,y,FACE+.54,width+.095,span+.124,.215,band)
+		stair.part(block,x,y,FACE+.663,width,span,.046,face)
+		for side:float in [-1.,1.]:
+			stair.part(block,x,y+side*(span*.5-.26),FACE+.234,.44,.149,.47,FRAME)
+			stair.part(block,x+side*(width*.5+.029),y,FACE+.658,.048,span+.074,.069,lip)
 
 static func entrance(block,stair:Stair,kind:int,band:String) -> void:
 	# Clear the existing stair pier and preserve the walk's headroom.

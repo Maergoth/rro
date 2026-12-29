@@ -363,11 +363,27 @@ func populate(at:Vector2) -> void:
 					"dir":path.heading(d),"pace":path.speed,"speed":path.speed,"phase":0.,
 					"braking":false,"brake_hold":0.}
 
+# A parked or stopped driver's reported footprint is final for this
+# packet. Using the smoothing tail of their model holds up only the
+# bystander's queue after the driver has cleared the lane.
+static func obstacle_point(peer:Dictionary) -> Vector2:
+	return peer.target if peer.get("halted",false) else peer.point
+
+static func obstacle_yaw(peer:Dictionary) -> float:
+	return peer.yaw if peer.get("halted",false) else peer.heading
+
 func clear_spawn(p:Vector2,span:Vector2) -> bool:
-	if p.distance_to(city.player)<span.x+1.:return false
-	if city.car and p.distance_to(city.car.center)<span.x+1.:return false
-	for other:Dictionary in cars.values():
-		if p.distance_to(other.point)<span.x+1.:return false
+	var radius_squared:=(span.x+1.)*(span.x+1.)
+	if p.distance_squared_to(city.player)<radius_squared:return false
+	if city.car and p.distance_squared_to(city.car.center)<radius_squared:return false
+	# The observer must leave the same gap as the driver when admitting a car.
+	var peers=city.get("peers")
+	if peers:
+		for key in peers.others:
+			var peer:Dictionary=peers.others[key]
+			if (peer.mode=="foot" or peer.mode=="car") and p.distance_squared_to(obstacle_point(peer))<radius_squared:return false
+	for key in cars:
+		if p.distance_squared_to(cars[key].point)<radius_squared:return false
 	return true
 
 func build_step() -> void:
@@ -516,9 +532,12 @@ func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 	if junctions.get(reservation(center),car.id)!=car.id and car.dir.dot(center-p)>0.:gap=p.distance_to(center)-11.
 	for person:Vector2 in people:gap=minf(gap,clearance(car,person,.5))
 	if city.car:gap=minf(gap,car_gap(car,city.car.center,city.car.direction(),city.car.size))
-	for g:Dictionary in city.peers.others.values():
+	for id in city.peers.others:
+		var g:Dictionary=city.peers.others[id]
 		if g.mode=="car" and g.has("size"):
-			gap=minf(gap,car_gap(car,g.point,Vector2.UP.rotated(-g.heading),Vector2(g.size.z,g.size.x)))
+			var point:=obstacle_point(g)
+			if point.distance_squared_to(p)>GAP_RADIUS*GAP_RADIUS:continue
+			gap=minf(gap,car_gap(car,point,Vector2.UP.rotated(-obstacle_yaw(g)),Vector2(g.size.z,g.size.x)))
 	gap=minf(gap,traffic_gap(car,cells))
 	var path:Circuit=car.path
 	if car.has("stop"):

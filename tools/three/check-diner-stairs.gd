@@ -1,6 +1,7 @@
 extends SceneTree
 ## Guests, escorts and colleagues share the same ramps in either direction.
 const Diners=preload("res://scripts/live_diners.gd")
+const Colleagues=preload("res://scripts/live_coworkers.gd")
 const Room=preload("res://scripts/iso_room.gd")
 const HostFloor=preload("res://scripts/host_floor.gd")
 const Escort=preload("res://scripts/host_escort.gd")
@@ -46,11 +47,30 @@ func verify(path:Array,ascent:float) -> void:
 		climb+=delta.y
 	check(climb==ascent,"Wrong ascent "+str(climb))
 
+# The server sends crew at half-tile centres. Clients may also redirect a guest
+# a fraction of a step before either landing when the host turns a corner.
+func landing(diners:Diners,layout:Dictionary) -> void:
+	var crew:=Colleagues.new()
+	for sign_y:float in [1.,-1.]:
+		var bottom:bool=sign_y>0.
+		var edge:=Vector3(2.25,0.,4.5) if bottom else Vector3(2.25,3.,1.5)
+		var aisle:=edge+Vector3.BACK*.25*sign_y
+		var step:=edge+Vector3(0,.25,-.25)*sign_y
+		for pair in [[step,aisle],[aisle,step]]:
+			var actor:={"actor":{"position":pair[0]},"goal":pair[0],"path":[]}
+			crew._route({"diners":diners},actor,pair[1],1000)
+			check(actor.path==[edge,pair[1]],"Crew skipped or doubled back at landing "+str(actor.path))
+		for follow in [-1,0]:
+			var guest:={"actor":{"position":edge.lerp(step,.5)}}
+			diners._walk_to(guest,layout,aisle+Vector3.RIGHT*1.5,follow,"turn")
+			check(guest.path.size()>0 and guest.path[0]==edge,"Host turn skipped guest landing "+str(guest.path))
+
 func run() -> void:
 	var layout:=plan()
 	var diners:=Diners.new()
 	diners.door=Vector2i(1,13)
 	diners._arrange(layout)
+	landing(diners,layout)
 	var door:=diners._center(diners.door)
 	var target:=door+Vector3.UP*9.
 	var route:=diners.aisle_path(door,target)

@@ -11,7 +11,7 @@ func build(parent:Node3D,material:ShaderMaterial,d) -> void:
 	var metal:Color=d.chrome
 	var rim:Color=d.rim
 	var classic:bool=style in ["ring","banjo","drilled"]
-	t.tube(Vector3(0,0,-.29),Vector3(0,0,-.02),.052,INK,28)
+	t.tube(Vector3(0,0,-.055),Vector3(0,0,-.02),.049,INK,28)
 	t.rim(.189,.02,0.,rim,-PI,PI,80,16)
 	if d.piping or d.wood:
 		t.rim(.178,.0012,.0167,d.stitch)

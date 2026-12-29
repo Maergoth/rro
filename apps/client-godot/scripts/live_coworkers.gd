@@ -70,17 +70,20 @@ func _target(view,slot: Dictionary) -> String:
 		if role=="host-busser":index=floori(choices.size()*.5)
 	return str(choices[index%choices.size()]) if choices else ""
 
-func _make(view,identity: String,role: String,location: Vector3) -> Dictionary:
+func _make(view,identity: String,role: String,location: Vector3,prepared=null) -> Dictionary:
 	# Match the employee portrait in District Explorer, including both dyes.
 	var seed_value:=absi(identity.hash())
 	var style: Dictionary=view.appearance.employee(identity,role)
-	var actor=view.wardrobe.new()
-	view.room.add_child(actor)
-	actor.setup(view.renderer.load_art)
+	var actor=prepared
+	if not actor:
+		actor=view.wardrobe.new()
+		view.room.add_child(actor)
+		actor.setup(view.renderer.load_art)
 	actor.equip(view.wardrobe.outfit(style))
 	actor.style(style)
 	actor.scale=Vector3.ONE*view.ACTOR_SCALE
 	actor.position=location
+	actor.show()
 	view.renderer.contours.clear()
 	var tag:=view.badge(actor,"",2.06,Color("c2f8f0")) as Label3D
 	tag.font_size=32
@@ -131,8 +134,13 @@ func _route(view,g: Dictionary,next: Vector3,stamp:int) -> void:
 	# ramp. Preserve the server's exact foot position between those bends.
 	var waypoints:Array[Vector3]=view.diners.aisle_path(g.goal,next)
 	if not waypoints:return
-	if waypoints.size()>1:waypoints.pop_front()
-	if waypoints.back().is_equal_approx(next):waypoints[-1]=next
+	if waypoints.size()>1 and not Walk.landing_turn(g.goal,waypoints[0],waypoints[1]):
+		waypoints.pop_front()
+	# The reported foot can fall halfway between two slope samples.
+	# End on that foot, without walking past it and coming back.
+	var previous:Vector3=waypoints[-2] if waypoints.size()>1 else g.goal
+	if waypoints.back().is_equal_approx(next) or (waypoints.back()-next).dot(next-previous)>0.:
+		waypoints[-1]=next
 	else:waypoints.append(next)
 	Walk.queue_walk(g,waypoints,stamp)
 
@@ -181,7 +189,7 @@ func _gesture(view,g:Dictionary,slot:Dictionary,stop:Dictionary,now:int,position
 	elif g.station in stations.get("service-station",[]) or g.station in stations.get("dish-machine",[]):y=.95
 	g.work_height=y/view.ACTOR_SCALE
 
-func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
+func sync(view,data: Dictionary,admit:=Callable(),only:="",prepared=null) -> void:
 	# Crew routes lead to an occupied square (their own authoritative goal).
 	# The host has already resolved pedestrians and the right of way.
 	var layout: Dictionary=data.layout
@@ -228,7 +236,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="") -> void:
 			crew.erase(key)
 		var fresh:=not crew.has(key)
 		if fresh and admit.is_valid() and not admit.call(identity,slot.npc.get("homeRoleId",slot.roleId)):continue
-		if fresh:crew[key]=_make(view,identity,slot.npc.get("homeRoleId",slot.roleId),place)
+		if fresh:crew[key]=_make(view,identity,slot.npc.get("homeRoleId",slot.roleId),place,prepared)
 		var g: Dictionary=crew[key]
 		g.street_slot=str(slot.roleId)+"-"+str(int(slot.slotIndex))
 		g.role=role

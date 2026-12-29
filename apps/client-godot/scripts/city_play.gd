@@ -78,6 +78,8 @@ var focused:=true
 var captured:=false
 var elapsed:=0.
 var remaining:=0.
+var restoring_street:=false
+var recovery_near:=0.
 var arrival:Dictionary
 signal received
 
@@ -113,14 +115,39 @@ func impact_result(ok:bool,data:Dictionary,code:int,body:Dictionary,retry:bool) 
 		player=Vector2(tow.spawn.x,tow.spawn.z)
 		aim=tow.spawn.yaw
 		district.gallery=tow.spawn.y
-		district.stream(player)
-		stops.stream()
+		restore_street()
 		destination={}
 		tell("Flooded  ·  Towed to Relay, %s  ·  Repair $%.2f"%[tow.station,repair.repairCents/100.],7.)
 	else:
 		tell("Damage %d%%  ·  Repair $%.2f"%[repair.damage,repair.repairCents/100.])
 	apply_reply(data)
 	update_camera()
+
+func restore_street() -> void:
+	# A tow or lost ride can change the neighbourhood by kilometres. Keep
+	# controls and the recovery notice live while the destination streams.
+	district.stream(player,false,true)
+	stops.stream()
+	# DLSS reprojects from the previous view even after a kilometre-scale
+	# tow. A cockpit's 35 mm near plane loses precision across that cut.
+	# Use the masked frame to establish depth at the new location.
+	if not recovery_near and int(view.scaling_3d_mode)==Video.dlss_mode and Vector2(camera.position.x,camera.position.z).distance_to(player)>100.:
+		recovery_near=camera.near
+		camera.near=16.
+		RenderingServer.frame_post_draw.connect(_restore_near,CONNECT_ONE_SHOT)
+	if recovery_near or not district.ground.paved_around(player):
+		restoring_street=true
+		canvas.self_modulate=Color.BLACK
+
+func _restore_near() -> void:
+	if is_instance_valid(camera):camera.near=recovery_near
+	recovery_near=0.
+
+func reveal_street(dt:float) -> void:
+	if not restoring_street or recovery_near or not district.ground.paved_around(player):return
+	var exposure:=minf(1.,canvas.self_modulate.r+dt*6.)
+	canvas.self_modulate=Color(exposure,exposure,exposure)
+	restoring_street=exposure<1.
 
 func setup(host,key:String,where:Dictionary={},started_journey:="") -> void:
 	game=host
@@ -263,6 +290,40 @@ func build_activity(data:Dictionary) -> void:
 	walkers.setup(self)
 	service=preload("res://scripts/city_service.gd").new()
 	service.setup(self)
+	if DisplayServer.get_name()!="headless":_prime_servings()
+
+# A plate uses a separate meal shader. Submit it once during initial
+# district setup so the first seated guest cannot trigger its cold compile.
+# Never put the sample in the street camera, shadow map or mirror.
+func _prime_servings() -> void:
+	var room=district.dining
+	if not room:return
+	room.diners.outfits.prepare_pages(0)
+	var target:=SubViewport.new()
+	target.size=Vector2i(64,64)
+	target.own_world_3d=true
+	target.gui_disable_input=true
+	target.msaa_3d=view.msaa_3d
+	target.render_target_update_mode=SubViewport.UPDATE_ONCE
+	add_child(target)
+	var preview:=Camera3D.new()
+	target.add_child(preview)
+	preview.position=Vector3(0,.32,.16)
+	preview.look_at(Vector3.ZERO)
+	var plate:=MeshInstance3D.new()
+	plate.mesh=room.serving_trays.serving({})
+	target.add_child(plate)
+	# The first restaurant may not have a bar. Exercise both the opaque
+	# bottle and transparent ice with the same street MSAA during boot.
+	var bottle:=MeshInstance3D.new()
+	bottle.mesh=room.bar_art._bottle(0)
+	bottle.position=Vector3(-.066,.004,0.)
+	target.add_child(bottle)
+	var ice:=MeshInstance3D.new()
+	ice.mesh=room.bar_art._cubes(1)
+	ice.position=Vector3(.21,.035,.12)
+	target.add_child(ice)
+	RenderingServer.frame_post_draw.connect(target.queue_free,CONNECT_ONE_SHOT)
 
 func finish_report() -> void:
 	game.career_view.queue_free()
@@ -678,7 +739,7 @@ func confirmed(ok:bool,data:Dictionary,_code:int,kind:String,exit:Vector2) -> vo
 
 func start_tour(data:Dictionary) -> void:
 	district.start_tour(data)
-	district.stream(player)
+	district.stream(player,false,true)
 	if selected.get("model")=="manor":
 		destination=directions.property_stop(district,selected)
 		tell("Follow the driveway to the front door. Return to the sign to move in.",6.)
@@ -751,7 +812,13 @@ func _process(dt:float) -> void:
 		return
 	if ride.driver_id:
 		ride.follow(self,dt)
+		reveal_street(dt)
 		return
+	if restoring_street:
+		# The menu and furniture editor pause ordinary movement. They must
+		# still allow worker handoffs and the first view of the new block.
+		if blocked() or furniture.active() or furniture.saving:district.stream(player,false,true)
+		reveal_street(dt)
 	if furniture.active() and (not furniture.valid() or not focused):furniture.close()
 	if blocked():return
 	if furniture.active() or furniture.saving:

@@ -31,6 +31,29 @@ var stations:={}
 var displayed:={}
 var orders:Orders
 var training:={}
+# Only the fixed, optically finished parts are identical across venues.
+# Pivots, liquid, rail slots, dispenser hose and tickets stay per well.
+static var _millwork:={}
+
+func prepare(rank:int,until:int) -> bool:
+	# Every step is a cache hit on the next slice. A cancelled approach
+	# retains no partially built nodes and a direct entry can call place().
+	meshes.merge(_millwork)
+	_counter(rank>=2)
+	if Time.get_ticks_usec()>=until:return false
+	for i in 7:
+		_bottle(i)
+		if Time.get_ticks_usec()>=until:return false
+	_glassware()
+	if Time.get_ticks_usec()>=until:return false
+	_cubes(36)
+	if Time.get_ticks_usec()>=until:return false
+	_shaker()
+	scoop_mesh()
+	if Time.get_ticks_usec()>=until:return false
+	_jar(true)
+	_jar(false)
+	return Time.get_ticks_usec()<until
 
 func reconnect() -> void:
 	if is_instance_valid(orders):orders.silence()
@@ -99,6 +122,7 @@ func _glassware(include_pitcher:=true) -> ArrayMesh:
 	if include_pitcher:_jug_wall(JUG)
 	var mesh:=_finish(key)
 	mesh.surface_set_material(0,Optics.glass())
+	_millwork[key]=mesh
 	return mesh
 
 func _jug_wall(origin:Vector3) -> void:
@@ -199,6 +223,7 @@ func _cubes(count:int) -> ArrayMesh:
 		batch.append_from(chip,0,Transform3D(basis,p))
 	batch.set_material(Optics.glass())
 	meshes[key]=batch.commit()
+	if count==36:_millwork[key]=meshes[key]
 	return meshes[key]
 
 func _glass_fragments() -> ArrayMesh:
@@ -437,6 +462,7 @@ func _sink() -> void:
 func _finish_gloss(key:String) -> ArrayMesh:
 	var mesh:=_finish(key)
 	mesh.surface_set_material(0,Optics.coat())
+	_millwork[key]=mesh
 	return mesh
 
 func _jar(closed:bool) -> ArrayMesh:
@@ -528,6 +554,7 @@ func _piece(parent:Node3D,key:String,at:Vector3,mesh:ArrayMesh) -> MeshInstance3
 	return part
 
 func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
+	meshes.merge(_millwork)
 	var digital:=rank>=2
 	var model:=_piece(parent,"BarWell",at,_counter(digital))
 	dispenser.mount(model,10 if rank>=5 else 4)

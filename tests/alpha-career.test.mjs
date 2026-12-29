@@ -96,8 +96,9 @@ test("CHAR-01 / CHAR-02 · a new worker can recover both paid choices and clock 
     const stock=await api("character/inventory/catalog");
     const pen=stock.items.find(row=>row.id==="server-click-pen");
     // Both workers lease the same furnished studio. The compact fridge gives
-    // 0.15 Stamina and the range and sink together give 0.30 Dexterity.
-    assert.deepEqual(inside.data.bonuses,{stamina:.75,intellect:.6,dexterity:.3,charisma:.8});
+    // 0.15 Stamina. The range and sink give 0.30 Dexterity and the
+    // breakfast counter adds 0.10 when the kitchen is fully furnished.
+    assert.deepEqual(inside.data.bonuses,{stamina:.75,intellect:.6,dexterity:.4,charisma:.8});
     const furnishingDiscount=Math.floor(inside.data.bonuses.charisma*2);
     assert.equal(furnishingDiscount,1);
     assert.equal(pen.priceCents,Math.round(reg.roleEquipmentById.get(pen.id).priceCents*(100-off-furnishingDiscount)/100));
@@ -116,7 +117,7 @@ test("CHAR-01 / CHAR-02 · a new worker can recover both paid choices and clock 
     assert.ok(snapshot.presences.some(p=>p.characterId===id && p.roleId==="server"));
     const hp=snapshot.vitals;
     // Five points per attribute, rounded at the cap. Dexterity adds 3% per point.
-    assert.deepEqual([hp.physicalMax,hp.mentalMax,hp.speed],[physicalMax+4,mentalMax+3,speed+.009]);
+    assert.deepEqual([hp.physicalMax,hp.mentalMax,hp.speed],[physicalMax+4,mentalMax+3,speed+.012]);
     readings.push({name,id,pen,bootstrap:moved,
       snapshot:{serverTime:snapshot.serverTime,vitals:hp,presences:snapshot.presences,layout:snapshot.layout}});
     await api("shifts/"+shift.id+"/leave",{});

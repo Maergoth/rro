@@ -9,10 +9,41 @@ var walks:=0
 var visits:=0
 var commutes:=0
 var carpools:=0
+var arrivals:=0
+var queues:=0
+var crossings_held:=0
+var observed:Array=[]
+const Vehicle=preload("res://scripts/city_vehicle.gd")
+const Flow=preload("res://scripts/city_traffic.gd")
 
 class Traffic:
 	var moving:=true
 	func approaching(_point:Vector2,_seconds:float) -> bool:return moving
+
+class View extends Node:
+	var district:=Node3D.new()
+
+func check_cold_vehicle() -> void:
+	var view:=View.new()
+	var peers:=People.People.new()
+	root.add_child(view)
+	view.add_child(view.district)
+	view.add_child(peers)
+	peers.street=view
+	var point:=Vector2(-3.,7.)
+	var state:={"id":"driver","generation":0,"point":point,"heading":PI*.5,"height":0.}
+	peers.others.driver=state
+	peers.rebuild(state,"car","hatch")
+	check(state.has("size") and not state.has("model"),"Vehicle clearance waited for mesh")
+	var walkers:=People.new()
+	walkers.city={"car":null,"peers":peers}
+	if state.has("size"):
+		var offset:float=(state.size.x+state.size.z)*.25+.3
+		check(walkers.vehicle_blocks(point+Vector2.RIGHT*offset) and not walkers.vehicle_blocks(point+Vector2.UP*offset),"Vehicle heading ignored")
+	peers.rebuild(state,"foot","")
+	check(not state.has("size") and not walkers.vehicle_blocks(point),"Phantom parked car after driver left")
+	walkers.people.free()
+	view.free()
 
 func check_curb(street:Street) -> void:
 	var traffic:=Traffic.new()
@@ -50,6 +81,13 @@ func wait_visits(walkers:People) -> void:
 		OS.delay_msec(1)
 
 func check_tile_change(street:Street) -> void:
+	var sample:=[]
+	for i in 32:sample.append({"model":"plot","stories":20})
+	check(Routes.visit_limit(sample)==2,"Vacant plots created foot traffic")
+	for i in 18:sample[i]={"model":"house","stories":1}
+	check(Routes.visit_limit(sample)==2,"Quiet block is too busy")
+	for i in 18:sample[i]={"model":"studio","stories":20}
+	check(Routes.visit_limit(sample)==8,"Tower sidewalks should carry more visits")
 	var tile:=Routes.Terrain.tile_at(street.service_door)
 	var reference:=Routes.new()
 	reference.network(street.ground,(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH,365.)
@@ -57,7 +95,7 @@ func check_tile_change(street:Street) -> void:
 	for z in range(tile.y-1,tile.y+2):
 		for x in range(tile.x-1,tile.x+2):
 			expected.merge(reference.visits(street.origins.get(Vector2i(x,z),[])))
-	check(not expected.is_empty(),"Tokyo block needs active walkers")
+	check(expected.size()>18 and expected.size()<=72,"Tokyo block needs active walkers within budget")
 	var walkers:=People.new()
 	var old:=tile+Vector2i.LEFT
 	walkers.block=old
@@ -83,6 +121,23 @@ func check_tile_change(street:Street) -> void:
 	walkers.neighborhood(street,old)
 	walkers.cancel_visits()
 	check(not walkers.pending,"Unloaded street still holds a job")
+	# Venue swaps used to solve a second, larger graph on the main thread.
+	# Compare the worker result after a superseded request and tile change.
+	var expected_routes:=Routes.new().plan(street,96)
+	walkers.city={"district":street,"traffic":null,"player":street.service_door}
+	walkers.destinations()
+	var first=walkers.pending
+	check(first!=null and walkers.paths.is_empty(),"Venue search ran inline")
+	walkers.venue=""
+	walkers.destinations()
+	check(walkers.pending!=first,"Replaced venue kept a stale search")
+	wait_visits(walkers)
+	walkers.city.player+=Vector2.RIGHT*Routes.Terrain.PITCH
+	walkers.destinations()
+	check(walkers.pending!=null and walkers.paths.keys()==expected_routes.keys().slice(0,5),"Lost venue routes on tile crossing")
+	for id:String in walkers.paths:
+		check(walkers.paths[id].path==expected_routes[id],"Changed route to host "+id)
+	walkers.cancel_visits()
 	walkers.people.free()
 
 func _initialize() -> void:
@@ -98,10 +153,29 @@ func check_pools(street:Street,traffic) -> void:
 	var planned:=Routes.new().plan(street,96)
 	var room:Dictionary=street.trip.room
 	var crew:=People.Residents.shifts(street.region,street.trip.restaurantId,room,planned)
+	var prior:=carpools
+	var longest:=0.
+	# Two independent copies of the active street controllers. The driver
+	# sees the observer on foot. The observer sees the driver's peer pose.
+	var driver:=Vehicle.new()
+	driver.body.half_width=.95
+	driver.body.half_length=2.2
+	driver.driver=true
+	driver.size=Vector2(4.4,1.9)
+	var local:=People.new()
+	var remote:=People.new()
+	local.city={"district":street,"player":Vector2.ZERO,"car":driver,"peers":{"others":{
+		"observer":{"mode":"foot","point":Vector2.ZERO}}},"traffic":Flow.new()}
+	remote.city={"district":street,"player":Vector2.ZERO,"car":null,"peers":{"others":{
+		"driver":{"mode":"car","point":Vector2.ZERO,"heading":0.,"size":Vector3(1.9,1.4,4.4)}}},"traffic":Flow.new()}
+	local.city.traffic.setup(local.city)
+	remote.city.traffic.setup(remote.city)
 	for worker in crew:
 		if not room.get("residents"):continue
 		var record:=People.journey(worker.id,planned[worker.home]).merged(worker)
+		longest=maxf(longest,record.length)
 		var pool:Dictionary=traffic.carpool(record)
+		check_observers(local,remote,record)
 		if not pool:continue
 		record.pool=pool
 		carpools+=1
@@ -142,6 +216,112 @@ func check_pools(street:Street,traffic) -> void:
 			record.delay=0.
 			traffic.cars.clear()
 		check(People.at_time(record,worker.arrival).point.distance_to(record.path[-1])<.02,"Missed host "+worker.id)
+	print(street.region," sampled ",crew.size()," from ",planned.size()-1," homes; pools ",carpools-prior," longest ",snappedf(longest,.1)," m")
+	if prior==carpools and room.get("residents"):
+		# Distinguish a crew legitimately close to work from an entire region
+		# without any eligible route. Use one walking speed across all homes.
+		var eligible:=0
+		for home:String in planned:
+			if home=="court":continue
+			var candidate:=People.journey("sample",planned[home])
+			candidate.speed=1.42
+			if traffic.carpool(candidate):eligible+=1
+		check(eligible>0,"No home has a valid pool route "+street.region)
+		print(street.region," pool candidates at 1.42 m/s ",eligible,"/",planned.size()-1)
+	driver.free()
+	for walkers:People in [local,remote]:
+		walkers.city.traffic.free()
+		walkers.people.free()
+
+func place_players(a:People,b:People,point:Vector2) -> void:
+	a.city.player=point
+	a.city.car.center=point
+	b.city.peers.others.driver.point=point
+	b.city.player=point+Vector2(16.,19.)
+	a.city.peers.others.observer.point=b.city.player
+
+func check_observers(a:People,b:People,record:Dictionary) -> void:
+	var street:Street=a.city.district
+	var path:PackedVector2Array=record.path
+	var pair:Array[People]=[a,b]
+	var jobs:Array[Dictionary]=[]
+	var id:String=record.id
+	for walkers:People in pair:
+		var trip:=record.duplicate()
+		var pool:Dictionary=walkers.city.traffic.carpool(trip)
+		if pool:trip.pool=pool
+		jobs.append(trip)
+	place_players(a,b,path[-1]+Vector2(14.,0.))
+	var shared:=[]
+	var saved=street.observer
+	for i in 2:
+		var walkers:=pair[i]
+		var trip:=jobs[i]
+		walkers.clock=trip.arrival
+		var rows:=[]
+		walkers.update(trip,rows,.1)
+		check(rows.size()==1 and rows[0].name.begins_with(record.name),"No arrival "+id)
+		if i==0:shared=rows
+		else:check(rows==shared,"Different approaches "+id)
+		street.observer={"occupants":{"frame":{"dutySlots":observed}}}
+		rows=[]
+		walkers.update(trip,rows,.1)
+		check(rows.is_empty(),"Duplicate commuter on shift "+id)
+		street.observer=saved
+	check(observed.any(func(slot):return slot.npc.name==record.name and slot.npc.roleId==record.role),"Roster drift "+id)
+	arrivals+=1
+	if jobs[0].has("pool"):
+		var pool:Dictionary=jobs[0].pool
+		var start:float=record.arrival-record.length/record.speed+pool.last-pool.there/pool.path.speed-4.
+		var midway:=start+3.
+		var p:Vector2=pool.path.sample(pool.home+pool.path.speed)
+		place_players(a,b,p)
+		for i in 2:
+			var flow:Flow=pair[i].city.traffic
+			flow.serve(jobs[i],midway,.1)
+			check(flow.cars.is_empty(),"Spawned inside stopped driver "+id)
+			flow.cars.clear()
+			jobs[i].delay=0.
+		place_players(a,b,p+Vector2(15.,10.))
+		for i in 2:pair[i].city.traffic.serve(jobs[i],midway,.1)
+		var car:Dictionary=a.city.traffic.cars.values()[0]
+		var other:Dictionary=b.city.traffic.cars.values()[0]
+		place_players(a,b,car.point+car.dir*2.)
+		for step in 24:
+			for i in 2:pair[i].city.traffic.advance(car if i==0 else other,[],.05)
+			check(car.point.is_equal_approx(other.point) and car.crew==other.crew and is_equal_approx(car.pace,other.pace),"Split queue "+id)
+			if step<8:check(car.point.is_equal_approx(p),"Carpool passed through driver "+id)
+			if step==7:place_players(a,b,p+Vector2(15.,10.))
+		check(car.crew==record.name and car.point.distance_to(p)>.5,"Crew failed to resume "+id)
+		street.observer={"occupants":{"frame":{"dutySlots":observed}}}
+		for i in 2:
+			pair[i].clock=midway
+			pair[i].update(jobs[i],[],.1)
+			check(not pair[i].city.traffic.cars.values()[0].has("crew"),"Crew stayed in car during shift "+id)
+			pair[i].city.traffic.cars.clear()
+		street.observer=saved
+		queues+=1
+		return
+	# Stop the driver's car in an actual marked crossing. The person
+	# already approaching it must wait on both clients and resume together.
+	for edge in range(1,path.size()):
+		var point:Vector2=path[edge].lerp(path[edge-1],.5)
+		if path[edge].distance_to(path[edge-1])<12. or street.ground.road_distance(point)>.05:continue
+		place_players(a,b,point)
+		var stamp:float=record.arrival-(record.length-(record.stops[edge]+record.stops[edge-1])*.5)/record.speed
+		for walkers:People in pair:walkers.people.others[id]={}
+		for step in 10:
+			if step==6:place_players(a,b,point+Vector2(15.,10.))
+			for i in 2:
+				pair[i].clock=stamp+step*.1
+				var rows:=[]
+				pair[i].update(jobs[i],rows,.1)
+				if i==0:shared=rows
+				else:check(rows==shared and not rows.is_empty(),"Walked through peer vehicle "+id)
+		check(jobs[0].delay>.45 and is_equal_approx(jobs[0].delay,jobs[1].delay),"Split pedestrian wait "+id)
+		for walkers:People in pair:walkers.people.others.erase(id)
+		crossings_held+=1
+		break
 
 func check_shifts(street:Street,routes:Dictionary) -> void:
 	var traffic:=preload("res://scripts/city_traffic.gd").new()
@@ -220,6 +400,7 @@ func check_leg(street:Street,a:Vector2,b:Vector2) -> void:
 			break
 
 func run() -> void:
+	check_cold_vehicle()
 	var dir:=OS.get_environment("RRO_WALK_TEST")
 	var houses:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("houses.json")))
 	var count:=0
@@ -227,6 +408,7 @@ func run() -> void:
 		if not file.ends_with(".city"):continue
 		var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir.path_join(file)))
 		var trip:Dictionary=data.trip
+		observed=data.crew
 		var street:=Street.new()
 		root.add_child(street)
 		street.configure(data,trip,houses,Routes.Terrain.new(),Venue.plan(trip))
@@ -260,6 +442,8 @@ func run() -> void:
 	print("Checked ",count," city walks, ",walks," routes, ",visits," local visits, ",crossings," crossings, ",commutes," daily commutes")
 	check(crossings>0,"Exercise real road crossings")
 	print("Mapped crew carpools ",carpools)
+	print("Two viewpoints, arrivals ",arrivals,", pooled queues ",queues,", blocked walks ",crossings_held)
+	check(arrivals>=commutes and queues==carpools and crossings_held>0,"Exercise shared shift and street")
 	check(carpools>0,"Exercise mapped worker commutes")
 	check(visits>0,"Exercise public routes between neighbouring homes")
 	for issue in issues:print(issue)

@@ -7,6 +7,8 @@ const Infill=preload("res://scripts/city_infill.gd")
 const Skyline=preload("res://scripts/city_skyline.gd")
 const Frontage=preload("res://scripts/city_frontage.gd")
 const CUBE:=AABB(-Vector3.ONE*.5,Vector3.ONE)
+const Lamps=preload("res://scripts/city_lanterns.gd")
+const BlockArt=preload("res://scripts/city_block_interiors.gd")
 
 class MeasuredPage extends Skyline.Page:
 	var writes:=0
@@ -169,8 +171,131 @@ func interior_pages(city:City,at:Vector2,plots:Array[Rect2]) -> void:
 		pages.live.clear()
 	# A jump straight to the block must still make all local walls solid.
 	pages.stream(city,at,true)
-	assert(pages.live.has(key) and pages.live[key].solids==plots)
-	print("Infill ",count," instances, cancellation, polling, immediate flush and collision passed.")
+	assert(pages.guards.has(key) and pages.guards[key].block.solids==plots)
+	var guard=pages.guards[key].block
+	assert(guard in city.buildings and not guard.get_child_count())
+	assert(not pages.live.has(key))
+	pages.stream(city,at+Vector2(1700,0),true)
+	assert(not pages.guards.has(key) and guard not in city.buildings)
+	pages.stream(city,at,true)
+	for i in 120:
+		pages.stream(city,at,true)
+		if pages.live.has(key):break
+		await process_frame
+	assert(pages.live[key].solids==plots and not pages.guards.has(key))
+	assert(pages.live[key] in city.buildings)
+	print("Infill ",count," instances, cancellation, polling, immediate collision and progressive upload passed.")
+
+func street_furniture(city:City) -> void:
+	var survey:=Terrain.Survey.new()
+	survey.setup({"nodes":[[40,20],[40,230],[190,230],[190,20]],"edges":[[0,1,1,0],[1,2,1,0],[2,3,1,1]],
+		"water":[]},{"waterBeyondM":640.,"outlets":[]})
+	var bounds:=Rect2(Vector2.ZERO,Vector2(240,240))
+	assert(Lamps.layout(survey,bounds).is_empty())
+	survey.cover.fill(Color.WHITE)
+	var border:=Vector2(46.43,96.1)
+	assert(Lamps.clear(survey,border,0))
+	survey.pave(Vector2(44.,93.7),Vector2(52.,93.7),-4.)
+	assert(not Lamps.clear(survey,border,0))
+	var before:=Lamps.layout(survey,bounds)
+	assert(before.size()>12)
+	var p:=Vector2(before[0].x,before[0].y)
+	survey.pave(p+Vector2(20.,0.),p-Vector2(20.,0.),-5.6)
+	var after:=Lamps.layout(survey,bounds)
+	assert(after.size()<before.size() and not before[0] in after)
+	var split:=Lamps.layout(survey,Rect2(0,0,240,160))+Lamps.layout(survey,Rect2(0,160,240,80))
+	assert(split.size()==after.size())
+	var block:=city.make_block(0.,"post-check")
+	for row:Vector4 in after:
+		assert(split.count(row)==1)
+		var post:=Vector2(row.x,row.y)
+		var hit:=survey.nearest_road(post)
+		assert(hit.edge!=2 and absf(hit.distance-Lamps.OFFSET)<.002)
+		var mark:Vector4=survey.markings[hit.edge]
+		var along:float=survey.nodes[survey.edges[hit.edge][0]].distance_to(hit.pos)
+		assert(minf(absf(along-mark.z),absf(along-mark.w))>=2.54)
+		Lamps.build(block,row,0.,true)
+		assert(block.solids.back().has_point(post))
+		assert(absf(survey.nearest_road(block.lamp_points.back()).distance-4.97)<.002)
+	assert(block._boxes.size()==10*after.size())
+	block._bake(block)
+	assert(block.get_child_count()==1)
+	var lighting:Terrain.CityLight=city.ground.lighting
+	city.ground.register_block(block)
+	lighting.update(p,true)
+	assert(lighting.batch and lighting.batch.cookie)
+	# Headless texture updates have no GPU readback. Inspect the worker's
+	# actual upload before the main thread releases it.
+	var first:=lighting.batch
+	for i in 60:
+		if not lighting.batch:break
+		await process_frame
+		lighting.update(p,true)
+	assert(not lighting.batch and lighting.painted==first.revision)
+	var probe:=Vector2i(((block.lamp_points.front()-p.floor()+Vector2.ONE*Lamps.HALF)/Lamps.PITCH).floor())
+	assert(first.pools.get_pixelv(probe).a>.96)
+	# Retiring a service page clears its light even in a stationary camera.
+	city.buildings.erase(block)
+	block.free()
+	lighting.light.field.last_upload=0
+	lighting.update(p,true)
+	var second:=lighting.batch
+	for i in 60:
+		if not lighting.batch:break
+		await process_frame
+		lighting.update(p,true)
+	assert(not lighting.batch and lighting.posts.is_empty() and second.pools.get_pixelv(probe).a<.01)
+	for size:Vector2 in [Vector2(8.,8.),Vector2(28.,35.)]:
+		for key in 16:
+			var building:=City.Block.new()
+			var rect:=Rect2(Vector2.ZERO,size)
+			BlockArt.roof_plant(building,rect,10.,"8f7766",key)
+			assert(building._boxes.size()<=19)
+			for row in building._boxes:
+				var box:AABB=row[0]*CUBE
+				assert(box.position.y>=10. and box.end.y<=13.6)
+				assert(rect.grow(-.3).encloses(Rect2(City.flat(box.position),City.flat(box.size))))
+			building.free()
+	print(after.size()," surveyed lamps, clear approaches, light retirement and 32 roof plans passed.")
+
+func houses(city:City) -> void:
+	var horizon:=Skyline.new(true)
+	var skin:=city.houses
+	var cottage:={"snapshot":{"width":16,"height":14,"levels":[{}]}}
+	city.houses={"studio":cottage,"cottage":cottage}
+	for i in 4:
+		var lot:={"id":"home-"+str(i),"address":str(i)+" Aoyagi Walk Drive","lot":i,
+			"x":0.,"z":0.,"width":16.,"depth":16.,"centerX":38.+20.*i,"centerZ":56.,
+			"facing":1 if i%2 else -1,"lateral":i>1,"padCm":528,"stories":1,
+			"model":"house","homePlan":"cottage","region":"jp-kanto"}
+		horizon.index(lot)
+	var at:=Vector2(280,50)
+	horizon.stream(city,at,true,0)
+	var page:Skyline.Page=horizon.live[Vector2i.ZERO]
+	assert(page.shown==4 and page.batch.multimesh.visible_instance_count==8)
+	for i in 4:
+		var wall:=page.poses[i]*CUBE
+		var top:=page.roofs[i]*CUBE
+		assert(absf(wall.position.y-5.28)<.001 and wall.intersects(top))
+		assert(wall.size.is_equal_approx(Vector3(7.,wall.size.y,8.) if i>1 else Vector3(8.,wall.size.y,7.)))
+		assert(page.colors[i].a==65. and page.covers[i].a>=96. and page.covers[i].a<=100.)
+	city.active["home-2"]=true
+	horizon.stream(city,at,true,1)
+	assert(page.shown==3 and page.batch.multimesh.visible_instance_count==6)
+	for i in page.shown:assert(page.ids[page.order[i]]!="home-2")
+	city.active.erase("home-2")
+	horizon.stream(city,at,true,2)
+	assert(page.shown==4)
+	city.parcels.tenants[2]={0:{"foundation":{}}}
+	horizon.invalidate(horizon.cells[Vector2i.ZERO][2])
+	horizon.stream(city,at,true,2)
+	page=horizon.live[Vector2i.ZERO]
+	assert(page.shown==3 and not page.ids.has("home-2"))
+	city.parcels.tenants.clear()
+	city.houses=skin
+	horizon.stream(city,at+Vector2(1400.,0.),true,2)
+	assert(not horizon.live)
+	print("Low-rise walls, rotated roof envelopes, detailed swap and removal after a rebuild passed.")
 
 func run() -> void:
 	var city:=City.new()
@@ -181,12 +306,14 @@ func run() -> void:
 	city.add_child(ground)
 	ground.ground=city.paint.duplicate()
 	ground.install_sun(city.paint,city.daylight,city.sun)
+	await street_furniture(city)
 	var survey:=Terrain.Survey.new()
 	ground.survey=survey
 	survey.setup({"nodes":[[0,30],[160,125]],"edges":[[0,1,1,0,0]],
 		"water":[[[[0,90],[35,105],[19,160],[0,160]]]]},{"waterBeyondM":640.,"outlets":[]})
 	survey.pave(Vector2(115,100),Vector2(135,5),-4.)
 	roofs(city)
+	houses(city)
 	var skyline=city.skyline
 	var at:=Vector2(80,80)
 	for i in 4:

@@ -23,6 +23,9 @@ export function residence(id,variant=0){
       put("chair",1,5);put("bookcase",6,0,90);put("rug",3,3);
       put("shower",7,0);
       put("mini-fridge",7,7,180);put("mini-sink",8,7,180);put("mini-range",9,7,180);
+      // Face a one-metre breakfast counter down the aisle beside the desk.
+      // Leave both the keyboard and the approach to the entry door clear.
+      put("counter",3,6,270);
       continue;
     }
     if(id==="cottage"){
