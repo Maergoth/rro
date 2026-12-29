@@ -58,8 +58,24 @@ Repeated the same 4K Vulkan route in fresh profiles. Floor pages now decode on t
 | Worker floors and bar preparation, `vulkan-VCUann` | 381 ms | 80.78 ms | |
 | Shared programs, `vulkan-LzGzf4` | 250.54 ms | 77.49 ms | 11 and 0 |
 | Serving warmup and incremental room retirement, `vulkan-v6bcTa` | 34.62 ms | 28.46 ms | 7 and 1 |
+| Incremental wall mounts, `vulkan-KkItoE` | 26.56 ms | 26.00 ms | 7 and 0 |
+| Tyre contact reuse and static service fittings, `vulkan-2Cxy8F` | 27.33 ms | 28.56 ms | 7 and 0 |
+| Ice cabinet and cooler parts, `vulkan-eUB2hw` | 23.41 ms | 26.24 ms | 11 and 0 |
+| Separate room setup, `vulkan-Tl6zWp` with concurrent route checks | 28.58 ms | 34.94 ms | 11 and 0 |
 
-In the last run 1,577 pixels changed when hiding diners across the road and 119 at 64 m. The walk out averaged 156 FPS with an 83 FPS 1% low, and the walk back averaged 154 FPS with an 85 FPS 1% low. The forced move is a separate stress case. On the Cypress publication frame, the interval before the draw callback fell from 30.04 to 21.79 ms and the draw interval from 220.28 to 11.91 ms. Callback timings include CPU and driver work. The new peak on return was during initial preparation. Publication took 17.69 ms. The bar well still reached 9.09 ms. Room fittings reached 19.92 ms, so pictures, shelves and sconces subsequently moved to a queue with a deadline. Cold shader timings vary considerably. Repeat before inferring sustained improvements or comparing to the 4.17 ms goal.
+In `vulkan-v6bcTa` the Cypress publication frame spent 21.79 ms before the draw callback and 11.91 ms drawing. The previous run spent 30.04 and 220.28 ms respectively. Callback timings include CPU and driver work. Return publication took 17.69 ms. The bar well reached 9.09 ms. Moving pictures, shelves and sconces to a queue with a deadline reduced peak fitting work from 19.92 to 7.34 ms on the following run.
+
+| Native 4K High walk | Out FPS / 1% low | Back FPS / 1% low | Pixels changed by hiding guests across the street / at 64 m |
+| --- | ---: | ---: | ---: |
+| `vulkan-v6bcTa` | 156 / 83 | 154 / 85 | 1,577 / 119 |
+| `vulkan-KkItoE` | 159 / 88 | 165 / 104 | 1,494 / 110 |
+| `vulkan-2Cxy8F` | 171 / 115 | 175 / 117 | 1,534 / 87 |
+| `vulkan-eUB2hw` | 172 / 113 | 178 / 123 | 1,571 / 112 |
+| `vulkan-Tl6zWp` with concurrent route checks | 155 / 93 | 156 / 98 | 1,433 / 109 |
+
+The last run used up to 41 traffic cars and 10 walkers. Across 5,369 outbound and return walking frames, the average frame took 5.77 ms. The slowest 54 averaged 8.61 ms. The GPU readings were similar at 2.00 and 2.01 ms. Time before draw averaged 0.86 and 2.88 ms, including 0.65 and 1.08 ms for peers, walkers and traffic and 0.05 and 0.88 ms for streaming. The previous run measured 0.91 and 1.53 ms for peers, walkers and traffic. Captures and each forced restaurant move are separate from those walking frames.
+
+The 4.17 ms target remains open. A cold initial crowd frame took 50.21 ms. The forced jumps still took 27–29 ms with fresh profiles. The preparation slice starting at a banquette cost 14.07 ms and the one starting at a register on return took 10.80 ms. A slice may contain several objects. Reusing the fixed POS enclosure, display and wall fittings preserves the room-specific paint, lights, clocks and handles. The cancellation and re-entry test checks the mesh identities and both finishes. These timings do not isolate the benefit of an individual change.
 
 ### December 29 two-player service
 
@@ -69,7 +85,41 @@ The standard 4.4.1 High and NVIDIA 4.8.dev Ultra RT engines ran the development 
 
 At noon and 21:30, the views through the kitchen pass kept ambient energy at 0.32 and the same tint across all 61 camera positions per crossing, with RT masks 0 and 5. Endpoints show the same dining room and fixtures from each side. Separate headless checks covered the floor HUD, names, restroom supply interactions, host map selection and block control at 800 × 450 and 3840 × 2160. ID portraits and labels follow the visited seat, including the second player at a shared table. Other checks covered bottle and fountain stream routing, ice, shaker, disposal, matching tableside deliveries, 16 joined seats and interrupted handoffs. The targeted server run passed 151 bar, bartender and host tests.
 
-Repeat in installed clients after updating. Check a full walk with moving plates and drinks, listen to the two pour sounds and repeat the server actions by hand. The paired run used silent audio, scripted positions and development assets.
+#### Workstation, guest reply and meal
+
+`node tools/three/check-bar-pair.mjs --workstation` also drives the bartender's actual panel. The first short measure goes into the sink. The replacement takes a scoop of ice, measured rum, pineapple and grenadine, four shaker strokes and a cherry. The bartender drags the finished glass to the hand, refuses a mismatched ID and accepts the second card with the matching portrait. The server accepts the handoff to stool two before ringing it in once for $12. The other stool gets the manager's $3.50 peach tea.
+
+In the approved `--rendered` run `vulkan-bvMaTR`, the late diner at stool two asked the manager where their food was. Replies are private to the employee checking the table. The fixture supplies the late kitchen task and finishes prep. The manager then takes a large tray, loads the order at the pass and serves the plate over the normal service connection. Both views showed the sandwich only at stool two with both drinks still present. The NVIDIA engine logged `OpTypeRayQueryKHR is not supported yet.` once. A requested RT mask and an attached effect alone cannot confirm ray query execution.
+
+The final headless run `headless-eQEYEP` checked the bottle gauge and the sound triggered by right-click and stopped by release. `check-bar-printer.gd` independently checked the same inputs, live millilitre display and soda stream on two gun models. The bottle and soda use distinct 5.5-second effects. The old bottle was 6.9 dB louder. Reducing its gain from 0.35 to 0.16 brought the first five seconds to −34.73 and −34.87 dBFS RMS respectively, measured in `check-restaurant-sound.gd` using decoded samples at 100% effects with no ducking.
+
+The headless host, crew HUD and garage checks passed at 800 × 450 and 3840 × 2160. Garage checks used a compact district fixture and covered owner access, visitor restrictions, vehicle movement, changed doors and saved parking. The server suites passed 140 bar, host, sanitation and crew tests plus 16 meal and check-in tests. After restart, paid cleaning and next-shift prep the restroom retained 5 paper, 4 towels and 4 soap uses with 66% cleanliness. Restroom and supply jobs went to the host-busser.
+
+These paired runs used development client files, silent audio, scripted employee positions and an isolated loopback server. Repeat after an in-place update with two installed clients. Check the full walk, listen to both sounds and operate the tools by hand.
+
+#### Moving reflections under Vulkan
+
+Run `node tools/three/check-bar-pair.mjs --reflections` with both engine paths as above. With permission, add `--rendered`. This includes the workstation sale and meal. Both clients animate the seated pair and staff for 61 frames of camera travel through the open kitchen pass at noon and 21:30. They also look into the loose ice from both sides of the well and carry the confirmed drink and loaded tray through three positions each. Each process uses its own temporary profile.
+
+The NVIDIA engine logs `OpTypeRayQueryKHR is not supported yet.` even when the hardware pass affects the image. To check the result, the test holds each pose, hides and restores the item to locate stable visible pixels in a 340 × 320 crop, then disables reflection rays alone on the render thread. A pixel counts when the summed RGB difference exceeds six 8-bit values. This is a visual regression check. Frame timings during capture include repeated readback.
+
+In the separate `check-hardware-rt.gd` fixture, the lighting, reflection and combined modes changed 111,883, 181,934 and 187,318 pixels relative to the untraced frame. With 4× MSAA, turning off only reflection rays changed 170,116 pixels after resize. Captures are under `run/world-pass/check-hardware-rt-NY8fTn`. Moving the pass before transparency lost the entire reflection contribution on a held glass after MSAA resolve, even with successful dispatches. The test now checks the pixels. The pass stays after transparency.
+
+The bar shader stores sRGB pigment and packs the finish separately in UV. The hardware path now reads both, keeps movable transparent shapes out of the static blockers and preserves the curved normals on very smooth glass. A bright line through the back row of ice in `vulkan-Aq0ARM` came from lighting the opaque rim behind the clear chips. A frosted insert now separates that surface from the polished lip. The chips remain translucent, with direct highlights that travel when viewed from the other side.
+
+In `run/world-pass/bar-pair/vulkan-8IAlGg`, standard High and NVIDIA Ultra RT both kept ambient fill at 0.32 and its tint stable at every step. The view from the kitchen retained the people, furnishings and evening lights. Between successive poses at least 58,515 sampled glass pixels and 49,075 plate pixels changed in each mode, including direct lighting. At a fixed pose the reflection rays alone changed 52,144–59,622 pixels on the drink and 20,833–21,470 on the plate. The ice crop lost the false streak. Zero pixels there changed with reflection rays alone because the transparent chips do not supply the normal and depth buffers. This covered development data on both 44.1 engines. An installed-client repeat remains open.
+
+#### Host service across shifts
+
+`node tools/three/check-service-update.mjs <unpacked-Windows-client>` runs a temporary career on loopback. Add `--rendered` with permission for Vulkan captures. The host-busser leaves one shift after 16 restroom visits and a separate sink use. That shift closes before the next opens. Four processes connect to the second service with the same temporary profile. The first two use the 44.1 release copy. The last two use that copy with only the four development scripts for guest identities updated.
+
+At both 800 × 450 and 3840 × 2160, the host selected T8 on the floor map, blocked it and reopened it with server confirmation. Aiming at the same seated diner's face from an aisle changed from “Customer” in 44.1 to “Ren Gómez” in the updated copy. The pump showed 8 paper, 7 soap and 7 towel uses of 24. The service retained 66% cleanliness and accepted the restock task from the final 4K client. See the twelve captures and process logs in `run/world-pass/service-update-zpnLYV`. Positions were scripted. Repeat with the installed updater and garage after publication.
+
+### Packaged DLSS restart
+
+With permission to render and the profiling room staged in `run/models/profile-lamps/scene.json`, use `node tools/three/check-dlss-restart.mjs --rendered <unpacked-Windows-client>`. The script copies the shipped NVIDIA project into a new folder. Two separate processes use one isolated display profile. No game account or running installation is needed.
+
+The Windows 44.1 package (`playtest-52363936005-1`) passed on the RTX 5090 with Vulkan and Streamline. The first process used the Display arrows to switch to Balanced, verified the saved value, set a 30 FPS cap and switched back to Quality. The second loaded the saved preferences on startup. In both processes the actual restaurant camera reported DLSS at two-thirds scale with MSAA off. The menu showed DLSS Quality, 1280 × 720 internal and 1920 × 1080 output, FSR and frame generation off, and the test cap intact. The captures are under `run/world-pass/dlss-restart-vd0W5y`. This checks settings persistence, separate from city frame timings.
 
 ### Earlier district route
 
@@ -248,3 +298,22 @@ To reproduce, build the server and run `node tools/three/check-commute-live.mjs 
 3. Exercise a long service with overlapping payments, repeated commands, failed and slow readers, simultaneous reconnects, worker crashes, cancellation, and shift shutdown. Compare ledger contents, tips, stock and guest privacy between single-threaded and multithreaded runs. Verify no stale public/private frame pairs or duplicated charges.
 4. Profile the client at stable graphics settings on the 5090 and laptop 5070 Ti, with a separate server. Compare 256 guests, a busy street, a cold entry and a crowded live shift. Keep nearby NPC pose cadence at 60 Hz or the selected cap. Automated game checks remain headless. Use approved rendered tests or existing captures for visual and GPU evaluation.
 5. Keep the legacy execution mode until the multithreaded mode repeatedly improves tail latency and keeps state consistent. Proceed to host or database sharding only after the single-host worker model is measured.
+
+## Continuous restaurant walk
+
+Run `node tools/three/check-city-dining-route.mjs --walk-through` with the staged headless client. The ordinary check still stresses an immediate relocation. The optional route follows the city's pedestrian graph from Pelican Wharf to Cypress Quay and back. It uses a fixed 50 ms simulation step, six movement substeps, terrain collision, passing traffic, street walkers, the restaurant proximity check and staged preparation. The test supplies local front-room responses and controlled rosters. It records positions, active venue and work times in `frames.json`. These accelerated checks cannot establish gameplay FPS or network latency.
+
+The entrances are 1,782 m apart. The connected sidewalk route measured 2,169 m across 439 points and 19 marked crossings. In `headless-domePB` the player reversed after ten preparation steps, walked back over ten metres and resumed after the pending room was freed. The interrupted approach covered 2,210 m and the return 2,184 m, including the links to the entrances.
+
+| Approach | Room appeared, m | First host, m | First plate, m | Last diner and plate ready, m |
+| --- | ---: | ---: | ---: | ---: |
+| Cypress Quay, 104 diners | 165.1 | 125.8 | 125.7 | 112.1 |
+| Pelican Wharf, 32 diners | 168.4 | 126.5 | 126.3 | 122.2 |
+
+Distances are from the entrance. Both rooms were complete through the 64 m approach, with at most one person added per frame. Verify the same route in the installed client with a live shift and another player.
+
+### What the furniture timings included
+
+The first fixture in a slice was a misleading label. The per-object timers in `vulkan-eUB2hw` measured 1.14 ms for the banquette and 0.12 ms for the register. Installing the restroom within those slices took 11.96 and 10.21 ms. Reusing the vanity and dispenser geometry, keeping the material and quantities local and separating viewport creation from layout staging brought the restroom calls to 4.73 and 3.37 ms in `vulkan-Tl6zWp`. The cooler on return went from 7.22 to 0.17 ms. The cold pair of bar stools took 7.32 ms. Other CPU checks were running during the latter sample. Repeat without competing work before attributing a change in frame rate.
+
+`node tools/three/check-city-access.mjs --dining` cancels the private viewport before and after staging, then completes the replacement. It checks distinct doors, dispensers, counters and bins, two POS finishes and geometry reuse. The commercial cooler test changes the door offset and visits a compact kitchen before returning to the larger one. The previous room stays visible until the swap.

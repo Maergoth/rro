@@ -57,8 +57,9 @@ float survey_bank(vec2 pos,vec2 anchor,ivec2 shore,float coast){
 	return clamp(.696+.138*bank,.28,1.);
 }
 
-vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out float path_light){
+vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb,out float path_light,out float shop_glint){
 	path_light=0.;
+	shop_glint=0.;
 	ivec2 page=clamp(ivec2(floor((pos+vec2(atlas_belt))/32.)),ivec2(0),textureSize(zoning,0)-1);
 	ivec4 header=ivec4(texelFetch(zoning,page,0));
 	int road_count=header.y%1024;
@@ -146,6 +147,21 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 			vec2 q=vec2(cross_2d(axis,pos-link.xy),dot(axis,pos-link.xy));
 			float d=max(abs(q.x)-abs(radius),max(-q.y,q.y-span));
 			if(profile.y< -1.5){
+				if(profile.y==-3.){
+					// Service aisles meet the existing shop asphalt. Leave
+					// the public walk intact outside the dropped driveways.
+					if(curb>10. && d<=0.){
+						vec2 corner=vec2(abs(q.x)-radius,max(-q.y,q.y-span))+1.86;
+						float inset=1.86-length(max(corner,vec2(0.)));
+						if(inset>=0.){
+							float edge=stripe(inset-.17);
+							float joint=stripe(abs(inset-.23)-.023);
+							pigment=mix(vec3(.392,.381,.4),vec3(.726,.705,.642),edge)*(1.-.42*joint);
+							kind=2;
+						}
+					}
+					continue;
+				}
 				// The two sources are attached to the display and the open
 				// passage. The apron begins four metres into the sidewalk.
 				if(profile.w>0. && day<.79 && d<0. && q.y<profile.w+1.){
@@ -156,6 +172,17 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 					float pool=max(.0,max(1.-dot(a,a),.88-dot(b,b)));
 					float strength=(1.-smoothstep(.08,.79,day))*(1.-smoothstep(84.,158.,distance(viewer,pos)));
 					path_light=max(path_light,.46*pool*pool*strength*(1.-smoothstep(.0,1.,depth)));
+					if(rain_amount>.001 && depth<0. && dot(axis,eye.xz)<-.02){
+						// The reflection lands where the sight line through
+						// this paving stone actually meets the entrance wall.
+						float t=depth/dot(axis,eye.xz);
+						float x=q.x-cross_2d(axis,eye.xz)*t;
+						float h=t*eye.y;
+						float strip=1.-smoothstep(.58,1.32,abs(h-2.36));
+						float door=1.-smoothstep(.74,1.64,abs(x-profile.z-2.46));
+						float poster=1.-smoothstep(.63,1.65,abs(x-box));
+						shop_glint=max(shop_glint,strength*strip*(.71*door+.94*poster));
+					}
 				}
 				if(d<=0. && curb>10. && kind<=1){
 					vec2 seam=abs(mod(pos+vec2(.6,.3),vec2(1.2,.6))-vec2(.6,.3));
@@ -183,12 +210,21 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,inout int kind,inout float curb,out floa
 				}
 				continue;
 			}
+			// Just the first section of a walk or garage drive starts
+			// between the two lamps. Keep public approaches independent.
+			if(profile.y==0. && profile.w>0. && day<.85 && q.y<3. && d<.33){
+				vec2 from_lens=vec2(abs(q.x)-(radius<0. ? 1.80 : .76),q.y);
+				float reach=1.-smoothstep(.15,profile.w*1.32,length(from_lens));
+				float dusk=(1.-smoothstep(.04,.85,day))*(1.-smoothstep(96.,166.,distance(viewer,pos)));
+				path_light=max(path_light,.22*dusk*reach*(1.-smoothstep(-.09,.33,d)));
+			}
 			d=max(d,(radius<0. ? 6. : 10.)-curb);
 			if(d<sdf){
 				sdf=d;
 				slab=q;
 				drive=radius<0.;
-				yard=profile.y==0.;
+				// Public service drives have a wider stream range than homes.
+				yard=profile.y==0. && (profile.z!=1. || profile.w!=0.);
 				half_width=abs(radius);
 			}
 		}

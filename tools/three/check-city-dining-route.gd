@@ -1,10 +1,12 @@
 extends "check-city-dining.gd"
-## Drive the actual walking camera in a disposable city. The two distant
-## venues are reached by a direct relocation, measured separately from
-## the street walk. Readbacks and settling frames never enter the timings.
+## Drive the actual walking camera in a disposable city. Keep the direct
+## relocation stress case separate from the optional continuous trip.
+## Readbacks and settling frames never enter the timings.
 const Video=preload("res://scripts/video_settings.gd")
+const Routes=preload("res://scripts/city_walk_routes.gd")
 const Output=Vector2i(3840,2160)
 var rendered:=OS.get_environment("RRO_DINING_RENDER")=="1"
+var walking:=OS.get_environment("RRO_DINING_WALK")=="1"
 var out:=OS.get_environment("RRO_DINING_OUT")
 var frames:=[]
 var coverage:={}
@@ -30,16 +32,17 @@ func _initialize() -> void:
 	elif DisplayServer.get_name()!="headless":
 		quit(1)
 		return
-	create_timer(150.).timeout.connect(quit.bind(1))
+	create_timer(2500. if walking else 150.).timeout.connect(quit.bind(1))
 	run.call_deferred()
 
-func turn_to(p:Vector2) -> void:
+func turn_to(p:Vector2,sidewalk:=false) -> void:
 	var back:=city.player-p
 	city.aim=atan2(back.x,back.y)
-	city.tilt=atan2(city.district.street_level-city.district.gallery-.29,maxf(1.,back.length()))
+	var height:float=city.district.ground.height_at(p) if sidewalk else city.district.street_level
+	city.tilt=atan2(height-city.district.gallery-.29,maxf(1.,back.length()))
 	city.update_camera()
 
-func tick() -> void:
+func tick(goal:=Vector2.INF) -> void:
 	var start:=Time.get_ticks_usec()
 	Hitches.stages.clear()
 	Hitches.calls.clear()
@@ -54,7 +57,7 @@ func tick() -> void:
 		elapsed=0.
 	var building:Dictionary=svc.preparing.prepared_room if svc.preparing else {}
 	var cursor:int=building.get("cursor",-1)
-	var action:="ready"
+	var action:="stage" if svc.awaiting_stage else "ready"
 	if building:
 		var fixtures:Array=building.plan.objects
 		if building.has("walls"):action="walls"
@@ -67,9 +70,18 @@ func tick() -> void:
 	city.walkers.step(dt)
 	city.traffic.tick(dt)
 	var traffic:=Time.get_ticks_usec()
+	# Match the walking controller's 120 Hz axis collision checks at
+	# a deterministic 50 ms cadence. Never reset feet or height here.
+	if goal.is_finite():
+		var count:=ceili(120.*dt)
+		var movement:=(city.player.move_toward(goal,3.55*dt)-city.player)/count
+		for i in count:
+			if movement.x:city.player=d.walk(city.player,Vector2(movement.x,0.))
+			if movement.y:city.player=d.walk(city.player,Vector2(0.,movement.y))
+	var moved:=Time.get_ticks_usec()
 	d.stream(city.player,false,true)
 	city.stops.stream()
-	turn_to(target)
+	turn_to(target,goal.is_finite())
 	var street:=Time.get_ticks_usec()
 	d.tick(city.player,dt,city.camera)
 	var end:=Time.get_ticks_usec()
@@ -78,11 +90,14 @@ func tick() -> void:
 	var stages:=Hitches.stages.duplicate()
 	await process_frame
 	var us:=Time.get_ticks_usec()-start
-	dt=clampf(us*.000001,.001,.05) if rendered else .025
+	dt=.05 if walking else (clampf(us*.000001,.001,.05) if rendered else .025)
 	if phase:
 		var sample:={"phase":phase,"us":us,"service_us":step-start,"traffic_us":traffic-step,
-			"stream_us":street-traffic,"tick_us":end-street,"stages":stages,"actors":people,
+			"walk_us":moved-traffic,"stream_us":street-moved,"tick_us":end-street,"stages":stages,"actors":people,
 			"traffic":city.traffic.cars.size(),"walkers":city.walkers.people.others.size()}
+		if goal.is_finite():
+			sample.position=[city.player.x,d.gallery,city.player.y]
+			sample.venue=d.trip.restaurantId
 		if rendered:
 			if svc.next_walk or cursor>=0:sample.action=action
 			sample.pipelines=Hitches._pipelines()-pipes
@@ -183,6 +198,109 @@ func change(walk:Dictionary,reply:Dictionary,label:String,cancel:=false) -> void
 	assert(city.district.trip.restaurantId==walk.restaurantId)
 	await load_cast(label+"-cast")
 
+func sidewalk_trip(first:Dictionary) -> PackedVector2Array:
+	var d:=city.district
+	var start:=d.point(first.access.path[-1])
+	var finish:=d.point(data.second.access.path[-1])
+	var network:=Routes.new()
+	network.network(d.ground,(start+finish)*.5,start.distance_to(finish)*.5+305.)
+	var a:=network.gate(start)
+	var b:=network.gate(finish)
+	assert(a>=0 and b>=0,"Missing venue sidewalk")
+	var points:=network.graph.get_point_path(a,b)
+	assert(points.size()>2,"No connected pedestrian route")
+	var distance:=0.
+	var crossings:=0
+	for i in range(1,points.size()):
+		var length:=points[i-1].distance_to(points[i])
+		distance+=length
+		if length>Routes.REACH:crossings+=1
+	assert(crossings and distance>=start.distance_to(finish))
+	print("Surveyed ",points.size()," sidewalk points, ",crossings," crossings, ",distance," m between walks, ",start.distance_to(finish)," m direct")
+	points.insert(0,start)
+	points.append(finish)
+	return points
+
+func follow(points:PackedVector2Array,walk:Dictionary,reply:Dictionary,label:String,reverse_once:=false) -> void:
+	var d:=city.district
+	var svc=city.service
+	var old:=d.trip.restaurantId as String
+	var report:=0.
+	var distance:=0.
+	var wait:=0.
+	var steps:=0
+	var n:=0
+	var direction:=1
+	var aborted:=false
+	var turn:=Vector2.ZERO
+	var abandoned:WeakRef
+	var first_host:=-1.
+	var first_plate:=-1.
+	var ready:=-1.
+	var first_frame:=frames.size()
+	phase=label
+	while n<points.size():
+		assert(n>=0)
+		var p:=city.player
+		var goal:=points[n]
+		var ahead:=n
+		while ahead>=0 and ahead<points.size() and p.distance_to(points[ahead])<3.:ahead+=direction
+		target=points[ahead] if ahead>=0 and ahead<points.size() else d.service_door
+		# Only the response is local. The game requests a venue by proximity,
+		# cancels it on retreat and chooses when to publish the room.
+		if game.requests:game.reply("/v1/restaurants/%s/front-room"%walk.restaurantId,reply)
+		report+=dt
+		if report>=city.REPORT:
+			report-=city.REPORT
+			svc.sync({})
+		await tick(goal)
+		var moved:=city.player.distance_to(p)
+		assert(moved<=3.55*dt+.01)
+		distance+=moved
+		wait=wait+dt if moved<.001 else 0.
+		if wait>10.:
+			var next:=p.move_toward(goal,3.55*dt)
+			print("Blocked ",label," at ",p," toward ",goal," height ",d.gallery," next ",d.floor_at(next,d.gallery)," traffic ",city.traffic.blocks_walk(next,p,d.WALK_RADIUS))
+			quit(1)
+			return
+		if city.player.distance_to(goal)<.01:n+=direction
+		if svc.preparing:
+			steps+=1
+			if reverse_once and not aborted and steps==4:
+				abandoned=weakref(svc.preparing)
+				turn=city.player
+				phase="retreat"
+				direction=-1
+				n-=1
+		if direction<0:
+			assert(d.trip.restaurantId==old)
+			if not svc.pending and city.player.distance_to(turn)>10.:
+				assert(not svc.preparing and not svc.next_walk and not abandoned.get_ref())
+				aborted=true
+				direction=1
+				n+=1
+				phase=label
+				print("Cancelled partly furnished venue on foot after ",steps," steps")
+		if d.trip.restaurantId==old:continue
+		assert(d.trip.restaurantId==walk.restaurantId)
+		if packet.id!=svc.observer.place.id:
+			packet=roster(walk.restaurantId)
+			print(label," published at ",city.player.distance_to(d.service_door)," m")
+		var room:=d.dining
+		var gap:=city.player.distance_to(d.service_door)
+		if first_host<0. and room.coworkers.crew:first_host=gap
+		if first_plate<0. and room.diners.guests:
+			if room.diners.guests.values().front().plate.visible:first_plate=gap
+		if ready<0. and room.diners.guests and not svc.observer.occupants.dirty:
+			ready=gap
+			for guest in room.diners.guests.values():assert(guest.plate.visible)
+		if gap<=64.:assert(ready>=64.,"Cast missing on actual 64 m approach")
+	assert(aborted==reverse_once and not svc.pending and not game.requests)
+	assert(d.trip.restaurantId==walk.restaurantId and ready>=64. and first_host>=ready and first_plate>=ready)
+	assert(d.dining.diners.guests.size()>=32 and d.dining.coworkers.crew.size()==1)
+	print(label," walked ",distance," m in ",frames.size()-first_frame," ticks, ",d.dining.diners.guests.size(),
+		" diners. Metres from entrance at first host ",first_host,", first plate ",first_plate,", full room ",ready)
+
 func run() -> void:
 	if rendered:
 		root.size=Output
@@ -239,14 +357,26 @@ func run() -> void:
 	await walk_to(pavement,"walk-back")
 	await walk_to(eye,"return-door")
 	assert(guest==d.dining.diners.guests.values().front().actor and host==d.dining.coworkers.crew.values().front().actor)
-	await change(data.second,data.other,"cancel",true)
-	assert(guest==d.dining.diners.guests.values().front().actor)
-	await settle(45)
-	await change(data.second,data.other,"second")
+	var first:Dictionary=data.project.walks.filter(func(w):return w.restaurantId==data.trip.restaurantId).front()
+	var path:=PackedVector2Array()
+	if walking:
+		path=sidewalk_trip(first)
+		await follow(path,data.second,data.other,"outward",true)
+		target=d.service_door
+	else:
+		await change(data.second,data.other,"cancel",true)
+		assert(guest==d.dining.diners.guests.values().front().actor)
+		await settle(45)
+		await change(data.second,data.other,"second")
 	await settle(70)
 	await photo("second")
-	var first:Dictionary=data.project.walks.filter(func(w):return w.restaurantId==data.trip.restaurantId).front()
-	await change(first,data.trip.room,"return")
+	if walking:
+		path.reverse()
+		await follow(path,first,data.trip.room,"homeward")
+		target=d.service_door
+		print("Continuous sidewalk round trip passed")
+	else:
+		await change(first,data.trip.room,"return")
 	await settle(70)
 	await photo("return")
 	assert(city.traffic.cars.size()>0)

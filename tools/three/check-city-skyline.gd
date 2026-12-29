@@ -122,6 +122,43 @@ func roofs(city:City) -> void:
 			seen[index]=true
 	print("64 Tokyo roof envelopes matched. One page scan in 13 stable frames, one slot per handoff.")
 
+func regional_walls(city:City) -> void:
+	# Check the custom data prepared for upload, including the fractional
+	# flags. Keep one body instance per tower on non-Japanese pages.
+	var names:={"us-mid-atlantic":5,"ca-great-lakes":5,"gb-london":6,"fr-idf":6,"mx-central":7}
+	var count:=0
+	var signature:=0
+	for region:String in names:
+		var lots:=[]
+		for i in 24:
+			lots.append({"region":region,"id":region+"/home/%d/0"%(173+i*7919),
+				"centerX":50.+i*18.,"centerZ":80.+i,"width":14.,"depth":16.,
+				"padCm":0.,"facing":-1 if i%2 else 1,"lateral":bool(i&2),"stories":i%17+4})
+		var page:=Skyline.Page.new(lots,city.skyline.shell,city.skyline.material)
+		assert(page.stride==1 and page.batch.multimesh.instance_count==lots.size())
+		var rails:={}
+		for i in lots.size():
+			var lot:Dictionary=lots[i]
+			var color:Color=page.colors[i]
+			var seed_id:=posmod(hash(lot.id),100001)
+			var code:=roundi(fposmod(color.a,1.)*128.)
+			assert(floori(color.a)==lot.stories and ((code&63)>>3)==names[region])
+			assert(bool(code&1)==(seed_id%3==1))
+			assert(bool(code&2)==(lot.facing<0) and bool(code&4)==lot.lateral)
+			var local_x:float=-lot.centerZ if lot.lateral else lot.centerX
+			assert(bool(code&64)==((fposmod(local_x,40.)<20.)==(lot.facing>0)))
+			var wall:String=Frontage.Tower.KEY[posmod(hash(lot.id),4)][0]
+			if region=="gb-london":wall="ad6951"
+			elif region=="fr-idf":wall="d9c7a4"
+			elif region=="mx-central":wall=Frontage.Tower.MEXICO[seed_id%4]
+			assert(color.to_html(false)==wall)
+			rails[code&1]=true
+			signature=posmod(signature*257+code*31+color.to_rgba32(),2147483647)
+			count+=1
+		assert(rails.size()==2)
+		page.batch.free()
+	print(count," regional tower walls, stair orientations and balcony variants matched. Signature ",signature)
+
 func _initialize() -> void:
 	if DisplayServer.get_name()!="headless":
 		quit(1)
@@ -218,6 +255,30 @@ func street_furniture(city:City) -> void:
 		assert(block.solids.back().has_point(post))
 		assert(absf(survey.nearest_road(block.lamp_points.back()).distance-4.97)<.002)
 	assert(block._boxes.size()==10*after.size())
+	var trees:Array[Vector4]=[]
+	var halves:Array[Vector4]=[]
+	assert(Lamps.layout(survey,bounds,trees,true)==after)
+	Lamps.layout(survey,Rect2(0,0,240,160),halves,true)
+	Lamps.layout(survey,Rect2(0,160,240,80),halves,true)
+	assert(trees.size()>10 and trees.size()==halves.size())
+	var grove:=city.make_block(0.,"street-trees")
+	for tree:Vector4 in trees:
+		assert(halves.count(tree)==1)
+		var base:=Vector2(tree.x,tree.y)
+		var line:=survey.nearest_road(base)
+		assert(line.edge!=2 and absf(line.distance-Lamps.TREE_OFFSET)<.003)
+		assert(Lamps.clear(survey,base,line.edge))
+		var bars:Vector4=survey.markings[line.edge]
+		var station:float=survey.nodes[survey.edges[line.edge][0]].distance_to(line.pos)
+		assert(minf(absf(station-bars.z),absf(station-bars.w))>=2.99)
+		for lamp in after:assert(base.distance_to(Vector2(lamp.x,lamp.y))>5.)
+		Lamps.ginkgo(grove,tree,.45)
+		assert(grove.solids.back().has_point(base))
+		assert(grove.branches[-8][0].origin.y>1.5)
+		assert(grove._foliage.back()[0].origin.y>4.)
+	assert(grove.branches.size()==trees.size()*8 and grove._foliage.size()==trees.size()*7)
+	grove._bake(grove)
+	print(trees.size()," avenue trees keep driveways, kerb strips, crossings and lamps clear")
 	block._bake(block)
 	assert(block.get_child_count()==1)
 	var lighting:Terrain.CityLight=city.ground.lighting
@@ -313,6 +374,7 @@ func run() -> void:
 		"water":[[[[0,90],[35,105],[19,160],[0,160]]]]},{"waterBeyondM":640.,"outlets":[]})
 	survey.pave(Vector2(115,100),Vector2(135,5),-4.)
 	roofs(city)
+	regional_walls(city)
 	houses(city)
 	var skyline=city.skyline
 	var at:=Vector2(80,80)
@@ -325,7 +387,7 @@ func run() -> void:
 	skyline.stream(city,at,true)
 	var page=skyline.live[Vector2i.ZERO]
 	assert(page.batch.multimesh.visible_instance_count==2 and page.ids[page.order[0]]=="2")
-	assert(page.colors[page.order[1]].a==20.)
+	assert(floori(page.colors[page.order[1]].a)==20)
 	assert(is_equal_approx(page.poses[3].basis.z.z,16.-.32))
 	city.active={"2":true,"3":true}
 	skyline.stream(city,at,true)

@@ -10,7 +10,7 @@ import {fishing,nearbyChests} from "../dist/server/fishing.js";
 import {newFight,fightStep,tickMs} from "../dist/server/fishing-fight.js";
 import {getCity} from "../dist/server/city-world.js";
 import {districtUtilities} from "../dist/server/district-lots.js";
-import {cityCarGround,cityWater} from "../dist/server/city-ground.js";
+import {cityCarGround,cityWater,streetParking} from "../dist/server/city-ground.js";
 import {cityPresence} from "../dist/server/city-presence.js";
 import {ensureCityPresence,readCar,saveCar,saveReturn} from "../dist/server/city-presence-store.js";
 import {healthCare} from "../dist/server/health-care.js";
@@ -22,6 +22,20 @@ import {servicePort,vehicleAt} from "../dist/server/vehicle-geometry.js";
 
 const reg=loadContent(),regionId="us-pacific-northwest",city=getCity(regionId);
 const gas="boardwalk-surf-wagon-00",ev="comet-electric-fastback-00";
+
+test("automatic parking leaves the service-side curb open on a sloping street",()=>{
+  for(const sign of [-1,1]){
+    const network={nodes:[[40,85],[190,115]],edges:[[0,1,1,0]],water:[]};
+    if(sign<0)network.nodes.reverse();
+    const survey={network,venues:[],pads:[],facilities:[{x:115,z:125,entrance:[115,100]}]};
+    const entrance={x:115,z:100};
+    const near=streetParking(survey,{x:115,z:106},1);
+    const far=streetParking(survey,{x:115,z:94},1);
+    const distance=p=>Math.hypot(p.x-entrance.x,p.z-entrance.z);
+    assert.ok(near.length>0 && near.every(p=>distance(p)>27));
+    assert.ok(far.some(p=>distance(p)<16));
+  }
+});
 
 function fixture(t,sku=gas){
   const db=createDatabase(":memory:",reg);

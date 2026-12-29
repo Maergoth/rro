@@ -708,7 +708,9 @@ func furnish_slice(budget:int) -> bool:
 		if budget and fixture.definitionId=="bar-well" and not bar_art.prepare(int(fixture.get("rank",1)),until):return false
 		if budget and imports and imports.fixtures.has(prepared_room.cursor):
 			if not imports.ready(imports.fixtures[prepared_room.cursor],until):return false
-		_fixture(layout.objects[prepared_room.cursor])
+		var building:=Time.get_ticks_usec()
+		_fixture(fixture)
+		if budget:Hitches.record(StringName("build_"+str(fixture.definitionId)),building)
 		prepared_room.cursor+=1
 		if budget and Time.get_ticks_usec()>=until:return false
 	if prepared_room.phase==0:
@@ -717,7 +719,9 @@ func furnish_slice(budget:int) -> bool:
 		if not prepared_room.has("interior"):
 			while int(prepared_room.get("fitting",0))<4:
 				var index:=int(prepared_room.get("fitting",0))
+				var mounting:=Time.get_ticks_usec()
 				_fitting(layout,index)
+				if budget:Hitches.record([&"mount_restroom",&"mount_breaks",&"mount_ice",&"mount_spaces"][index],mounting)
 				prepared_room.fitting=index+1
 				if budget and Time.get_ticks_usec()>=until:return false
 			prepared_room.interior={}

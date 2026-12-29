@@ -88,6 +88,27 @@ func check_tile_change(street:Street) -> void:
 	check(Routes.visit_limit(sample)==2,"Quiet block is too busy")
 	for i in 18:sample[i]={"model":"studio","stories":20}
 	check(Routes.visit_limit(sample)==8,"Tower sidewalks should carry more visits")
+	for i in 32:sample[i]={"model":"studio","stories":20}
+	check(Routes.visit_limit(sample)==12,"High-rise visitor budget")
+	var turn:=People.journey("test",PackedVector2Array([Vector2.ZERO,Vector2(160.,1.),Vector2(0.,4.)]))
+	check(turn.reach.has_point(Vector2(160.,113.4)) and not turn.reach.has_point(Vector2(390.,4.)),"Shortcut clipped a bend or its sidewalk offset")
+	# Deeds are grouped by street. An early exit after eight pairs in
+	# that order would never reach the opposite two rows of towers.
+	var rows:=[]
+	for i in 4:
+		for j in 16:
+			rows.append([str(i,"/",j),0,PackedVector2Array([Vector2(j*10,i*48)]),2.,i])
+	var pairs:=Routes.visit_pairs(rows,8)
+	rows.reverse()
+	check(pairs==Routes.visit_pairs(rows,8),"Visits depend on deed order")
+	var reached:={}
+	var used:={}
+	for pair in pairs.slice(0,8):
+		reached[pair[0][4]]=true
+		for endpoint in pair:
+			check(not used.has(endpoint[0]),"Repeated visit endpoint")
+			used[endpoint[0]]=true
+	check(reached.size()==4 and used.size()==16,"Visit coverage across frontages")
 	var tile:=Routes.Terrain.tile_at(street.service_door)
 	var reference:=Routes.new()
 	reference.network(street.ground,(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH,365.)

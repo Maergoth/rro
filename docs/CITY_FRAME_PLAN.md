@@ -14,12 +14,12 @@ The enclosed left bay displays local crafts behind glass. These are exhibits in 
 
 | Driving exterior sample | Before, box instances | After, box instances |
 | --- | ---: | ---: |
-| 6 Takada Station Avenue, 5 floors | 367 | 326 |
-| 18 Haruno Crossing Way, 19 floors | 759 | 598 |
-| 17 Shiro Way, 20 floors | 863 | 504 |
-| 117 towers within 185 m of Haruno | 58,110 | 45,723 |
+| 6 Takada Station Avenue, 5 floors | 367 | 319 |
+| 18 Haruno Crossing Way, 19 floors | 759 | 567 |
+| 17 Shiro Way, 20 floors | 863 | 471 |
+| 117 towers within 185 m of Haruno | 58,110 | 44,133 |
 
-The last row is a separate neighbourhood total. The same survey and street-only landing policy produced 21.3% fewer instances and retained 1,053 collision shapes. The driving exterior includes two stair flights. The walk-up keeps the entire stair and loads the adjacent flats as the player climbs. Instance counts measure assembly work, not draw calls or FPS.
+The last row is a separate neighbourhood total. The same survey and street-only landing policy produced 24.1% fewer instances and retained 1,053 collision shapes. Grouping the brushed letterboxes by row saved 1,590 of those instances. The driving exterior includes two stair flights. The walk-up keeps the entire stair and loads the adjacent flats as the player climbs. Instance counts measure assembly work. Frame timing is recorded separately.
 
 ### Streaming and tests
 

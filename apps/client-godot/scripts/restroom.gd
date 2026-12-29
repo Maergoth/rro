@@ -26,6 +26,14 @@ var hold:=0.
 var cubicles:Array[Node3D]=[]
 var dispensers:Array[Node3D]=[]
 
+# These are the same freestanding parts at every address. Share only
+# their geometry. Each room binds its own surface pages and controls its
+# own rolls, tap, mirror, refill signs and quantities.
+func reuse_fittings(previous) -> void:
+	if not previous.cabinet:return
+	cabinet=Stock.new()
+	cabinet.meshes=previous.cabinet.meshes.duplicate()
+
 static func block(parent:Node3D,p:Vector3,span:Vector3,tint:Color) -> void:
 	var box:=BoxMesh.new()
 	box.size=span
@@ -136,6 +144,7 @@ func _basin(view,bank:Node3D) -> void:
 	bank.add_child(sink)
 	sink.name="HandSink"
 	sink.mesh=cabinet.millwork()
+	sink.material_override=cabinet.paint
 	sink.position=Vector3(1.636,0.,1.49)
 	sink.rotation.y=-PI*.5
 	var water:=Node3D.new()

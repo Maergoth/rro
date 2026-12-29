@@ -8,6 +8,7 @@ const LEVELS:=5
 var bins:Dictionary={}
 var positions:Dictionary={}
 var last_counts:Dictionary={}
+var active_models:={}
 
 func _box(at:Vector3,size:Vector3,color:String) -> void:
 	_part("box",at,size*.5,color)
@@ -19,6 +20,7 @@ func _rack(aisle:Node3D,center:Vector3,yaw:float,bays:int,produce:bool) -> void:
 	aisle.add_child(rack,true)
 	rack.transform=transform
 	var key:="rack-%d-%s"%[bays,produce]
+	active_models[key]=true
 	var width:=bays*.5
 	if not meshes.has(key):
 		_start()
@@ -78,6 +80,7 @@ func _case(kind:String) -> ArrayMesh:
 	return _textured(kind,"resin")
 
 func build(parent:Node3D,w:float,d:float) -> void:
+	active_models.clear()
 	positions={"case":[],"whole":[],"produce":[],"greens":[]}
 	bins.clear()
 	last_counts.clear()

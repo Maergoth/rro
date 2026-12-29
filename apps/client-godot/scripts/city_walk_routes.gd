@@ -209,13 +209,72 @@ func solve(mapping:Terrain.Survey,request:Dictionary,limit:int) -> Dictionary:
 
 # The same two visits per 160 m page left even the busiest residential
 # streets empty. Count real occupied frontages plus one extra household
-# per four upper floors, and bound the number of local trips per page.
+# per two upper floors, and bound the number of local trips per page.
 static func visit_limit(homes:Array) -> int:
 	var weight:=0
+	var frontages:=0
 	for lot:Dictionary in homes:
 		if lot.model=="plot":continue
-		weight+=1+clampi(floori((float(lot.get("stories",1))-1.)*.25),0,5)
-	return clampi(ceili(weight/12.),2,8)
+		frontages+=1
+		weight+=1+clampi(floori((float(lot.get("stories",1))-1.)*.5),0,9)
+	# Keep a spare pair if an address is cut off by an unmarked road.
+	# Quiet detached streets retain their previous two-visit minimum.
+	return clampi(mini(ceili(weight/12.),(frontages>>1)-1),2,12)
+
+static func visit_pairs(points:Array,limit:int) -> Array:
+	# Lot IDs follow survey order and often bunch up at one end of a
+	# block. Choose origins from busy frontages, spreading them across
+	# the remaining street as we go. Never bias routes toward the camera.
+	points.sort_custom(func(a,b):return a[0]<b[0])
+	var pairs:=[]
+	var room:=PackedFloat32Array()
+	room.resize(points.size())
+	room.fill(1.)
+	for i in mini(limit,points.size()>>1):
+		var start:=-1
+		var best:=-1.
+		for j in points.size():
+			if room[j]<0.:continue
+			var score:float=room[j]*points[j][3]
+			if score>best:
+				start=j
+				best=score
+		if start<0:break
+		var first:Array=points[start]
+		var p:Vector2=first[2][-1]
+		var end:=-1
+		best=-1.
+		for j in points.size():
+			if j==start or room[j]<0.:continue
+			var candidate:Array=points[j]
+			var distance:=p.distance_to(candidate[2][-1])
+			# A neighbour a few doors along is usually an easier visit
+			# than a flat across the nearest pair of junctions.
+			var street:=1. if candidate[4]==first[4] else .62
+			var score:float=street*sqrt(candidate[3])/(1.+absf(distance-62.)*.024)
+			if score>best:
+				end=j
+				best=score
+		if end<0:break
+		pairs.append([first,points[end]])
+		room[start]=-1.
+		room[end]=-1.
+		var q:Vector2=points[end][2][-1]
+		for j in points.size():
+			if room[j]<0.:continue
+			var stop:Vector2=points[j][2][-1]
+			var clearance:=minf(p.distance_squared_to(stop),q.distance_squared_to(stop))
+			room[j]=minf(room[j],.11+.89*smoothstep(0.,3600.,clearance))
+	# An isolated street can break a pair. Keep spare candidates to
+	# consume only if the first choices lack a marked pedestrian route.
+	var extra:=[]
+	for j in points.size():
+		if room[j]<0.:continue
+		extra.append(points[j])
+		if extra.size()==2:
+			pairs.append(extra)
+			extra=[]
+	return pairs
 
 func visits(homes:Array) -> Dictionary:
 	# Follow mapped sidewalks for local visits too. Avoid a straight line
@@ -227,11 +286,12 @@ func visits(homes:Array) -> Dictionary:
 		if lot.model=="plot":continue
 		var path:=home_path(lot)
 		var index:=gate(path[-1])
-		if index>=0:points.append([lot.id,index,path])
-	points.sort_custom(func(first,second):return first[0]<second[0])
-	for i in range(1,points.size(),2):
-		var a:Array=points[i-1]
-		var b:Array=points[i]
+		if index>=0:
+			var demand:=1.+minf(2.,.12*float(lot.get("stories",1)))
+			points.append([lot.id,index,path,demand,lot.get("streetName","")])
+	for pair:Array in visit_pairs(points,limit):
+		var a:Array=pair[0]
+		var b:Array=pair[1]
 		var walk:=graph.get_point_path(a[1],b[1])
 		if walk.is_empty() or walk.size()>48:continue
 		var route:PackedVector2Array=a[2]

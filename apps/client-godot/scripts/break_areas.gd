@@ -11,6 +11,22 @@ var door:Node3D
 var racks:RefCounted
 var hold:=0.
 var opening:=0.
+var rack_models:={}
+var cabinet:=""
+var cabinet_keys:Array[String]=[]
+
+# Keep the two most recent cabinet sizes for the walk back, and one
+# industrial rack set even when the intervening kitchen is compact.
+# Cabinet keys include dimensions and the door's actual offset.
+# Bins, door transforms, timers and displayed quantities are always local.
+func reuse_models(previous) -> void:
+	meshes=previous.meshes.duplicate()
+	cabinet_keys.assign(previous.cabinet_keys)
+	if previous.racks:
+		for key:String in previous.racks.meshes:
+			if not key.begins_with("rack-") or key in previous.racks.active_models:
+				rack_models[key]=previous.racks.meshes[key]
+	else:rack_models=previous.rack_models.duplicate()
 
 func _box(at:Vector3,span:Vector3,color:String,angle:=Vector3.ZERO) -> void:
 	_part("box",at,span*.5,color,angle)
@@ -37,6 +53,7 @@ func _plate(parent:Node3D,at:Vector3,word:String,height:float) -> void:
 func place(view,layout:Dictionary) -> void:
 	door=null
 	racks=null
+	cabinet=""
 	hold=0.
 	opening=0.
 	for key in ["walkIn","dumpster"]:
@@ -60,6 +77,10 @@ func place(view,layout:Dictionary) -> void:
 
 func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 	var key:="InsulatedCabinet-%d-%d-%d"%[roundi(w*100),roundi(d*100),roundi(x*100)]
+	cabinet=key
+	cabinet_keys.erase(key)
+	cabinet_keys.append(key)
+	if cabinet_keys.size()>2:meshes.erase(cabinet_keys.pop_front())
 	var front:=d*.5
 	var half:=w*.5
 	if not meshes.has(key):
@@ -99,6 +120,8 @@ func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 	_mount(section,key)
 	if minf(w,d)>=2.5:
 		racks=preload("res://scripts/cooler_racks.gd").new()
+		racks.meshes.merge(rack_models)
+		rack_models.clear()
 		racks.build(section,w,d)
 	_plate(section,Vector3(x+.081,2.284,front+.034),"WALK-IN",.138)
 	door=Node3D.new()

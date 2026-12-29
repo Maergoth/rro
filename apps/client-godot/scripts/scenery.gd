@@ -233,14 +233,14 @@ class Upload:
 
 var _upload:Upload
 
-func prepare_upload() -> bool:
+func prepare_upload(foreground:=false) -> bool:
 	if _boxes.size()+_foliage.size()<256:return false
 	_upload=Upload.new()
 	_upload.groups=[_boxes,_foliage]
 	_boxes=[]
 	_foliage=[]
 	_upload.lighting=_paint.get_shader_parameter("district_sun")==true
-	_upload.task=WorkerThreadPool.add_task(_upload.run,false,"Street instances")
+	_upload.task=WorkerThreadPool.add_task(_upload.run,foreground,"Street instances")
 	tree_exiting.connect(cancel_upload,CONNECT_ONE_SHOT)
 	return true
 

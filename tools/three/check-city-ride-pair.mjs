@@ -1,4 +1,4 @@
-// node tools/three/check-city-ride-pair.mjs path/to/client [park|dashboard|passenger-drop|driver-drop|flood|impact|gas|electric|tow] [--swap] [--local-ride]
+// node tools/three/check-city-ride-pair.mjs path/to/client [park|dashboard|passenger-drop|driver-drop|flood|curb-flood|impact|gas|electric|tow] [--swap] [--local-ride]
 // Two separate Godot processes, isolated settings, an ephemeral loopback API and a fresh SQLite world per case.
 // Rendered review only with explicit approval. Pass --capture=run/ride-review to save the two views.
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ import {pumpPrice} from "../../dist/server/vehicle-energy.js";
 import {copyCityProject} from "./city-test-package.mjs";
 
 const root=resolve(process.argv[2]),swap=process.argv.includes("--swap");
-const cases=["park","dashboard","passenger-drop","driver-drop","flood","impact","gas","electric","tow"];
+const cases=["park","dashboard","passenger-drop","driver-drop","flood","curb-flood","impact","gas","electric","tow"];
 const local=process.argv.includes("--local-ride");
 const cold=process.argv.includes("--cold-board");
 const cabinDelay=process.argv.includes("--cold-cabin");
@@ -72,9 +72,15 @@ async function run(scenario){
     // Point across the public parking court at the rider's parked car.
     if(scenario==="impact")origin.yaw=Math.PI*.5;
     let level=relay?relay.level:city.trip.access.padCm*.01;
-    if(scenario==="flood"){
+    const sidewalk=scenario==="curb-flood";
+    const witness={};
+    if(scenario==="flood"||sidewalk){
       const [a,b]=city.trip.route.slice(-2),dx=Math.sign(b[0]-a[0]),dz=Math.sign(b[1]-a[1]);
-      Object.assign(origin,{x:b[0]+dx*31+dz*100,z:b[1]+dz*31-dx*100,yaw:Math.atan2(-dx,-dz)});
+      // Stand on Shore Walk on the same coast as the driver. Leave room
+      // between the car and the water for several real presence updates.
+      const lead=sidewalk?6:31;
+      Object.assign(origin,{x:b[0]+dx*lead+dz*100,z:b[1]+dz*lead-dx*100,yaw:Math.atan2(-dx,-dz)});
+      Object.assign(witness,{x:b[0]+dz*106,z:b[1]-dx*106});
       level=cityPiers(city)[0].level;
     }
     const {x,z,yaw}=origin;
@@ -95,7 +101,8 @@ async function run(scenario){
         // Stand the observer behind the driver's car with a view down the hose.
         saveReturn(db).run(id,regionId,city.revision,relay.x+(ev?5.8:1.6),level,z+(leader?5:-6),leader?0:Math.PI);
         if(fill&&!leader)db.prepare("INSERT INTO vehicle_energy VALUES(?,?,?,?)").run(id,sku,0,12600);
-      }else saveReturn(db).run(id,regionId,city.revision,x+1.75*side*Math.cos(yaw),level,z-1.75*side*Math.sin(yaw),yaw+side*Math.PI*.5);
+      }else if(sidewalk&&leader)saveReturn(db).run(id,regionId,city.revision,witness.x,level,witness.z,yaw);
+      else saveReturn(db).run(id,regionId,city.revision,x+1.75*side*Math.cos(yaw),level,z-1.75*side*Math.sin(yaw),yaw+side*Math.PI*.5);
       return {id,sessionToken,bay};
     }
     const driver=player("Morgan",-1),passenger=player("AJones",1,driver.id);
@@ -121,7 +128,7 @@ async function run(scenario){
       const env={...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,
         RRO_TEST_URL:url,RRO_TEST_TOKEN:who.sessionToken,RRO_TEST_RIDE:"pair",RRO_TEST_CABIN:output,RRO_TEST_SHIFT:"",
         PAIR_ROLE:role,PAIR_CASE:scenario,PAIR_RECONNECT:reconnect?"1":"",PAIR_DRIVER:driver.id,PAIR_DIR:shared,PAIR_COLD:coldBoard?"1":"",
-        PAIR_CABIN_DELAY:cabinDelay?"1":""};
+        PAIR_CABIN_DELAY:cabinDelay?"1":"",PAIR_GRIP:local?"1":""};
       const mode=output?["--position","-32000,-32000","--resolution","1600x900","--rendering-method","forward_plus","--rendering-driver","vulkan"]:["--headless"];
       const child=spawn(engine[build],[...mode,"--max-fps","60","--audio-driver","Dummy",
         "--path",resolve(work,build),"--script",resolve("tools/three/check-city-ride-pair.gd")],
@@ -154,7 +161,11 @@ async function run(scenario){
     assert.deepEqual({...row(passenger)},{x:passenger.bay.x,z:passenger.bay.z,yaw:passenger.bay.yaw});
     const seen=role=>JSON.parse(readFileSync(resolve(shared,role+".json"),"utf8"));
     const a=seen("driver"),b=seen("passenger");
-    assert.ok(dist(a)<.05&&dist(b)<.05);
+    assert.ok(dist(a)<.05);
+    if(sidewalk){
+      assert.ok(b.cleared&&b.travel>(local?24:18));
+      assert.ok(Math.hypot(b.player[0]-witness.x,b.player[1]-witness.z)<.05);
+    }else assert.ok(dist(b)<.05);
     assert.ok(Math.hypot(...b.own.map((v,i)=>v-[passenger.bay.x,passenger.bay.z][i]))<.05);
     assert.ok(Math.hypot(a.player[0]-b.player[0],a.player[1]-b.player[1])>.65);
     if(scenario==="tow"){
@@ -169,10 +180,11 @@ async function run(scenario){
       console.log("Relay receipt",{metersRestored:12600-meters,paidCents:9000000-cash(driver.id)});
     }else if(scenario==="impact"){
       assert.ok(db.prepare("SELECT damage FROM vehicle_contracts WHERE sku=? AND character_id=?").get(sku,driver.id).damage>0);
-    }else if(scenario==="flood"){
+    }else if(scenario==="flood"||sidewalk){
       assert.ok(cityServices(db,regionId).some(p=>p.kind==="fuel"&&dist(p)<25));
       assert.equal(db.prepare("SELECT damage FROM vehicle_contracts WHERE sku=? AND character_id=?").get(sku,driver.id).damage,100);
-      assert.ok(Math.hypot(a.player[0]-b.player[0],a.player[1]-b.player[1])<2.);
+      const apart=Math.hypot(a.player[0]-b.player[0],a.player[1]-b.player[1]);
+      assert.ok(sidewalk?apart>100:apart<2.);
     }
     assert.ok(!db.prepare("SELECT damage FROM vehicle_contracts WHERE sku=? AND character_id=?").get(sku,passenger.id)?.damage);
     console.log("Verified",scenario,{parking:at,driver:a,passenger:b});

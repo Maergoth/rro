@@ -4,6 +4,7 @@ extends RefCounted
 ## main thread only if this room is still wanted at the current quality.
 const Relief=preload("res://runtime3d/surface_relief.gd")
 const Retirement=preload("res://scripts/worker_retirement.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
 
 class Page:
 	var name:String
@@ -18,6 +19,7 @@ class Page:
 
 var waiting:Array[String]=[]
 var reading:Array[Page]=[]
+var urgent:=false
 
 static func pages(finishes,level:int,ids_used:Dictionary) -> Dictionary:
 	var names:={}
@@ -36,7 +38,8 @@ static func pages(finishes,level:int,ids_used:Dictionary) -> Dictionary:
 		if source in ["oak-plank","walnut-plank","slate-tile"]:names[source+"-color"]=true
 	return names
 
-func start(relief:Relief,names:Dictionary) -> void:
+func start(relief:Relief,names:Dictionary,foreground:=false) -> void:
+	urgent=foreground
 	waiting.assign(names.keys())
 	_launch(relief)
 
@@ -49,7 +52,7 @@ func _launch(relief:Relief) -> void:
 			# Retain it even if the other room retires before this one opens.
 			relief.load_map(page.name)
 			continue
-		page.task=WorkerThreadPool.add_task(page.decode.bind(path),false,"Room surface")
+		page.task=WorkerThreadPool.add_task(page.decode.bind(path),urgent,"Room surface")
 		reading.append(page)
 
 func advance(relief:Relief,until:int) -> bool:
@@ -59,7 +62,9 @@ func advance(relief:Relief,until:int) -> bool:
 		WorkerThreadPool.wait_for_task_completion(page.task)
 		reading.pop_front()
 		if page.image and (relief.level>0 or page.name.ends_with("-color")):
+			var started:=Time.get_ticks_usec()
 			relief.load_map(page.name,page.image)
+			Hitches.record(&"room_texture_upload",started)
 		_launch(relief)
 		if Time.get_ticks_usec()>=until:return false
 	return true

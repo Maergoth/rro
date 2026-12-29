@@ -89,20 +89,17 @@ func publish(city) -> void:
 # CPU work while the tour still owns the worker receivers. The exit signal
 # also covers a district leaving the scene during the approach.
 func close_batch() -> void:
-	if not batch:return
-	if is_instance_valid(partial) and partial.tree_exiting.is_connected(batch.cancel):
-		partial.tree_exiting.disconnect(batch.cancel)
-	batch.cancel()
-	batch=null
+	if batch:
+		if is_instance_valid(partial) and partial.tree_exiting.is_connected(batch.cancel):
+			partial.tree_exiting.disconnect(batch.cancel)
+		batch.cancel()
+		batch=null
 	partial=null
 
 func advance(city,block:Block,until:int) -> bool:
 	var i:=rooms.size()
 	var view:=partial
 	if not view:
-		var draft:=Room.Draft.new()
-		draft.setup(state)
-		draft.select_level(i)
 		view=Room.new(city.parcels.furnishing_art)
 		view.live_address=true
 		view.suspended_floor=not open_ground or i>0
@@ -111,23 +108,41 @@ func advance(city,block:Block,until:int) -> bool:
 		view.weather.own_sky=false
 		view.process_mode=Node.PROCESS_MODE_DISABLED
 		view.hide()
+		# Prepare the street sample count before adding any surfaces. The
+		# private room never draws, but its meshes will join that viewport.
+		view.viewport_3d.msaa_3d=city.get_viewport().msaa_3d
 		block.add_child(view)
 		view.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		view.viewport_3d.size=Vector2i(2,2)
 		view.match_site(frame.basis.x.length())
 		view.library.prepared_geometry=city.parcels.shell_models.take
 		view.library.relief.share_programs(city.parcels.shell_models.programs)
+		# A viewport and its material library can spend the entire slice.
+		# Keep ownership in the staged block even before any workers start.
 		if until:
 			partial=view
 			cursor=0
+			if Time.get_ticks_usec()>=until:return false
+	if not view.draft:
+		var started:=Time.get_ticks_usec()
+		var draft:=Room.Draft.new()
+		draft.setup(state)
+		draft.select_level(i)
+		if until:
 			view.setup(draft,true,true)
+			Room.Hitches.record(&"home_plan",started)
+			if Time.get_ticks_usec()>=until:return false
+		else:
+			view.setup(draft)
+			view.perspective(true)
+	if until:
+		if not batch:
+			var started:=Time.get_ticks_usec()
 			batch=Furnishing.new()
 			batch.prepare(view,city.parcels.shell_models)
+			Room.Hitches.record(&"home_prefetch",started)
 			view.tree_exiting.connect(batch.cancel,CONNECT_ONE_SHOT)
 			return false
-		view.setup(draft)
-		view.perspective(true)
-	else:
 		if not view.start_approach(until):return false
 		if view.prepared_room:
 			if not view.furnish_slice(maxi(1,until-Time.get_ticks_usec())):return false

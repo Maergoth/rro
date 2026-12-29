@@ -7,9 +7,19 @@ const Geometry=preload("res://scripts/window_furniture.gd").Geometry
 const Retirement=preload("res://scripts/worker_retirement.gd")
 const Imports=preload("res://scripts/room_imports.gd")
 const Library=preload("res://runtime3d/library.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
 # These models use only the prepared shapes. Lamps need a second translucent
 # surface and specialist collections can create their own live fittings.
 const OPAQUE:=["dresser","wardrobe","bookcase","bed","sofa","armchair","shower","fridge","sink","coffee-table","tv","toilet","vanity"]
+
+# Build primitive arrays once when the district is created. Both its live
+# furniture and later CPU bakes can use these source arrays. Each session
+# retains its own mutable mesh cache, shade batches and material bindings.
+static func district_art() -> Furniture:
+	Geometry.prepare_shapes()
+	var art:=Furniture.new(Geometry.shapes)
+	art.snapshot_only=false
+	return art
 
 # The first residential address can be reached before any restaurant
 # has loaded the catalogue. Parse it concurrently with the street shell.
@@ -48,6 +58,20 @@ class Shells:
 	var templates:={}
 	var programs:={}
 	var fixtures:={}
+
+	# Retain the unpainted donor when the initial restaurant already
+	# imports a model used at home. A one-shot callback captures only
+	# filenames. The later restaurant approach keeps its worker queue.
+	func venue_loader(view) -> Callable:
+		var allowed:={}
+		for id:String in Furniture.PREFABS.values():
+			var key:String=view.ids.get(id,"")
+			if key:allowed[view.library.base_path+view.library.index[key].file]=true
+		return _venue_model.bind(allowed)
+
+	func _venue_model(path:String,allowed:Dictionary) -> Node3D:
+		if not allowed.has(path):return null
+		return take(path,Library.geometry)
 
 	# Only imported home fixtures supply the worker callback. Keep the
 	# five fixture donors separate from the frequently changing wall keys.
@@ -119,8 +143,10 @@ func prepare(view,shells:Shells) -> void:
 		bake.geometry=Geometry.new(Geometry.shapes)
 		# Retain UVs for the room finish shader, including the sliding drawer.
 		bake.geometry.snapshot_only=false
-		bake.task=WorkerThreadPool.add_task(bake.run,false,"Home furnishing geometry")
-	if prefabs:models.prepare(view,prefabs)
+		# One immutable geometry job per staged floor, concurrent with its
+		# two page decoders. The window proxies never enter this path.
+		bake.task=WorkerThreadPool.add_task(bake.run,view.live_address,"Home furnishing geometry")
+	if prefabs:models.prepare(view,prefabs,view.live_address)
 
 func install(view,until:int) -> bool:
 	if not bake:return true
@@ -133,11 +159,13 @@ func install(view,until:int) -> bool:
 	var buffers:=bake.geometry.buffers
 	for key in buffers.keys():
 		if not art.meshes.has(key):
+			var started:=Time.get_ticks_usec()
 			var mesh:=ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,buffers[key])
 			mesh.surface_set_material(0,art.paint)
 			if art.meshes.size()>=128:art.meshes.erase(art.meshes.keys()[0])
 			art.meshes[key]=mesh
+			Hitches.record(&"home_mesh_upload",started)
 		buffers.erase(key)
 		if Time.get_ticks_usec()>=until:return false
 	bake=null

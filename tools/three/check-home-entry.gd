@@ -8,13 +8,18 @@ var at:=Vector2.ZERO
 var data:Dictionary
 var program_id:=0
 var donor_id:=0
+var plant_id:=0
 var venue:District.Room
+var draw_begin:=0
+var draw_end:=0
 
 func _initialize() -> void:
 	fixture=OS.get_environment("RRO_ENTRY")
 	data=JSON.parse_string(FileAccess.get_file_as_string(fixture))
 	render=data.render
 	if render:
+		RenderingServer.frame_pre_draw.connect(func():draw_begin=Time.get_ticks_usec())
+		RenderingServer.frame_post_draw.connect(func():draw_end=Time.get_ticks_usec())
 		root.unfocusable=true
 		root.gui_disable_input=true
 		root.position=Vector2i(-32000,-32000)
@@ -55,6 +60,9 @@ func setup_address() -> void:
 	at=Vector2(lot.centerX,lot.centerZ)
 	city.region=lot.region
 	city.houses=data.houses
+	assert(not city.parcels.furnishing_art.snapshot_only)
+	assert(city.parcels.furnishing_art.parts.has("joint") and city.parcels.furnishing_art.parts.has("pearl"))
+	assert(not is_same(city.parcels.furnishing_art.parts,Tour.Furnishing.Geometry.shapes))
 	city.ground=Pad.new()
 	city.ground.h=lot.padCm*.01
 	city.add_child(city.sun)
@@ -73,6 +81,7 @@ func setup_address() -> void:
 func phase() -> String:
 	var stage:Dictionary=city.parcels.staging
 	if not stage:return "survey"
+	if stage.block._upload and stage.block._upload.task>=0:return "upload"
 	if stage.block.parts:return str(stage.block.parts.front().get_method())
 	if stage.get("catalogue"):return "catalogue"
 	if not stage.remaining:return "publish"
@@ -81,15 +90,27 @@ func phase() -> String:
 	var room:Tour=stage.rooms[key]
 	if not room.partial:return "room"
 	var v:=room.partial
+	if not v.draft:return "plan"
+	if not room.batch:return "imports"
+	if room.batch.models.paths:
+		assert(room.batch.models.foreground and room.batch.models.pending.size()<=1)
 	if v.prepared_room:
 		return ["interior","lights","floor","shadows"][v.prepared_room.phase]
-	if v.approach==v.Approach.SHELL:return "walls"
+	if v.approach==v.Approach.SHELL:
+		assert(v._surfaces.urgent and v._surfaces.reading.size()<=2)
+		if v._surfaces.reading:return "surface"
+		return "walls"
+	if room.batch.bake and room.batch.bake.task>=0:return "bake"
 	if room.cursor<v.draft.plan.objects.size():return v.draft.plan.objects[room.cursor].definitionId
 	return "handoff"
 
 func sample(visit:String,step:String,rolling:=false) -> void:
 	assert(not render or (root.unfocusable and root.gui_disable_input and root.position.x<-10000 and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED))
+	Hitches.stages.clear()
+	Hitches.calls.clear()
+	Hitches.owner_id=city.get_instance_id()
 	var compiled:=Hitches._pipelines() if render else 0
+	var drawn:=RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW) if render else 0
 	var start:=Time.get_ticks_usec()
 	city.parcels.stream(city,at,rolling,true)
 	var built:=Time.get_ticks_usec()
@@ -97,9 +118,14 @@ func sample(visit:String,step:String,rolling:=false) -> void:
 	var lit:=Time.get_ticks_usec()
 	city.tick(at,.004,lens)
 	var ticked:=Time.get_ticks_usec()
+	Hitches.owner_id=0
 	await process_frame
+	var done:=Time.get_ticks_usec()
 	trace.append({"visit":visit,"phase":step,"stream_us":built-start,"lighting_us":lit-built,"tick_us":ticked-lit,
-		"frame_us":Time.get_ticks_usec()-start,"pipelines":Hitches._pipelines()-compiled if render else 0,
+		"frame_us":done-start,"stages":Hitches.stages.duplicate(),"pipelines":Hitches._pipelines()-compiled if render else 0,
+		"before_draw_us":draw_begin-ticked if render else 0,"draw_us":draw_end-draw_begin if render else 0,
+		"after_draw_us":done-draw_end if render else 0,
+		"draw_pipelines":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)-drawn if render else 0,
 		"gpu_us":roundi(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid())*1000.) if render else 0})
 
 func stats(visit:String,from:int) -> void:
@@ -107,20 +133,34 @@ func stats(visit:String,from:int) -> void:
 	var times:=[]
 	var peaks:={}
 	var compiled:=0
+	var drawn:=0
 	for row in samples:
 		compiled+=row.pipelines
+		drawn+=row.draw_pipelines
 		times.append(row.stream_us)
 		for key in ["stream_us","lighting_us","tick_us","frame_us","gpu_us"]:
 			if not peaks.has(key) or row[key]>peaks[key][0]:peaks[key]=[row[key],row.phase]
 	times.sort()
-	print(visit," slices ",samples.size()," p95 us ",times[ceili(times.size()*.95)-1]," peaks ",peaks," pipelines ",compiled)
+	print(visit," slices ",samples.size()," p95 us ",times[ceili(times.size()*.95)-1]," peaks ",peaks," pipelines ",compiled," draw ",drawn)
+	if visit=="cold":
+		var walk_us:=0
+		var longest:=0
+		var frames:={}
+		for row in samples:
+			if row.phase in ["drive","publish"]:
+				print(row.phase," us ",row.frame_us," draw pipelines ",row.draw_pipelines)
+			if row.phase=="drive":continue
+			walk_us+=row.frame_us
+			longest=maxi(longest,row.frame_us)
+			frames[row.phase]=int(frames.get(row.phase,0))+1
+		print("Walk-up incl. first interior frames us ",walk_us," max ",longest," slices ",frames)
 
 func visit_home(visit:String,edited:=false) -> void:
 	var begin:=trace.size()
 	lens.position=District.world(at+Vector2.DOWN*lot.facing*10.,city.ground.h+District.EYE)
 	lens.look_at(District.world(at,city.ground.h+1.5))
 	await sample(visit,"drive",true)
-	for i in 500:
+	for i in 2000:
 		await sample(visit,phase())
 		if city.tours.has(lot.id) and not city.parcels.staging:break
 	assert(city.tours.has(lot.id))
@@ -129,10 +169,24 @@ func visit_home(visit:String,edited:=false) -> void:
 	assert(room.placements.size()==room.draft.plan.objects.size())
 	assert(room.library.templates.has("B004")==edited)
 	assert(room.viewport_3d.world_3d==city.get_world_3d())
+	assert(room.viewport_3d.msaa_3d==view.msaa_3d)
+	var glass:=Tour.Room.Switches.diffuser()
+	var rocker:=Tour.Room.Switches._pose(true)
+	assert(glass.surface_get_format(0)==rocker.surface_get_format(0))
+	assert(glass.surface_get_material(0).shader==rocker.surface_get_material(0).shader)
+	assert(glass.surface_get_material(0).get_shader_parameter("diffuser_glow")==Color("ffe5ba"))
+	assert(room.canopy.get_child_count()>1)
+	for i in room.overhead.size():assert(room.canopy.get_child(i+1).mesh==glass)
+	if venue:
+		var paints=room.library.relief
+		var dining=venue.library.relief
+		assert(is_same(paints._shaders,dining._shaders))
+		assert(paints._footprint!=dining._footprint and not is_same(paints._materials,dining._materials))
 	var models=city.parcels.shell_models
 	var key:String=room.ids["office-desk" if lot.get("tower",false) else "plants"]
 	var file:String=room.library.base_path+room.library.index[key].file
 	assert(models.fixtures.has(file) and models.fixtures.size()<=room.HomeArt.PREFABS.size())
+	if plant_id and not lot.get("tower",false):assert(plant_id==models.fixtures[file].get_instance_id())
 	assert(room.library.relief._maps.has("resin"))
 	if not program_id:
 		program_id=room.library.relief._shaders.furniture.get_instance_id()
@@ -241,26 +295,90 @@ func check_catalogue() -> void:
 	library.catalogues[path]=saved
 	block.free()
 
-# In play the first venue is mounted before housing. Keep the region's
-# actual starting room alive, beyond camera range during the home visit.
-# No traffic, diners, additional homes or gameplay ticks in this control.
+# The interior control starts beyond camera range. The frontage control
+# mounts the real facade and room at the initial restaurant's mapped door.
+# Neither control runs guests, traffic or other homes.
 func first_venue() -> void:
 	var start:=Time.get_ticks_usec()
 	var compiled:=Hitches._pipelines() if render else 0
+	var plan:Dictionary={}
+	var shell:District.Block
+	if data.get("approach"):
+		plan=preload("res://scripts/city_venue.gd").plan(data.approach.merged({"room":data.restaurant}))
+		shell=city.make_block(city.ground.h,"restaurant",plan.restaurant_frame)
+		shell.facade(plan.restaurant,city.region)
+		shell._bake(shell)
+		city.ground.register_block(shell)
+		shell.shops[plan.restaurant.id].reveal(true)
 	venue=city.prepare_restaurant(data.restaurant,false)
+	var path:String=venue.library.base_path+venue.library.index[venue.ids.plants].file
+	assert(not venue.library.prepared_geometry.is_valid())
+	assert(city.parcels.shell_models.fixtures.has(path))
+	plant_id=city.parcels.shell_models.fixtures[path].get_instance_id()
 	venue.renderer.hide()
-	venue.room.position=District.world(at+Vector2.RIGHT*1900.,city.ground.h)
+	if shell:venue.room.transform=shell.transform*shell.shops[plan.restaurant.id].placement
+	else:venue.room.position=District.world(at+Vector2.RIGHT*1900.,city.ground.h)
 	venue.lens.environment.sky=city.exterior.sky
 	venue.lens.environment.background_mode=Environment.BG_SKY
 	var previous:=venue.viewport_3d.world_3d
 	if previous!=city.get_world_3d():venue.viewport_3d.world_3d=city.get_world_3d()
-	var layout:Dictionary=data.restaurant.layout
-	lens.position=venue.room.position+Vector3(layout.width*.25,District.EYE,layout.height*.43)
-	lens.look_at(venue.room.position+Vector3(layout.width*.25,1.,layout.height*.15))
+	if shell:
+		lens.position=District.world(plan.door+plan.front*18.,city.ground.h+District.EYE)
+		lens.look_at(District.world(plan.door,city.ground.h+1.2))
+	else:
+		var layout:Dictionary=data.restaurant.layout
+		lens.position=venue.room.position+Vector3(layout.width*.25,District.EYE,layout.height*.43)
+		lens.look_at(venue.room.position+Vector3(layout.width*.25,1.,layout.height*.15))
+	var target:=SubViewport.new()
+	target.own_world_3d=true
+	target.gui_disable_input=true
+	target.size=Vector2i(64,64)
+	target.msaa_3d=view.msaa_3d
+	target.render_target_update_mode=SubViewport.UPDATE_ONCE
+	root.add_child(target)
+	var preview:=Camera3D.new()
+	target.add_child(preview)
+	city.parcels.prime_home(city,preview,venue)
+	assert(city.parcels.furnishing_art.meshes.has("nightstand"))
 	var built:=Time.get_ticks_usec()
 	for i in 12:await process_frame
+	target.free()
 	print(data.restaurant.restaurant.name," first venue us ",built-start," with first 12 frames ",Time.get_ticks_usec()-start,
 		" pipelines ",Hitches._pipelines()-compiled if render else 0)
+
+func check_early_cancel() -> void:
+	var apartment:bool=lot.get("tower",false)
+	var stock:Dictionary=data.houses["studio" if apartment else "cottage"]
+	var place:Dictionary=city.parcels.make_place(city,lot,stock,int(apartment),true)
+	for steps in [1,2,3]:
+		var stage:=city.make_block(city.ground.h,lot.id)
+		var tour:=Tour.new()
+		tour.begin(stage,place,stock)
+		assert(not tour.advance(city,stage,1))
+		assert(tour.partial and not tour.partial.draft)
+		if steps>1:
+			assert(not tour.advance(city,stage,1))
+			assert(tour.partial.draft and not tour.batch)
+		if steps>2:
+			# Force the final interrupted room to miss the warm cache.
+			# Its pending jobs must outlive the scene without retaining it.
+			tour.partial.art.meshes.clear()
+			city.parcels.shell_models.fixtures.clear()
+			assert(not tour.advance(city,stage,1))
+			assert(tour.batch.bake and tour.batch.models.pending.size()==1)
+			assert(tour.batch.models.foreground)
+		var pending:=tour.batch
+		var pages:=tour.partial._surfaces
+		var view_ref:WeakRef=weakref(tour.partial)
+		var fittings:WeakRef=weakref(tour.partial.furnishings)
+		tour.close_batch()
+		city.buildings.erase(stage)
+		stage.free()
+		assert(not tour.partial and not view_ref.get_ref() and not fittings.get_ref())
+		assert(not pages.reading and not pages.waiting)
+		if pending:
+			assert(not pending.bake and not pending.models.pending and not pending.models.foreground)
+			assert(Tour.Furnishing.Retirement.tasks.size()<=8)
 
 func run() -> void:
 	setup_address()
@@ -289,7 +407,9 @@ func run() -> void:
 	var log:=FileAccess.open(fixture.get_base_dir().path_join("slices.json"),FileAccess.WRITE)
 	log.store_string(JSON.stringify(trace))
 	log.close()
-	if not render and lot.get("tower",false):check_variants()
+	if not render:
+		if lot.get("tower",false):check_variants()
+		check_early_cancel()
 	var released:WeakRef=weakref(city.parcels.shell_models)
 	city.free()
 	await process_frame

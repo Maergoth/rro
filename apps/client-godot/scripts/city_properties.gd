@@ -11,7 +11,7 @@ const Art=preload("res://scripts/scenery.gd")
 var realty:=Realty.new()
 # Furniture meshes are shared by catalogue ID within this district. Each
 # room retains its own instances, lighting, door state and collision.
-var furnishing_art:=Tour.Room.HomeArt.new()
+var furnishing_art:=Tour.Furnishing.district_art()
 var shell_models:=Tour.Furnishing.Shells.new()
 var tenants:={}
 var tours:={}
@@ -41,6 +41,30 @@ const SLICE_US:=1100
 const DRIVE_RESERVE_US:=800
 var window:Survey
 var preparing:Survey
+
+# A start away from home can leave these programs untouched until the
+# first furnished floor joins the street. Submit the real meshes in the
+# district's existing one-shot preview. The preview owns no address,
+# lights or interactions. Its nightstand mesh is reused at the first home.
+func prime_home(city,preview:Camera3D,venue:Node) -> void:
+	if city.tours or not city.houses.has("studio"):return
+	for fixture:Dictionary in city.houses.studio.furniture:
+		if fixture.id!="nightstand":continue
+		furnishing_art.refresh_surfaces(venue.library.relief)
+		var lamp:=furnishing_art.place(venue,preview,fixture,true)
+		lamp.scale=Vector3.ONE*.22
+		lamp.position=Vector3(-.28,-.08,-.67)
+		break
+	var ceiling:=MeshInstance3D.new()
+	ceiling.mesh=Block.Facade.Switches.diffuser()
+	ceiling.position=Vector3(.23,.12,-.72)
+	preview.add_child(ceiling)
+	var basin:=Node3D.new()
+	Tour.Room.HomeArt.Water.mount_pool(basin)
+	basin.rotation.x=PI*.5
+	basin.position=Vector3(.15,-.08,-1.1)
+	preview.add_child(basin)
+	preview.add_child(Block.Facade.sample_pane())
 
 # Only the static survey is prefetched. Ownership, tour state, proximity,
 # floors and cancellation still use the current position on the main thread.
@@ -119,6 +143,21 @@ func sync_homes(city,list:Array,player:=Vector2.INF) -> void:
 	for number in tenants.merged(fresh):
 		if fresh.get(number)==tenants.get(number):continue
 		var id:String=parcels[number].id
+		remove_board(id)
+		city.focus=Vector2.INF
+		# A tower's permanent stairwell and closed-floor batch don't
+		# depend on who lives upstairs. Only invalidate the published
+		# or incoming floors that actually use the changed record.
+		var before:Dictionary=tenants.get(number,{})
+		var after:Dictionary=fresh.get(number,{})
+		if tower_layers.has(id) and not exits.has(id):
+			var affected:=false
+			for index in before.merged(after):
+				if before.get(index)==after.get(index):continue
+				var key:=id if index<=1 else id+"/"+str(index)
+				if tower_layers[id].has(key):affected=true
+				elif staging.get("id")==id and staging.layers.has(key):cancel_stage()
+			if not affected:continue
 		if parcels[number].get("model","") in ["house","studio"] and not parcels[number].get("tower",false):
 			city.low_roofs.invalidate(parcels[number])
 		if staging.get("id")==id:cancel_stage()
@@ -134,9 +173,7 @@ func sync_homes(city,list:Array,player:=Vector2.INF) -> void:
 				exits[id]=tour
 				break
 		if exits.has(id):refits.erase(id)
-		elif not retain_occupied(city,id,player,tenants.get(number,{}),fresh.get(number,{})):clear(city,id)
-		remove_board(id)
-		city.focus=Vector2.INF
+		elif not retain_occupied(city,id,player,before,after):clear(city,id)
 	tenants=fresh
 
 # An editor or nearby owner can change a furnished room while someone
@@ -144,10 +181,13 @@ func sync_homes(city,list:Array,player:=Vector2.INF) -> void:
 # version is ready. Ownership and key changes still take effect at once.
 func retain_occupied(city,id:String,player:Vector2,before:Dictionary,after:Dictionary) -> bool:
 	if not player.is_finite() or not built.get(id,false):return false
-	var occupied:=false
+	# A player on the public stairs occupies the building too. Keep the
+	# full flight visible while swapping the edited flat into its layer.
+	var occupied:bool=tower_layers.has(id) and city.active[id].city_bounds.has_point(player)
 	var changed:Dictionary=refits.get(id,{})
 	for index in before.merged(after):
 		var key:=id if index<=1 else id+"/"+str(index)
+		if tower_layers.has(id) and not tower_layers[id].has(key):continue
 		var room:Tour=city.tours.get(key)
 		if room and room.contains(player,city.gallery):occupied=true
 		if before.get(index)==after.get(index):continue
@@ -298,7 +338,9 @@ func advance(city,until:int) -> void:
 		# The full street batch upload follows the yard or tower build.
 		# Even a cheap frontage can produce hundreds of instances.
 		if shell.parts and shell.parts.front().get_method()==&"_bake":
-			if shell.parts.front().get_object()==shell and shell.prepare_upload():return
+			# Only the current walk-up is ahead of background packing. Outer
+			# shells and all driving jobs stay at normal priority.
+			if shell.parts.front().get_object()==shell and shell.prepare_upload(staging.close and not riding):return
 			if riding:return
 		if Time.get_ticks_usec()>=until:return
 	if staging.remaining:
@@ -385,6 +427,31 @@ func collect_sign(city,at:Vector2,lot:Dictionary) -> void:
 	if gap<=Survey.BOARD*Survey.BOARD and not boards.has(lot.id):
 		if sliced and gap>28.*28.:pending_boards.append(lot)
 		else:sign_at(city,lot,at)
+
+# Only a long recovery starts a street in the middle of a stream. Move
+# its first row of visible exteriors ahead of unobserved rooms and yards.
+# Keep the original distance order within both groups. No new geometry
+# or synchronous uploads are requested during the camera cut.
+func return_view(city,at:Vector2,yaw:float) -> PackedStringArray:
+	var front:Array[Dictionary]=[]
+	var rest:Array[Dictionary]=[]
+	var visible:=PackedStringArray()
+	var facing:=Vector2.UP.rotated(-yaw)
+	if staging and not city.active.has(staging.id) and staging.block.city_bounds.grow(48.).has_point(at):
+		visible.append(staging.id)
+	for job:Dictionary in queued:
+		var lot:Dictionary=job.lot
+		if job.distance<=78. and lot.model!="plot" and not city.active.has(lot.id):
+			var delta:=Vector2(lot.centerX,lot.centerZ)-at
+			if job.distance<=43. or delta.dot(facing)>.43*delta.length():
+				visible.append(lot.id)
+				front.append(job)
+				continue
+		rest.append(job)
+	if front:
+		queued=rest
+		queued.append_array(front)
+	return visible
 
 func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
 	var until:=Time.get_ticks_usec()+SLICE_US

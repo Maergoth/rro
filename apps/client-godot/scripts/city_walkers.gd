@@ -106,11 +106,13 @@ func obstacles() -> Array[Vector2]:
 static func journey(id:String,path:PackedVector2Array) -> Dictionary:
 	var length:=0.
 	var stops:=PackedFloat32Array([0.])
+	var bounds:=Rect2(path[0],Vector2.ZERO)
 	for i in range(1,path.size()):
+		bounds=bounds.expand(path[i])
 		length+=path[i-1].distance_to(path[i])
 		stops.append(length)
 	var initial_routes_value:=hash(id)
-	return {"id":id,"path":path,"stops":stops,"length":length,"speed":1.18+(initial_routes_value%47)*.01,
+	return {"id":id,"path":path,"stops":stops,"reach":bounds.grow(RANGE+.5),"length":length,"speed":1.18+(initial_routes_value%47)*.01,
 		"offset":initial_routes_value%1799,"pause":3.+initial_routes_value%4,"delay":0.}
 
 static func at_time(record:Dictionary,seconds:float) -> Dictionary:
@@ -276,7 +278,11 @@ func step(dt:float) -> void:
 		visible.clear()
 		var rows:=[]
 		for record:Dictionary in paths.values():update(record,rows,span)
-		for record:Dictionary in errands.values():update(record,rows,span)
+		# Routes in a neighbouring page often never approach the player.
+		# Skip even the pose lookup for those visits. Worker shifts and
+		# traffic continue on the shared clock regardless of distance.
+		for record:Dictionary in errands.values():
+			if record.reach.has_point(city.player):update(record,rows,span)
 		var street=city.district
 		if street.trip.room.restaurant.get("isNpc",false) or street.plan.restaurant.get("serving",false):
 			for record in commutes:update(record,rows,span)

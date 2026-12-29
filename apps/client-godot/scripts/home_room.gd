@@ -48,7 +48,8 @@ var _wall_keys:Array[String]=[]
 var _wall_cursor:=0
 var _wall_pieces:={}
 var canopy:=Node3D.new()
-var switches:=preload("res://scripts/home_switches.gd").new()
+const Switches=preload("res://scripts/home_switches.gd")
+var switches:=Switches.new()
 var dark_floors:={}
 var ray_lights:Array[Light3D]=[]
 # Two atlas slots for a bulb, one for a window or a ceiling spot.
@@ -104,18 +105,12 @@ var basins:={}
 var occupied_baths:={}
 var parents:Array[Dictionary]=[]
 var ceiling_on:=true
-var diffusers:=StandardMaterial3D.new()
-var unlit:=StandardMaterial3D.new()
 var conditions:={}
 var lowered:={}
 
 func _init(shared:HomeArt=null) -> void:
 	art=shared if shared else HomeArt.new()
 	residential=true
-	diffusers.albedo_color=Color("f6eddc")
-	diffusers.emission_enabled=true
-	diffusers.emission=Color("ffe5ba")
-	unlit.albedo_color=Color("c8c4be")
 
 static func tint(color:Color) -> StandardMaterial3D:
 	var mat:=StandardMaterial3D.new()
@@ -123,6 +118,14 @@ static func tint(color:Color) -> StandardMaterial3D:
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color=Color(color,.59)
 	return mat
+
+# A staged room can be abandoned before its plan starts. Parent these
+# nodes with the rest of the room so a cancelled layout leaves no orphans.
+func _ready() -> void:
+	super._ready()
+	room.add_child(furnishings)
+	room.add_child(canopy)
+	room.add_child(switches)
 
 func setup(data:Draft,staging:=false,sliced:=false) -> void:
 	# A direct arrival can adopt a partially staged floor. Finish only
@@ -132,10 +135,6 @@ func setup(data:Draft,staging:=false,sliced:=false) -> void:
 	var reuse:=not staging and _same_ground(data)
 	approach=Approach.NONE
 	draft=data
-	if not furnishings.get_parent():
-		room.add_child(furnishings)
-		room.add_child(canopy)
-		room.add_child(switches)
 	lens.environment.background_color=Color("12354a")
 	if staging:
 		# The street stages static meshes only. No NPCs, input, visits or simulation.
@@ -179,7 +178,9 @@ func _plan_pages() -> void:
 			if item.definitionId in HomeArt.PREFABS:
 				names.resin=true
 				break
-	_surfaces.start(library.relief,names)
+	# The one floor nearing publication can otherwise wait behind the
+	# driver's first street compiles. Keep just two page jobs in flight.
+	_surfaces.start(library.relief,names,live_address)
 
 func start_approach(until:int) -> bool:
 	if approach!=Approach.SHELL:return true
@@ -754,12 +755,7 @@ func place_lights(layout:Dictionary) -> void:
 		overhead.back().set_meta("tile",tile)
 		if canopy.get_child_count()<=i+1:
 			var lamp:=MeshInstance3D.new()
-			var diffuser:=CylinderMesh.new()
-			diffuser.top_radius=.183
-			diffuser.bottom_radius=.152
-			diffuser.height=.038
-			diffuser.material=diffusers
-			lamp.mesh=diffuser
+			lamp.mesh=Switches.diffuser()
 			canopy.add_child(lamp)
 		canopy.get_child(i+1).position=point+Vector3.UP*.018
 	_configure_fixtures()
@@ -898,7 +894,7 @@ func rebound() -> void:
 		var on:bool=switches.is_on(light.get_meta("tile"))
 		light.visible=on and high
 		if on:lit+=1
-		canopy.get_child(i+1).material_override=null if on else unlit
+		canopy.get_child(i+1).material_override=null if on else Switches.unlit()
 		if light.visible:ray_lights.append(light)
 	ceiling_on=lit>0
 	for light in weather.windows:

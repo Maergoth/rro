@@ -7,6 +7,8 @@ const INWARD:={"north":Vector3.BACK,"east":Vector3.LEFT,"south":Vector3.FORWARD,
 const HEIGHT:=1.23
 static var _poses:={}
 static var _material:ShaderMaterial
+static var _diffuser:ArrayMesh
+static var _unlit:ShaderMaterial
 var circuits:={}
 var controls:={}
 var placements:Array[Dictionary]=[]
@@ -33,23 +35,69 @@ static func _pose(on:bool) -> Mesh:
 		art._part("box",Vector3(0,y,.063),Vector3(.004,.0009,.0006),"525e62",Vector3(0,0,y*6.))
 	# The locator stays visible in a dark room. Vertex alpha marks just
 	# the indicator so both poses can share one opaque surface and shader.
-	if not _material:
-		_material=ShaderMaterial.new()
-		_material.shader=Shader.new()
-		_material.shader.code="""
+	var mesh:=art._finish("rocker")
+	mesh.surface_set_material(0,_paint())
+	_poses[on]=mesh
+	return mesh
+
+static func _paint() -> ShaderMaterial:
+	if _material:return _material
+	_material=ShaderMaterial.new()
+	_material.shader=Shader.new()
+	_material.shader.code="""
 shader_type spatial;
+uniform vec4 diffuser_glow : source_color = vec4(0.);
 void fragment() {
 	vec3 tint=COLOR.rgb;
 	if (!OUTPUT_IS_SRGB) tint=mix(tint/12.92,pow((tint+.055)/1.055,vec3(2.4)),step(vec3(.04045),tint));
 	ALBEDO=tint;
-	ROUGHNESS=.63;
-	EMISSION=tint*(1.-COLOR.a)*.78;
+	bool lens=diffuser_glow.a>0.;
+	bool housing=lens&&COLOR.a<.5;
+	METALLIC=housing?.48:0.;
+	ROUGHNESS=housing?.38:(lens?.84:.63);
+	EMISSION=lens?diffuser_glow.rgb*COLOR.a*.74:tint*(1.-COLOR.a)*.78;
 }
 """
-	var mesh:=art._finish("rocker")
-	mesh.surface_set_material(0,_material)
-	_poses[on]=mesh
-	return mesh
+	return _material
+
+# The warm ceiling lens and its wall locator are both opaque emitters.
+# Match the rocker's vertex format so an entire apartment stack uses
+# one pipeline. The individual ceiling instance still owns the off state.
+static func diffuser() -> ArrayMesh:
+	if _diffuser:return _diffuser
+	var lens:=CylinderMesh.new()
+	lens.top_radius=.183
+	lens.bottom_radius=.152
+	lens.height=.038
+	lens.rings=4
+	var arrays:=lens.get_mesh_arrays()
+	arrays[Mesh.ARRAY_TEX_UV]=null
+	arrays[Mesh.ARRAY_TANGENT]=null
+	var tints:=PackedColorArray()
+	# The rolled brass lip and bronze housing are opaque. A separate cap
+	# shares the same rim positions so only the frosted face emits light.
+	var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+	for i in points.size():
+		var p:=points[i]
+		if normals[i].y<-.99:
+			tints.append(Color(Color("c8c4be"),1. if p.length_squared()<.01 else .83))
+		elif p.y<-.015:tints.append(Color("b38e5e00"))
+		elif p.y<-.01:tints.append(Color("64504000"))
+		else:tints.append(Color("41393700"))
+	arrays[Mesh.ARRAY_COLOR]=tints
+	_diffuser=ArrayMesh.new()
+	_diffuser.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var glow:=_paint().duplicate() as ShaderMaterial
+	glow.set_shader_parameter("diffuser_glow",Color("ffe5ba"))
+	_diffuser.surface_set_material(0,glow)
+	return _diffuser
+
+static func unlit() -> ShaderMaterial:
+	if not _unlit:
+		_unlit=_paint().duplicate() as ShaderMaterial
+		_unlit.set_shader_parameter("diffuser_glow",Color.BLACK)
+	return _unlit
 
 # Use exactly the same ceiling positions for the playable room and its
 # street window. The latter needs only tile finishes and switched circuits.

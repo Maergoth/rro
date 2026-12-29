@@ -315,7 +315,7 @@ func _select(place:Dictionary) -> void:
 	route.text="Route to "+place.name
 	host.notice.text=place.name+"   "+place.get("address","")
 	if city:
-		preview=city.directions.path(source,center)
+		preview=city.directions.path(source,center,not city is IndoorMap and city.driving())
 		cancel_route=not city.destination.is_empty() and center==Vector2(city.destination.x,city.destination.z)
 		if preview:
 			var bounds:=Rect2(source,Vector2.ZERO)

@@ -44,17 +44,18 @@ func reserve(city,key:Vector2i) -> void:
 	if guards.has(key):return
 	var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
 	var plots:=Lots.footprints(city,key)
-	var posts:=Lanterns.layout(city.ground.survey,bounds)
-	if not plots and not posts:
+	var trees:Array[Vector4]=[]
+	var posts:=Lanterns.layout(city.ground.survey,bounds,trees,city.region.begins_with("jp-"))
+	if not plots and not posts and not trees:
 		live[key]=null
 		return
 	var guard=city.make_block(0.,"service-guard/"+str(key))
 	guard.city_bounds=bounds.grow(Lanterns.FOOT*.5)
 	guard.solids.append_array(plots)
-	for post:Vector4 in posts:
+	for post:Vector4 in posts+trees:
 		var foot:Vector2=Vector2.ONE*Lanterns.FOOT
 		guard.solids.append(Rect2(Vector2(post.x,post.y)-foot*.5,foot))
-	guards[key]={"block":guard,"posts":posts}
+	guards[key]={"block":guard,"posts":posts,"trees":trees}
 
 func stream(city,at:Vector2,sliced:bool) -> void:
 	var moved:=at.distance_to(focus)
@@ -91,12 +92,14 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			var key:Vector2i=pending.pop_back()
 			var plots:=Lots.footprints(city,key)
 			var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
-			var posts:Array[Vector4]=guards[key].posts.duplicate() if guards.has(key) else Lanterns.layout(city.ground.survey,bounds)
-			if plots or posts:
+			var trees:Array[Vector4]=[]
+			if guards.has(key):trees=guards[key].trees.duplicate()
+			var posts:Array[Vector4]=guards[key].posts.duplicate() if guards.has(key) else Lanterns.layout(city.ground.survey,bounds,trees,city.region.begins_with("jp-"))
+			if plots or posts or trees:
 				var block=city.make_block(0.,"service/"+str(key))
 				block.city_bounds=bounds.grow(Lanterns.FOOT*.5)
 				city.buildings.erase(block)
-				stage={"key":key,"block":block,"plots":plots,"i":0,"posts":posts}
+				stage={"key":key,"block":block,"plots":plots,"i":0,"posts":posts,"trees":trees}
 			else:live[key]=null
 		elif stage.i<stage.plots.size():
 			build(city,stage.block,stage.plots[stage.i])
@@ -105,6 +108,9 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			var post:Vector4=stage.posts.pop_back()
 			var y:float=city.ground.height_at(Vector2(post.x,post.y))
 			Lanterns.build(stage.block,post,y,city.region.begins_with("jp-"))
+		elif stage.trees:
+			var tree:Vector4=stage.trees.pop_back()
+			Lanterns.ginkgo(stage.block,tree,city.ground.height_at(Vector2(tree.x,tree.y)))
 		else:
 			var block=stage.block
 			# The entire page shares one buffer. Hand it off only after

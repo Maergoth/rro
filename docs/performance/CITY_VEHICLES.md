@@ -36,6 +36,8 @@ node tools/three/check-city-ride-pair.mjs $client flood driver-drop --swap --loc
 node tools/three/check-city-ride-pair.mjs $client park dashboard --swap --cold-board --local-ride
 node tools/three/check-city-ride-pair.mjs $client dashboard --swap --cold-board --cold-cabin --local-ride
 node tools/three/check-city-ride-pair.mjs $client dashboard tow flood gas electric --swap --local-ride
+node tools/three/check-city-ride-pair.mjs $client curb-flood
+node tools/three/check-city-ride-pair.mjs $client curb-flood flood park driver-drop --swap --local-ride
 node tools/three/check-city-client.mjs --package=$client --relay --rtx
 node tools/three/check-city-client.mjs --package=$client --dealer --night --rtx
 node tools/three/check-city-client.mjs --package=$client --clinic --night
@@ -44,6 +46,7 @@ $env:GODOT = (Resolve-Path "$client/godot.exe").Path
 & $env:GODOT --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-car-range.gd
 & $env:GODOT --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-car-cabin.gd
 & $env:GODOT --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-public-parking.gd
+& $env:GODOT --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-refuel-grip.gd
 node tools/three/check-city-walkers.mjs
 node --test tests/city-crew-rides.test.mjs tests/city-services.test.mjs tests/vehicle-energy.test.mjs
 ```
@@ -62,4 +65,32 @@ The flood return also exposed a mirrored parking sign. The old parking strip poi
 
 Two rendered NVIDIA flood recoveries logged a projection inversion error when the camera jumped 7.2 km from the flooded car to Relay. The pinned engine [constructs a transform between successive views](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp#L1744-L1751) and [inverts it for DLSS](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/servers/rendering/renderer_rd/effects/dlss.cpp#L383-L387). For DLSS recoveries beyond 100 m the masked frame now uses a 16 m near plane, then restores the previous near plane before the street fades in. The same paired recovery completed without the engine error. The 35 mm cockpit setting returned and both players saw the same saved parking. The driver's view of the recovered car and the passenger on foot is in `captures/flood/driver/parking.png`.
 
-Still open are separate-PC sign-in and ride timing, a sidewalk view of flood recovery and the installed street comparison in every region.
+## Watching another driver use Relay
+
+The observer originally saw a connected handle while the driver still had both hands at their sides. Nearby players now see the right fingers curl around the actual handle, the elbow follow it and the chest lean toward the rear quarter panel. The hand relaxes once the connector seats. Existing pump and walking state drive the motion. The solver adds no network traffic and does no work on pedestrians who have no handle.
+
+The raised-pad rig test covers four approach angles, three inlet heights and interruption while carrying. It checks that the feet remain planted and the right hand returns to its original curl. The largest distance between palm centre and grip centre at full reach was 14.6 mm. The initial hose could pass within 2.3 cm of the driver's centreline when backing in. Routing its slack to the side leaves at least 37 cm across 24 standard stances, covering both lanes, both connector types, two car headings and three car lengths. This keeps all 18 hose links in the original batch.
+
+The final paired Vulkan run with development scripts passed both stops. Each of the four palm checks during carry and insertion was within 0.5 mm. The second player saw the gas hose pass in front of the legs, the EV cable behind them and both arms return to idle. The driver's EV receipt was $1.90 for 5.42 kWh. Gas was $3.84 for 4.04 L. See `run/world-pass/playtest-52363936005-1/grip-final.log` and `captures/{electric,gas}/passenger/{carrying,inserting,observed}.png`. One earlier concurrent headless startup timed out on a request before the driver reached the pump. The repeated headless pair and both rendered pairs completed. That startup timeout remains unclassified.
+
+Still open are separate-PC sign-in and ride timing and the installed street comparison in every region.
+
+## Watching a flood from Shore Walk
+
+The second client stayed on Shore Walk as the wagon drove toward the water. Both 1600 × 900 Vulkan reviews used fresh, isolated copies of the two Windows projects. The unchanged 44.1 client showed 23.40 m of the roughly 31.5 m approach before removing the wagon. The city reports signed speed and heading. The observer had been waiting for two velocity components sent by the commute system. Regional observers now reconstruct velocity, limit prediction to 680 ms and shorten that interval if the projected bumper would enter water. The server receives no new requests.
+
+With the development scripts the witness saw 31.05 m before the car cleared. The witness remained on foot, kept their undamaged car in its original bay and saw no residual car or collision at the shore. The driver saw 26 mph, D3 and a full tank on approach. Water contact ended the cockpit, set damage to 100 and gave the driver the repair estimate and a saved berth at Relay. Recovery is an immediate relocation at the last dry position. There is no visible winch or underwater sequence.
+
+The previous fade revealed low-detail buildings across the street while the façade queue was still working. A tow now prioritizes the first row of shells, waits for nearby street pages and fades in once they are ready. A 1.6 second limit lets the player continue if another update invalidates those requests. The camera and paving must still be ready. The first visible frame followed the server response by 590 ms with all seven requested shells complete and no pending foreground pages. This is one local observation. The driver and passenger shared-flood check, parking, disconnect and reconnect also passed headlessly. The standalone `check-city-car-observer.gd` covers forward, reverse, stopped and stale poses, shore clipping and explicit velocity.
+
+See `run/world-pass/playtest-52363936005-1/{wet-44-repeat,wet-view,reveal-regressions}.log` and `captures/view/curb-flood/{driver,passenger}`. An earlier 44.1 run lost the stationary driver's model while the observer was busy drawing its first frames. The probe now waits for both the cockpit and a fresh observer sample before driving. Cold-start visibility and the next installed update still need confirmation on separate computers.
+
+## Connecting surveyed stops to the street
+
+The ground pass paved homes and restaurants, but a Relay, clinic or showroom could end at grass. The same street atlas now draws each service apron and its walks and dropped curbs. Links follow the surveyed road, using the existing ground slope into the level 54 × 36 m pad. They stay visible at street distance. Once per survey the client looks for a safe entrance beside each lane. At a tight T junction both aisles can share a single driveway outside the crossings. The server leaves the service side of the curb open when assigning automatic parking.
+
+Maps guides drivers to a pump lane, clinic parking aisle or service lift. On foot it leads to the shop counter, lobby or showroom kiosk. Leaving the car changes that last approach even if the map pin stays selected.
+
+After `npm run build:server`, run `node tools/three/check-service-access.mjs` with `GODOT` pointing to the bundled engine. All 169 stops across 13 regions passed. The test samples the centre and both edges of each apron and link at half-metre intervals, checking the atlas across tile boundaries, water, neighbouring property, curbside parking, crossing clearance and the two Maps approaches. The 259 dropped curbs cleared marked crossings by at least 1.02 m. The 299 walks all reached a sidewalk. The separate directions test and 37 server tests for service, presence and parking passed.
+
+The 1280 × 720 Vulkan review in `run/world-pass/review/atlas-3` covered the first Relay in each region. At 642 Dundas Street the shared entrance is 2.68 m clear of the crossing. At 30 Meadow Bay Road it clears by 3.07 m. At 26 Chuo Field Road the two lanes straddle the crossing, with 1.72 m on the tighter side. Reproduce with `node --no-warnings tools/three/check-city-streets.mjs --render --activity --pairs --relay --approaches --out=run/world-pass/review/atlas-3 --resolution=1280x720 --all`. These were overhead views with development scripts. Installed street-level review and driving each turn into service bays remain separate checks.

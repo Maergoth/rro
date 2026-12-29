@@ -13,6 +13,7 @@ const Art=preload("res://scripts/vehicle_art.gd")
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 const Bicycle=preload("res://scripts/commute_bicycle.gd")
 const Refueling=preload("res://scripts/refueling.gd")
+const RefuelGrip=preload("res://scripts/street_refuel_grip.gd")
 const PATH:="/v1/commute"
 const INTERVAL:=1.
 const QUIET_AFTER:=6.
@@ -292,6 +293,13 @@ func sync(list:Array) -> void:
 		if changed_outfit or mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
 			g.paint_seed=paint_seed
 			rebuild(g,mode,vehicle)
+		if mode=="car":
+			g.prediction=1.5
+			# Regional presence carries signed road speed and heading. The
+			# commute view already supplies the two velocity components.
+			if not parked and not g.halted and entry.has("speed") and not entry.has("vx") and not entry.has("vz"):
+				g.velocity=Vector2.UP.rotated(-float(g.yaw))*float(g.speed)
+				g.prediction=coast_time(g)
 		var damage:=int(entry.get("damage",0))
 		if damage!=int(g.get("damage",0)):
 			g.damage=damage
@@ -306,6 +314,23 @@ func sync(list:Array) -> void:
 	for id:String in others.keys():
 		if not seen.has(id):remove(id)
 	update_occupancy()
+
+# Bound a moving car to one regional report plus a little latency. On
+# shore approaches clip the leading bumper at the bank once per report,
+# instead of sampling water for every car every frame.
+func coast_time(g:Dictionary) -> float:
+	var high:=.68
+	var velocity:Vector2=g.velocity
+	if velocity.is_zero_approx() or not g.has("size") or not street.has_method("align_vehicle"):return high
+	var nose:Vector2=g.target+velocity.normalized()*(g.size.z*.5)
+	var ground=street.district.ground
+	if not ground.water_at(nose+velocity*high):return high
+	var low:=0.
+	for i in 5:
+		var mid:=(low+high)*.5
+		if ground.water_at(nose+velocity*mid):high=mid
+		else:low=mid
+	return low
 
 func update_occupancy() -> void:
 	if observing or not street.has_method("update_pumps"):return
@@ -342,6 +367,8 @@ func sync_handle(g:Dictionary,car:Dictionary) -> void:
 	if held.returning:
 		held.returning.kill()
 		held.returning=null
+	if not g.has("refuel_grip") and (g.get("handle")!=held or held.socket_open!=state.connected):
+		g.refuel_grip=RefuelGrip.new()
 	g.handle=held
 	held.held_by=g.id
 	var size:=find_vehicle(car.vehicle,false)
@@ -417,7 +444,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	g.vehicle=vehicle
 	g.generation=int(g.generation)+1
 	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
-	for key:String in ["body","model","wheels","washing","size","car_spec"]:g.erase(key)
+	for key:String in ["body","model","wheels","washing","size","car_spec","refuel_grip"]:g.erase(key)
 	# Give approaching traffic and walkers the vehicle footprint on the
 	# first presence update, even if another mesh is still loading.
 	if mode=="car":
@@ -593,6 +620,7 @@ func pose_needed(_g:Dictionary,_gap:float) -> bool:
 func advance(g:Dictionary,dt:float,now:float) -> void:
 	# Extrapolate along the reported velocity for up to 1.5 s, then ease there.
 	var lead:=clampf(now-float(g.heard),0.,1.5)
+	if g.mode=="car":lead=minf(lead,float(g.get("prediction",1.5)))
 	var target:Vector2=g.target
 	var velocity:Vector2=g.velocity
 	var before:Vector2=g.point
@@ -630,6 +658,7 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 			var gap:=point.distance_to(street.position_2d)
 			var cadence:=1./60. if gap<15. else 1./24. if gap<30. else 1./12.
 			if float(g.tick)>=cadence and pose_needed(g,gap):
+				var elapsed:=float(g.tick)
 				g.tick=0.
 				var body:Actor=g.body
 				# Walking cannot occupy the inside of a bench. The reported
@@ -638,3 +667,7 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 					sit(body,.477)
 					return
 				body.pose(1,float(g.stride)*TAU,clampf(float(g.pace)/1.2,0.,1.))
+				if g.has("refuel_grip"):
+					var h=g.get("handle")
+					if not g.refuel_grip.animate(body,h if gap<=54. and is_instance_valid(h) else null,elapsed):
+						g.erase("refuel_grip")

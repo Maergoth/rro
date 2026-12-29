@@ -33,6 +33,7 @@ func check_ride(city) -> void:
 		await forecourt(city)
 	elif scenario=="tow":await roadside(city)
 	elif role=="driver":await drive_pair(city,own)
+	elif scenario=="curb-flood":await witness_flood(city,pickup,own)
 	else:await passenger(city,pickup,own)
 	step("complete")
 	await finish()
@@ -58,6 +59,15 @@ func drive_pair(city,origin:Vector2) -> void:
 	var eye:Vector3=city.car.to_local(city.camera.global_position)
 	assert(eye.x<-.21 and eye.y>1.,str(eye))
 	step("driving")
+	if scenario=="curb-flood":
+		await cabin_frame(city,"stationary")
+		signal_peer("cockpit")
+		await wait_for("watching")
+		await approach_water(city,origin)
+		await recovery(city)
+		await saved(city)
+		await wait_for("witness")
+		return
 	if OS.get_environment("PAIR_CABIN_DELAY"):
 		# One cold cabin frame, longer than the street pose lifetime
 		# but shorter than the driver's window to accept an invitation.
@@ -94,16 +104,7 @@ func drive_pair(city,origin:Vector2) -> void:
 			if city.car.incident:break
 		assert(city.car.incident.get("flood",false))
 		city.report_impact()
-		while city.pending:await process_frame
-		assert(not city.driving() and city.vehicle.damage==100 and city.notice.text.contains("Towed") and city.notice.text.contains("Repair"),city.notice.text)
-		assert(city.player.distance_to(city.car.center)<15. and not city.district.ground.water_at(city.player))
-		step("post-flood camera "+str([city.view.scaling_3d_mode,city.camera.near,city.camera.position]))
-		await cabin_frame(city,"recovery",24)
-		if capture_path:
-			assert(is_equal_approx(city.camera.near,.035))
-			point_at(city,Vector3(city.car.center.x,.9,city.car.center.y))
-			await cabin_frame(city,"parking")
-		step("towed to Relay")
+		await recovery(city)
 	else:
 		if scenario=="impact":
 			city.car.speed=12.
@@ -134,6 +135,97 @@ func drive_pair(city,origin:Vector2) -> void:
 		assert(city.car.exterior.visible)
 	await saved(city)
 	if scenario!="passenger-drop":await wait_for("witness")
+
+func approach_water(city,origin:Vector2) -> void:
+	# Apply thrust without taking keyboard focus. The running game owns
+	# movement, wheel contact, presence, gauges and incident delivery.
+	var cluster=city.driver_seat.cockpit.cabin_view.cluster
+	assert(cluster.speed.text=="0")
+	var checked:=false
+	while city.driving() and not city.pending:
+		var distance:=origin.distance_to(city.car.center)
+		if distance>20. and not checked:
+			var speed:float=city.car.speed
+			assert(speed>=7.)
+			assert(cluster.energy_panel.is_visible_in_tree())
+			assert(cluster.energy_label.text=="%d%%"%city.stops.energy.percent)
+			assert(cluster.last_speed==roundi(speed*(2.23694 if cluster.last_unit=="mph" else 3.6)))
+			assert(cluster.speed.text==str(cluster.last_speed) and cluster.gear.text!="P")
+			step("approach %s %s, %s, %s"%[cluster.speed.text,cluster.last_unit,cluster.gear.text,cluster.energy_label.text])
+			await cabin_frame(city,"approach",0)
+			checked=true
+		city.car.speed=move_toward(city.car.speed,11.8,8.*minf(city.get_process_delta_time(),.1))
+		await process_frame
+	assert(checked and origin.distance_to(city.car.center)>27.)
+	step("water contact")
+
+func recovery(city) -> void:
+	while city.pending:await process_frame
+	assert(not city.driving() and city.vehicle.damage==100 and city.notice.text.contains("Towed") and city.notice.text.contains("Repair"),city.notice.text)
+	assert(city.player.distance_to(city.car.center)<15. and not city.district.ground.water_at(city.player))
+	assert(not city.driver_seat and not city.current_seat())
+	step("post-flood camera "+str([city.view.scaling_3d_mode,city.camera.near,city.camera.position]))
+	if OS.get_environment("PAIR_GRIP"):
+		var at:=Time.get_ticks_msec()
+		var targets:PackedStringArray=city.recovery_view.duplicate()
+		while city.recovery_until:await process_frame
+		var missing:=0
+		for id:String in targets:
+			if not city.district.active.has(id):missing+=1
+		assert(city.district.ground.paved_around(city.player))
+		step("first reveal %d ms, %d of %d facades ready, pending pages %d"%[Time.get_ticks_msec()-at,targets.size()-missing,targets.size(),city.district.blocks.guards.size()])
+		await cabin_frame(city,"first",0)
+		while city.restoring_street:await process_frame
+		await cabin_frame(city,"recovery",0)
+		assert(missing==0 and not city.district.blocks.guards)
+	else:await cabin_frame(city,"recovery",24)
+	if capture_path:
+		assert(is_equal_approx(city.camera.near,.035))
+		point_at(city,Vector3(city.car.center.x,.9,city.car.center.y))
+		await cabin_frame(city,"parking")
+	step("towed to Relay")
+
+func witness_flood(city,pickup:Vector2,own:Vector2) -> void:
+	# The second player stays on the public shore walk instead of boarding.
+	var peers:Dictionary=city.peers.others
+	var parked:=driver_id+"/park"
+	while peers.get(driver_id,{}).get("mode")!="car" or not peers[driver_id].has("model"):await process_frame
+	var car:Dictionary=peers[driver_id]
+	var origin:Vector2=car.point
+	assert(origin.distance_to(pickup)<10. and car.model.is_visible_in_tree())
+	point_at(city,Vector3(origin.x,.9,origin.y))
+	await cabin_frame(city,"before")
+	# Cold pipeline compilation can consume the lifetime of the first
+	# presence sample. Finish that draw before starting the drive.
+	await wait_for("cockpit")
+	if not peers.has(driver_id) or Time.get_ticks_msec()*.001-float(peers[driver_id].heard)>1.5:
+		step("waiting for fresh parked driver after first draw")
+	while peers.get(driver_id,{}).get("mode")!="car" or not peers[driver_id].has("model") or Time.get_ticks_msec()*.001-float(peers[driver_id].heard)>1.5:await process_frame
+	car=peers[driver_id]
+	assert(origin.distance_to(car.point)<.05)
+	step("car in view")
+	signal_peer("watching")
+	var travel:=0.
+	while peers.has(driver_id):
+		assert(peers[driver_id].mode=="car" and not city.ride.driver_id)
+		var at:Vector2=car.point
+		point_at(city,Vector3(at.x,.9,at.y))
+		var distance:=origin.distance_to(at)
+		if travel<=18. and distance>18.:
+			assert(car.model.is_visible_in_tree() and car.speed>7.)
+			await cabin_frame(city,"approach",0)
+		travel=maxf(travel,distance)
+		await process_frame
+	assert(travel>18.,str(travel))
+	await cabin_frame(city,"cleared")
+	assert(not city.parked.has(parked) and not peers.has(parked) and not peers.has(driver_id))
+	assert(not city.ride.driver_id and not city.driving() and not city.notice.text.contains("Towed"))
+	assert(city.player.distance_to(pickup)<.01 and city.car.center==own)
+	var result:=FileAccess.open(shared.path_join(role+".json"),FileAccess.WRITE)
+	result.store_string(JSON.stringify({"travel":travel,"cleared":true,"player":[city.player.x,city.player.y],"own":[own.x,own.y]}))
+	result.close()
+	step("cleared after %.2f m"%travel)
+	signal_peer("witness")
 
 func cut() -> void:
 	# The launcher kills this process without sending a leave message.
@@ -261,6 +353,21 @@ func approach(city,goal:Vector2) -> void:
 		assert(walk(city,city.player.move_toward(goal,step)))
 		await process_frame
 
+func check_grip(city,viewer:Dictionary,h,label:String) -> void:
+	while not viewer.has("refuel_grip") or viewer.refuel_grip.weight<1. or (h.socket_open and viewer.refuel_grip.seated<=0.):
+		assert(h.held_by==driver_id)
+		await process_frame
+	var body=viewer.body
+	var hand:Transform3D=body.rig.get_bone_global_pose(body.bind.Hand_R[0])
+	var rotation:Basis=hand.basis*body.rests.Hand_R.basis.inverse()
+	var frame:Basis=rotation*body.palm_frame(Vector3(-.946,.259,.321),Vector3(.25,.97,-.05))
+	var palm:Vector3=body.rig.to_global(hand.origin+frame.x*.072+frame.y*.036)
+	var grip:Vector3=h.to_global(h.pose*Vector3(0.,-.106,.266))
+	step(label+" palm gap "+str(palm.distance_to(grip))+" m")
+	assert(palm.distance_to(grip)<.04,str([palm,grip,viewer.refuel_grip.grip.origin]))
+	point_at(city,h.pose.origin)
+	await cabin_frame(city,label,1)
+
 func forecourt(city) -> void:
 	var stops=city.stops
 	var site:Dictionary=stops.places.filter(func(s):return s.kind=="fuel")[0]
@@ -278,11 +385,17 @@ func forecourt(city) -> void:
 		signal_peer("watching")
 		while not handle.held_by:await process_frame
 		assert(handle.held_by==driver_id and handle.has_port)
+		var viewer:Dictionary=city.peers.others[driver_id]
+		if OS.get_environment("PAIR_GRIP"):
+			await check_grip(city,viewer,handle,"carrying")
+			signal_peer("gripping")
 		while not handle.socket_open or not handle.squeezing:await process_frame
 		assert(handle.pose.origin.distance_to(handle.socket.origin)<.01)
 		var socket:=Vector2(handle.socket.origin.x,handle.socket.origin.z)
 		while city.peers.others[driver_id].point.distance_to(socket)>1.25:await process_frame
-		var viewer:Dictionary=city.peers.others[driver_id]
+		if OS.get_environment("PAIR_GRIP"):
+			await check_grip(city,viewer,handle,"inserting")
+			while viewer.has("refuel_grip"):await process_frame
 		while viewer.pace>.1 or Vector2.UP.rotated(-viewer.heading).dot(viewer.point.direction_to(socket))<.92:
 			assert(handle.held_by==driver_id and handle.socket_open and handle.squeezing)
 			await process_frame
@@ -308,6 +421,7 @@ func forecourt(city) -> void:
 	city.interact(true)
 	while pump.busy:await process_frame
 	assert(pump.lease and pump.active==handle,city.notice.text)
+	if OS.get_environment("PAIR_GRIP"):await wait_for("gripping")
 	var inlet:Vector3=handle.socket.origin
 	await approach(city,Vector2(inlet.x-handle.side*.9,inlet.z))
 	point_at(city,inlet)

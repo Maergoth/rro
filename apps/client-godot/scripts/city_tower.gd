@@ -14,9 +14,19 @@ const OPAL:="ffdb95"+Tag.LAMP
 # commute_surface. Tint and occupancy stay constant across a floor swap.
 const GLAZE:="334556dd"
 const WARM:="536570de"
+const MAIL:="9caaacdf"
 const H:=Facade.STOREY
 const FACE:float=Roof.FACE
 const KEY:=[["c4c5be","36596c","d64b36"],["9c9e9c","274052","197e90"],["ba8f71","473f47","d69232"],["e3d8c4","576571","7d3d51"]]
+const MEXICO:=["eba865","e48f68","f3dfaf","80b1aa"]
+
+# Return the same cladding at both distances. The foreground adds the
+# paving, brick or tile finish to this colour when building the mesh.
+static func wall_color(region:String,seed_id:int,base:String) -> String:
+	if region.begins_with("fr-"):return "d9c7a4"
+	if region.begins_with("gb-"):return "ad6951"
+	if region.begins_with("mx-"):return MEXICO[seed_id%4]
+	return base
 
 static func closed(block,stair:Stair,occupied:Array) -> void:
 	# The only shared geometry that changes with the active landing.
@@ -42,7 +52,7 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	stair.barrier(block,-.25,-2.,5.,4.)
 	var seed_id:=posmod(hash(lot.id),100001)
 	var scheme:Array=KEY[posmod(hash(lot.id),KEY.size())]
-	var tile:String=scheme[0]+Tag.TILE
+	var tile:=wall_color(lot.region,seed_id,scheme[0])
 	var band:String=scheme[1]+Tag.METAL
 	var accent:String=scheme[2]+Tag.ENAMEL
 	var half:float=lot.width*.5-.16
@@ -54,11 +64,11 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 	var design:=Street.design(lot.id) if japanese else -1
 	var stone:bool=lot.region.begins_with("fr-") or lot.region.begins_with("gb-")
 	if stone:
-		tile=("d9c7a4"+Tag.PAVING if lot.region.begins_with("fr-") else "ad6951"+Tag.BRICK)
+		tile+=Tag.PAVING if lot.region.begins_with("fr-") else Tag.BRICK
 		band="594a43"+Tag.METAL
-	elif lot.region.begins_with("mx-"):
-		tile=["eba865","e48f68","f3dfaf","80b1aa"][seed_id%4]+Tag.TILE
-		band="534737"+Tag.WOOD
+	else:
+		tile+=Tag.TILE
+		if lot.region.begins_with("mx-"):band="534737"+Tag.WOOD
 
 	# Parapet, cap flashing and recessed rooftop plant. The roof seals
 	# the stair and the actual apartment ceiling in the same frame.
@@ -135,11 +145,13 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 		elif edge>4.5:
 			# Brushed post boxes recessed into the entrance pier.
 			stair.part(block,3.98,1.23,FACE+.045,1.15,1.43,.16,band)
-			for n in mini(stair.levels-1,20):
-				var column:=3.61+.245*(n%4)
+			# The reveal casts one shadow per row. Keep the door seams,
+			# keyholes and slot lips on the metal, down to the last unit.
+			var units:=mini(stair.levels-1,20)
+			for n in range(0,units,4):
+				var count:=mini(units-n,4)
 				var row:=1.74-.251*floorf(n/4.)
-				stair.part(block,column,row,FACE+.14,.229,.225,.044,STEEL)
-				stair.part(block,column,row+.03,FACE+.17,.164,.025,.027,FRAME)
+				stair.part(block,3.61+.1225*(count-1),row,FACE+.152,.245*count,.225,.063,MAIL)
 		if japanese:
 			Street.bays(block,stair,design,s,mid,w,tile,band)
 			continue

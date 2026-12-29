@@ -630,6 +630,17 @@ func position_property(place:Dictionary,art:Exterior) -> void:
 	var door_x:float=Facade.PORCH+Facade.YARD_ORIGIN.x-Facade.expansion(place).x+Facade.ENTRY_SHIFT*inward*side if planned else 6.6 if house else 6.
 	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*door_x,0.,float(place.z)+side*(Facade.FRONT if planned else 2.67))
 	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
+	if art.has_meta("porch_light"):
+		# Anchor the two diffusers to the actual, possibly mirrored and
+		# quarter-turned porch. Never repaint the district's shared material.
+		var lamp:Vector3=transform*art.transform*art.get_meta("porch_light")
+		var axis:=basis.z*side
+		var direction:=axis.z if absf(axis.z)>.5 else 2.*axis.x
+		var garage:=Vector4.ZERO
+		if place.get("hasGarage",false):
+			var bay_center:Vector3=transform*art.transform*Facade.GARAGE_LAMP
+			garage=Vector4(bay_center.x,bay_center.y,bay_center.z,Facade.GARAGE_POST)
+		art.light_porch(Vector4(lamp.x,lamp.y,lamp.z,direction),garage)
 	var custom:=planned and Facade.custom(place)
 	if custom:
 		var span:=Facade.plot_size(place)

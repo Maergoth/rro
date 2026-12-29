@@ -46,7 +46,24 @@ function survey(city:City){
     // Same 5.6 m driveway as city_survey.gd, plus room for half a car.
     approaches.push({start:[x-2*nx,z-2*nz],end:access.driveway,clearance:5.7});
   }
-  for(const f of city.facilities)approaches.push({start:[f.x,f.z],end:f.entrance,clearance:8});
+  // Automatic parking must leave the service-side curb open for the
+  // entire 54 m frontage. The clinic aisles flank both parking rows,
+  // and an entrance opposite a T junction moves beyond the crossing.
+  // Follow the surveyed tangent, leaving the opposite curb available.
+  for(const {entrance:[x,z]} of city.facilities){
+    let dx=1,dz=0;
+    for(const {a,b,bridge} of roads.get(bin(x)+256*bin(z))??[]){
+      if(bridge)continue;
+      const u=b[0]-a[0],v=b[1]-a[1],length=Math.hypot(u,v);
+      if(!length||Math.abs(v)>.28*Math.abs(u))continue;
+      const t=((x-a[0])*u+(z-a[1])*v)/(length*length);
+      if(t<0||t>1||Math.hypot(x-a[0]-u*t,z-a[1]-v*t)>.02)continue;
+      dx=Math.abs(u)/length;dz=Math.sign(u)*v/length;
+      break;
+    }
+    const curb=(d:number):Pair=>[x+dx*d-dz*5.8,z+dz*d+dx*5.8];
+    approaches.push({start:curb(-26),end:curb(26),clearance:4.5});
+  }
   const index={roads,banks,approaches};
   indices.set(city,index);
   return index;

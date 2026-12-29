@@ -301,6 +301,16 @@ func prop(id:String,turn:int=0,color_id:String="") -> Node3D:
 	bake(model)
 	return model
 
+func light_porch(source:Vector4,garage_lamps:Vector4) -> void:
+	# These three batches can be made in separate stages. They have the
+	# same origin even while a furnished room takes over from its proxy.
+	for root in [self,get_node_or_null("Shell"),get_node_or_null("GroundProxy")]:
+		if not root:continue
+		for child in root.get_children():
+			if child is MultiMeshInstance3D and child.multimesh.mesh is BoxMesh:
+				child.set_instance_shader_parameter("porch_light",source)
+				if garage_lamps.w>0.:child.set_instance_shader_parameter("garage_light",garage_lamps)
+
 func bake(parent:Node3D) -> void:
 	if not surface:
 		surface=ShaderMaterial.new()
@@ -512,7 +522,7 @@ func garage(wall:Color,cover:Color,glass:Color) -> void:
 			part("box",x,.223,.062,.216,.445,.128,trim)
 			part("box",x,2.634,.09,.22,.17,.102,trim)
 			part("box",x,2.346,.121,.152,.324,.137,INK)
-			part("box",x,2.351,.14,.133,.255,.14,BULB)
+			part("box",x,Facade.GARAGE_LAMP.y,.14,.133,.255,.14,BULB)
 	if address.get("mine",false) and address.get("street",false):
 		for side in [-1,1]:
 			var x:float=10.5+side*post

@@ -10,6 +10,7 @@ var paths:=PackedStringArray()
 var fixtures:Dictionary={}
 var cursor:=0
 var hits:=0
+var foreground:=false
 
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 class Source extends ArtImport:
@@ -29,7 +30,8 @@ class Source extends ArtImport:
 		preload("res://scripts/worker_retirement.gd").submit(source,source.task)
 		source.task=-1
 
-func prepare(view,objects:Array) -> void:
+func prepare(view,objects:Array,walk_up:=false) -> void:
+	foreground=walk_up
 	var unique:={}
 	for index in objects.size():
 		var obj:Dictionary=objects[index]
@@ -53,12 +55,15 @@ func prepare_floors(view,cells:Array) -> void:
 	floors.start(relief,Surfaces.pages(view.finishes,relief.level,styles))
 
 func _start() -> void:
-	while pending.size()<AHEAD and cursor<paths.size():
+	# A walk-up must clear the next appliance before publication. Keep one
+	# such job in flight. Larger background rooms retain their lookahead.
+	var limit:=1 if foreground else AHEAD
+	while pending.size()<limit and cursor<paths.size():
 		var path:=paths[cursor]
 		cursor+=1
 		var source:=Source.new(path)
 		pending[path]=source
-		source.task=WorkerThreadPool.add_task(source.parse,false,"Restaurant fixture")
+		source.task=WorkerThreadPool.add_task(source.parse,foreground,"Room fixture")
 
 # Incremental room builders may pause before placing a fixture. Join only
 # finished tasks and charge a main-thread decode (dummy driver) to this
@@ -90,3 +95,4 @@ func cancel() -> void:
 	paths.clear()
 	fixtures.clear()
 	cursor=0
+	foreground=false

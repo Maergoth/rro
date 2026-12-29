@@ -7,6 +7,8 @@ const SIZE:=640
 const PITCH:=1.25
 const HALF:=SIZE*PITCH*.5
 const FOOT:=.32
+const TREE_OFFSET:=6.76
+const Grove=preload("res://scripts/street_grove.gd")
 const IRON:="283749"+Tag.METAL
 const COLLAR:="ad8051"+Tag.BRUSHED
 const GLASS:="ffe2a2"+Tag.LAMP
@@ -35,10 +37,10 @@ static func clear(survey,p:Vector2,edge:int) -> bool:
 				if p.distance_to(q)<absf(profile.x)+.54:return false
 	return true
 
-static func layout(survey,bounds:Rect2) -> Array[Vector4]:
+static func layout(survey,bounds:Rect2,trees:Array=[],plant:=false) -> Array[Vector4]:
 	var posts:Array[Vector4]=[]
 	if not survey or not survey.edges:return posts
-	var reach:=bounds.size.length()*.5+OFFSET
+	var reach:=bounds.size.length()*.5+TREE_OFFSET
 	for id:int in survey.edges_near(bounds.get_center(),reach):
 		var line:Array=survey.edges[id]
 		if int(line[3])!=0:continue
@@ -57,11 +59,52 @@ static func layout(survey,bounds:Rect2) -> Array[Vector4]:
 			for side:float in [-1.,1.]:
 				var axis:=along.orthogonal()*side
 				var distance:float=step*(i+.5)+side*minf(4.5,step*.5-8.)
+				# Japanese avenue trees share the furnishing strip, on
+				# the opposite half of each interval from the light. Each
+				# piece belongs to the page containing its own base.
+				if plant and step>=20.:
+					var offset:float=step*(i+.5)-side*4.
+					var tree:Vector2=a+along*offset+axis*TREE_OFFSET
+					if bounds.has_point(tree) and minf(absf(offset-marks.z),absf(offset-marks.w))>3. and clear(survey,tree,id):
+						trees.append(Vector4(tree.x,tree.y,along.x,along.y))
 				if minf(absf(distance-marks.z),absf(distance-marks.w))<2.55:continue
 				var p:Vector2=a+along*distance+axis*OFFSET
 				if bounds.has_point(p) and clear(survey,p,id):
 					posts.append(Vector4(p.x,p.y,-axis.x,-axis.y))
 	return posts
+
+# Ginkgos are trained above head height. Their fan opens parallel to the
+# kerb, leaving the low branches out of the vehicle and pedestrian lanes.
+# Keep the same indexed bark and foliage surfaces as the adjoining gardens.
+static func ginkgo(block,record:Vector4,y:float) -> void:
+	var p:=Vector2(record.x,record.y)
+	var along:=Vector2(record.z,record.w)
+	var frame:=Basis(Vector3.UP,-along.angle())
+	var pos:=Vector3(p.x,y,p.y)
+	var seed_id:=posmod(hash(p),997)
+	var rise:=.91+.023*float(seed_id%9)
+	var bark:=Color(Color("71503b").srgb_to_linear(),120./255.)
+	var leaves:Array=Grove.STREET[seed_id%3]
+	var foot:=Vector2.ONE*FOOT
+	block.solids.append(Rect2(p-foot*.5,foot))
+	# A flush iron frame and slotted grate around the planting hole.
+	part(block,frame,p,y-.017,1.46,.078,.89,IRON)
+	for side:float in [-1.,1.]:
+		part(block,frame,p+along*.68*side,y+.025,.044,.012,.86,COLLAR)
+		for j in 3:
+			part(block,frame,p+along*(.235+.15*j)*side,y+.026,.062,.011,.71,"101820"+Tag.METAL)
+	var joint:=pos+Vector3.UP*(2.61*rise)+frame.x*.05
+	Grove.branch(block,pos,joint,.228,bark)
+	var tip:=joint+Vector3.UP*(2.21*rise)-frame.x*.15
+	Grove.branch(block,joint,tip,.137,bark)
+	for i in 6:
+		var angle:=2.4*i+.1*float(seed_id%12)
+		var extent:=1.36-.13*i
+		var root:=joint.lerp(tip,.13*i)
+		var bud:=root+(frame.x*cos(angle)*extent+frame.z*sin(angle)*extent*.61+Vector3.UP*1.02)*rise
+		Grove.branch(block,root,bud,.094-.006*i,bark)
+		Grove.spray(block,bud,Vector3(1.63,1.39,1.28)*rise,-along.angle()+.1*i,leaves[1+(i>>1)])
+	Grove.spray(block,tip+Vector3.UP*.23,Vector3(1.81,1.52,1.65)*rise,-along.angle(),leaves[4])
 
 static func build(block,record:Vector4,y:float,japan:bool) -> void:
 	var p:=Vector2(record.x,record.y)

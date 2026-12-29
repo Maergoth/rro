@@ -9,18 +9,21 @@ import {join,resolve} from "node:path";
 import {parseArgs} from "node:util";
 import {getCity,cityHouses,cityRestaurant,cityRestaurants,CITY_REVISION} from "../../dist/server/city-world.js";
 import {doorstep} from "../../dist/server/city-presence.js";
+import {cityDealers,cityPiers,cityServices} from "../../dist/server/city-services.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {streetDiningRoom} from "../../dist/server/layout-service.js";
 
-const {values:{render,preset,all,pairs,activity,out:output,pack,resolution},positionals}=parseArgs({allowPositionals:true,options:{
-  activity:{type:"boolean"},
+const {values:{render,preset,all,pairs,activity,relay,approaches,out:output,pack,resolution},positionals}=parseArgs({allowPositionals:true,options:{
+  activity:{type:"boolean"},relay:{type:"boolean"},approaches:{type:"boolean"},
   all:{type:"boolean"},render:{type:"boolean"},preset:{type:"string",default:"High"},
   pairs:{type:"boolean"},out:{type:"string"},pack:{type:"string"},resolution:{type:"string",default:"1920x1080"}
 }});
 assert(/^\d{3,4}x\d{3,4}$/.test(resolution));
 assert(["Performance","Balanced","High","Ultra"].includes(preset),"Unknown street preset");
 assert(!all||!positionals.length,"Use --all or a list of region IDs");
+assert(!relay||activity&&pairs,"Compare Relay with --pairs --activity --relay");
+assert(!approaches||relay,"Use --approaches with --relay to review just the forecourt approaches");
 
 // Choose the urban street from the permanent market catchment and
 // building height. The comparison cameras are independent of new players.
@@ -87,12 +90,13 @@ try{
   for(const id of ids)assert(regions.includes(id),"Unknown region "+id);
   mkdirSync(out,{recursive:true});
   writeFileSync(join(base,"houses.json"),JSON.stringify(cityHouses));
-  writeFileSync(join(base,"audit.json"),JSON.stringify({ids,preset,out,revision:CITY_REVISION,render:!!render,pairs:!!pairs,activity:!!activity}));
+  writeFileSync(join(base,"audit.json"),JSON.stringify({ids,preset,out,revision:CITY_REVISION,render:!!render,pairs:!!pairs,activity:!!activity,relay:!!relay,approaches:!!approaches}));
   for(const id of ids){
     const city=getCity(id),walks=cityRestaurants(db,id),trip=cityRestaurant(db,id);
     trip.room=streetDiningRoom(db,content,trip.restaurantId);
     const spawn=doorstep(trip.unit);
-    writeFileSync(join(base,id+".city"),JSON.stringify({...city,walks,trip,spawn,sites:sampleSites(city,spawn)}));
+    const stops=activity?{services:cityServices(db,id),piers:cityPiers(city),dealers:cityDealers(db,id)}:{};
+    writeFileSync(join(base,id+".city"),JSON.stringify({...city,...stops,walks,trip,spawn,sites:sampleSites(city,spawn)}));
   }
   const mode=render?["--rendering-driver","vulkan","--rendering-method","forward_plus",
     "--position","-32000,-32000","--resolution",pairs?resolution:"1280x720","--max-fps","48"]:["--headless"];

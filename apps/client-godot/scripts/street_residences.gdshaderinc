@@ -4,6 +4,24 @@ float trim_line(float d,float half_width,float aa){
 	return (1.-smoothstep(half_width-aa,half_width+aa,d))*min(1.,half_width/aa);
 }
 
+// Pressed steel, a dark letter opening with a rolled lip, a brass lock
+// and an ivory card under glass. Filter all edges to the pixel footprint.
+vec3 mail_face(vec2 uv){
+	vec2 q=vec2(fract(uv.x)-.5,uv.y);
+	float aa=clamp(max(fwidth(uv.x),fwidth(uv.y))*.59,.003,.5);
+	float seam=trim_line(.5-abs(q.x),.029,aa);
+	float flank=1.-smoothstep(.34-aa,.34+aa,abs(q.x));
+	float opening=flank*trim_line(abs(q.y-.133),.057,aa);
+	float lip=flank*trim_line(abs(q.y-.207),.018,aa);
+	vec3 finish=vec3(1.-.84*seam-.87*opening+.42*lip);
+	float lock=length(q-vec2(.274,-.207));
+	float key=trim_line(lock,.079,aa);
+	finish=mix(finish,vec3(1.26,.93,.49),key);
+	finish*=1.-.79*trim_line(length((q-vec2(.274,-.207))*vec2(2.,1.)),.036,aa);
+	float card=trim_line(abs(q.x+.121),.191,aa)*trim_line(abs(q.y+.198),.065,aa);
+	return mix(finish,vec3(1.55,1.46,1.29),card);
+}
+
 // Four opaque exhibit panels behind glass. Interpret pigment in the same
 // sRGB space as street paint. Sample only on the outward face of a case.
 uniform sampler2D street_exhibits : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -51,12 +69,37 @@ vec3 city_glass(vec2 uv,vec2 aa,vec2 inset,vec3 v,vec3 n,vec3 ray,vec3 environme
 	float top=1.-smoothstep(.0,.155,high.y);
 	float shade=.69+.31*smoothstep(.0,.09,min(low.x,high.x));
 	float glow=(1.-smoothstep(.08,.8,day))*(.062+occupied*.92);
-	float head=1.29-id*.94;
-	float back_y=uv.y-.115*v.y/max(.32,dot(v,n));
-	float blind=step(.46,id)*smoothstep(head-aa.y,head+aa.y,back_y);
+	// A lit room can also have its shades up. Keep the choice, fabric
+	// and blind height fixed to the bay as the player turns the corner.
+	float furnishing=fract(id*7.27+.31);
+	float head=.21+.72*fract(id*4.91);
+	vec2 slope=vec2(v.x*n.z-v.z*n.x,v.y)/max(.28,dot(v,n));
+	vec2 back=uv-vec2(.18,.115)*slope;
+	float back_y=back.y;
+	float blind=step(.62,furnishing)*smoothstep(head-aa.y,head+aa.y,back_y);
 	vec3 lining=mix(vec3(.046,.087,.107),vec3(.151,.193,.23),id);
 	vec3 room=mix(lining,vec3(.533,.484,.387),blind)*(.53+.59*day);
 	room+=glow*mix(vec3(1.,.66,.32),vec3(.68,.815,.87),id*id)*(1.-.35*blind);
+	if(detail_level>0){
+		// A shallow timber reveal, the ceiling return and a pair of drawn
+		// curtains sit at different depths behind the reflective surface.
+		// Fade interior details before a fold shrinks below one pixel.
+		float nearby=1.-smoothstep(.023,.095,max(aa.x,aa.y));
+		vec2 clear=.5-inset-abs(back-.5);
+		float wall=1.-smoothstep(-aa.x,aa.x,clear.x);
+		float ceiling=smoothstep(1.-inset.y-aa.y,1.-inset.y+aa.y,back_y);
+		float shelf=1.-smoothstep(inset.y-aa.y,inset.y+aa.y,back_y);
+		float end=max(max(wall,shelf),ceiling);
+		vec3 trim=mix(vec3(.22,.17,.123),vec3(.40,.35,.29),ceiling)*(.22+.58*day+.82*glow);
+		room=mix(room,trim,nearby*end);
+		float pair=1.-step(.39,furnishing);
+		float edge=abs(uv.x-.5-.074*slope.x)-(.157+.49*furnishing);
+		float drape=pair*smoothstep(-aa.x,aa.x,edge);
+		float fold=trim_line(abs(fract(edge*15.)-.5),.24,aa.x*15.);
+		vec3 cloth=mix(vec3(.56,.376,.241),vec3(.39,.50,.516),step(.21,furnishing));
+		cloth*=(.17+.61*day+.89*glow)*(.80+.20*fold);
+		room=mix(room,cloth,nearby*drape*.91);
+	}
 	// Broad alternating planes break the reflected roofline. No extra
 	// samples or reflection cameras. The night sky falls away behind lit rooms.
 	float side=ray.x*n.z-ray.z*n.x;

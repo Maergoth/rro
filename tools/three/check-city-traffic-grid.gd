@@ -100,18 +100,27 @@ func check_grounding() -> void:
 		ground.add_pad(Rect2(122.5,137.3,25.,20.),12.34)
 	var corner:=Vector2(160.,160.)
 	var original:=cached.height_at(corner)
+	var contacts:=[Terrain.Contact.new(),Terrain.Contact.new(),Terrain.Contact.new(),Terrain.Contact.new()]
+	var probe:=Terrain.Contact.new()
 	for phase in 2:
 		if phase==1:
 			for ground:Terrain in [cached,raw]:ground.add_pad(Rect2(153.25,155.75,16.,12.),-8.35)
 			check(cached.vertex_cache.is_empty(),"Added pad left stale cached vertices")
 			check(cached.height_at(corner)!=original and cached.height_at(corner)==raw.height_at(corner),"Stale four-tile seam after pad placement")
+		check(probe.sample(cached,corner+Vector2(.2,.3))==raw.height_at(corner+Vector2(.2,.3)),"Stale contact after pad placement")
 		for i in 256:
 			var p:=corner+Vector2(rng.randf_range(-40.,25.),rng.randf_range(-25.,25.))
 			var dir:=Vector2.RIGHT.rotated(rng.randf_range(-PI,PI))
 			check(cached.height_at(p)==raw.height_at(p),"Height mismatch at %s"%p)
-			Traffic.Vehicle.ground_car(car,cached,p,dir,Vector2(4.8,2.))
+			Traffic.Vehicle.ground_car(car,cached,p,dir,Vector2(4.8,2.),contacts)
 			Traffic.Vehicle.ground_car(reference,raw,p,dir,Vector2(4.8,2.))
 			check(car.transform==reference.transform,"Vehicle pose mismatch at %s"%p)
+		for i in range(-860,861):
+			var p:=corner+Vector2(i*.0625,7.*sin(i*.026))
+			var dir:=Vector2.RIGHT.rotated(.37*cos(i*.026))
+			Traffic.Vehicle.ground_car(car,cached,p,dir,Vector2(4.8,2.),contacts)
+			Traffic.Vehicle.ground_car(reference,raw,p,dir,Vector2(4.8,2.))
+			check(car.transform==reference.transform,"Rolling contact mismatch at %s"%p)
 	for i in Terrain.VERTEX_LIMIT+24:
 		var p:=Vector2((i%128)*10.,floori(i/128.)*10.)
 		check(cached.vertex_height(p)==raw.vertex_height(p),"Vertex mismatch at %s"%p)

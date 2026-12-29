@@ -24,12 +24,14 @@ const PORCH:=4.8
 const ENTRY_SHIFT:=.25
 const DRIVE:=7.2
 const GARAGE_POST:=1.80
+const PORCH_HEIGHT:=2.028
 const GARAGE_WALL:=.18
 const GARAGE_HALF:=GARAGE_POST+GARAGE_WALL*.5
 const BAY_DEPTH:=3.5
 const HALF_SPAN:=4.5
 const FLOOR:=.055
 const YARD_ORIGIN:=Vector2(.5,.5)
+const GARAGE_LAMP:=Vector3(PORCH+YARD_ORIGIN.x+DRIVE,2.351,3.-BAY_DEPTH+.14)
 const CREAM:=Color("fff3d7")
 const INK:=Color("273843")
 const BRASS:=Color("dda554")
@@ -179,6 +181,8 @@ func schedule(artist,snapshot:Dictionary,paint:Color,roof:String,tiles:Color,job
 	frame=plan_frame(kit.address,Vector2i(plan.width,plan.height))
 	var ratio:=frame.basis.x.length()
 	var door_x:=(frame*(Vector3.RIGHT*entry)).x
+	if not open_gate and not kit.address.has("apartmentStories") and kit.address.get("cityLot",false):
+		kit.set_meta("porch_light",Vector3(door_x,PORCH_HEIGHT,.106))
 	var left:=minf(frame.origin.x,(frame*(Vector3.RIGHT*width)).x)
 	kit.set_meta("footprint",Rect2(left,-depth*ratio,width*ratio,depth*ratio))
 	if not kit.address.get("fromInside",false):
@@ -383,7 +387,7 @@ func finish_shell(roof:String,covered:bool,door_x:float) -> void:
 		for s in [-1,1]:
 			part(s*.72,2.289,.161,.044,.368,.051,trim,.0,-.84)
 			part(s*.76,2.025,.075,.115,.347,.15,INK)
-			part(s*.76,2.028,.106,.103,.268,.137,BULB)
+			part(s*.76,PORCH_HEIGHT,.106,.103,.268,.137,BULB)
 	elif open_gate:
 		# Two survey pegs mark the approach to an unbuilt plot.
 		kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)

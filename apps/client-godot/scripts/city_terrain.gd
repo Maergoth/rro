@@ -31,6 +31,7 @@ const VERTEX_LIMIT:=4096
 var vertex_cache:={}
 var vertex_order:=PackedVector2Array()
 var oldest_vertex:=0
+var terrain_revision:=0
 var focus:=EMPTY
 var waiting:Array[Vector2i]=[]
 var jobs:Dictionary={}
@@ -113,6 +114,7 @@ func add_pad(bounds:Rect2,level_m:float,shoulder_m:=8.) -> void:
 	var pad:={"box":bounds,"y":level_m,"reach":shoulder_m}
 	if pads.get(first,[]).has(pad):return
 	if vertex_cache:clear_vertices()
+	else:terrain_revision+=1
 	if jobs:
 		cancel_jobs()
 		focus=EMPTY
@@ -159,6 +161,7 @@ func sample_at(at:Vector2) -> float:
 	return Patch.sample_at(at,pads,elevation)
 
 func clear_vertices() -> void:
+	terrain_revision+=1
 	vertex_cache.clear()
 	vertex_order.clear()
 	oldest_vertex=0
@@ -180,7 +183,26 @@ func vertex_height(p:Vector2) -> float:
 
 # Match the actual mesh triangle, even near a steep shoulder or when a
 # player queries the elevation before the streamed tile has been built.
-func height_at(at:Vector2) -> float:
+class Contact:
+	var revision:=-1
+	var lo:Vector2
+	var hi:Vector2
+	var h00:float
+	var h10:float
+	var h01:float
+	var h11:float
+
+	# Keep the four exact corner heights under a rolling tyre. At a
+	# seam let the normal tile lookup decide which cut owns the point.
+	func sample(ground,at:Vector2) -> float:
+		if at.x<=lo.x or at.x>=hi.x or at.y<=lo.y or at.y>=hi.y or revision!=ground.terrain_revision:
+			return ground.height_at(at,self)
+		var u:=inverse_lerp(lo.x,hi.x,at.x)
+		var v:=inverse_lerp(lo.y,hi.y,at.y)
+		if u+v<=1.:return (1.-u-v)*h00+u*h10+v*h01
+		return (u+v-1.)*h11+(1.-v)*h10+(1.-u)*h01
+
+func height_at(at:Vector2,contact:Contact=null) -> float:
 	var key:=tile_at(at)
 	var lines:=cuts(key)
 	var xs:PackedFloat32Array=lines[0]
@@ -191,8 +213,19 @@ func height_at(at:Vector2) -> float:
 	var v:=inverse_lerp(zs[j],zs[j+1],at.y)
 	var y1:=vertex_height(Vector2(xs[i+1],zs[j]))
 	var y2:=vertex_height(Vector2(xs[i],zs[j+1]))
-	if u+v<=1.:return (1.-u-v)*vertex_height(Vector2(xs[i],zs[j]))+u*y1+v*y2
-	return (u+v-1.)*vertex_height(Vector2(xs[i+1],zs[j+1]))+(1.-v)*y1+(1.-u)*y2
+	if contact:
+		contact.revision=terrain_revision
+		contact.lo=Vector2(xs[i],zs[j])
+		contact.hi=Vector2(xs[i+1],zs[j+1])
+		contact.h00=vertex_height(contact.lo)
+		contact.h10=y1
+		contact.h01=y2
+		contact.h11=vertex_height(contact.hi)
+	if u+v<=1.:
+		var y0:=contact.h00 if contact else vertex_height(Vector2(xs[i],zs[j]))
+		return (1.-u-v)*y0+u*y1+v*y2
+	var y3:=contact.h11 if contact else vertex_height(Vector2(xs[i+1],zs[j+1]))
+	return (u+v-1.)*y3+(1.-v)*y1+(1.-u)*y2
 
 func paved_around(at:Vector2) -> bool:
 	var cell:=tile_at(at)

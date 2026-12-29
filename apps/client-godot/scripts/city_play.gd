@@ -80,6 +80,8 @@ var elapsed:=0.
 var remaining:=0.
 var restoring_street:=false
 var recovery_near:=0.
+var recovery_view:=PackedStringArray()
+var recovery_until:=0
 var arrival:Dictionary
 signal received
 
@@ -135,7 +137,9 @@ func restore_street() -> void:
 		recovery_near=camera.near
 		camera.near=16.
 		RenderingServer.frame_post_draw.connect(_restore_near,CONNECT_ONE_SHOT)
-	if recovery_near or not district.ground.paved_around(player):
+	recovery_view=district.parcels.return_view(district,player,aim)
+	if recovery_near or recovery_view or not district.ground.paved_around(player):
+		recovery_until=Time.get_ticks_msec()+1600
 		restoring_street=true
 		canvas.self_modulate=Color.BLACK
 
@@ -145,6 +149,16 @@ func _restore_near() -> void:
 
 func reveal_street(dt:float) -> void:
 	if not restoring_street or recovery_near or not district.ground.paved_around(player):return
+	# Never hold a playable return indefinitely if a property edit, second
+	# jump or immediate move cancels the initial facade request. Terrain
+	# and the restored near plane remain mandatory on every device.
+	if recovery_until:
+		if Time.get_ticks_msec()<recovery_until:
+			if district.blocks.guards:return
+			for id:String in recovery_view:
+				if not district.active.has(id):return
+		recovery_view.clear()
+		recovery_until=0
 	var exposure:=minf(1.,canvas.self_modulate.r+dt*6.)
 	canvas.self_modulate=Color(exposure,exposure,exposure)
 	restoring_street=exposure<1.
@@ -323,6 +337,7 @@ func _prime_servings() -> void:
 	ice.mesh=room.bar_art._cubes(1)
 	ice.position=Vector3(.21,.035,.12)
 	target.add_child(ice)
+	district.parcels.prime_home(district,preview,room)
 	RenderingServer.frame_post_draw.connect(target.queue_free,CONNECT_ONE_SHOT)
 
 func finish_report() -> void:
@@ -959,4 +974,4 @@ func update_hud(dt:float) -> void:
 		if hint.text:hint.text+="        "
 		hint.text+=Bindings.hint("B    Build restaurant")
 	if destination and player.distance_to(Vector2(destination.x,destination.z))<2.5:destination={}
-	guide.text=directions.guide(player,car.yaw if driving() else aim,destination) if destination else ""
+	guide.text=directions.guide(player,car.yaw if driving() else aim,destination,driving()) if destination else ""

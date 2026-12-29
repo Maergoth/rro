@@ -13,6 +13,7 @@ var line:=PackedVector2Array()
 var offset:=1
 var last:=Vector2.INF
 var target:=Vector2.INF
+var target_driving:=false
 var next_turn:Vector2
 var caption:String
 var region:String
@@ -238,18 +239,68 @@ func _approach(lot:Dictionary,p:Vector2) -> PackedVector2Array:
 	_append(result,p)
 	return result
 
-func path(start:Vector2,end:Vector2) -> PackedVector2Array:
+# A Maps pin indicates the business. Its exact centre can be a concrete
+# pump island, a waiting room or a car display. Follow the painted link
+# to the actual destination for this mode of travel.
+func _service_route(center:Vector2,driving:bool) -> PackedVector2Array:
+	var gates:Dictionary=ground.survey.service_gates.get(center,{})
+	var route:PackedVector2Array=gates.get("drive" if driving else "walk",PackedVector2Array())
+	if not route:return route
+	route=route.duplicate()
+	var lane:=route[-1].x-center.x
+	match gates.kind:
+		"fuel":
+			if driving:route.append(center+Vector2(lane,0.))
+			else:
+				route.append(center+Vector2(lane,7.25))
+				route.append(center+Vector2(0.,7.25))
+				route.append(center+Vector2(0.,12.8))
+		"clinic":
+			# The aisle leaves both customer parking rows accessible.
+			route.append(center+Vector2(lane,13.2) if driving else center)
+		"dealer":
+			if driving:route.append(center+Vector2(0.,preload("res://scripts/dealer_lot.gd").REPAIR_Z-10.))
+			else:route[-1].y=center.y-4.35
+	return route
+
+# Leaving the seat can change a Maps route from a pump to the till
+# without moving the pin. Stay inside the forecourt on that last walk.
+func _from_car(start:Vector2,center:Vector2,walk:PackedVector2Array) -> PackedVector2Array:
+	var local:=start-center
+	var x:=absf(local.x)
+	var result:=PackedVector2Array([start])
+	var kind:String=ground.survey.service_gates[center].kind
+	var parking:=x>13.95 and x<20.8 and local.y>=-6.9 and local.y<=24.
+	if kind=="fuel":
+		var aisle:=x>1.15 and x<6.25 or x>8.5 and x<10.35
+		if not parking and not (aisle and local.y>=-3.35 and local.y<=9.1):return PackedVector2Array()
+		_append(result,Vector2(start.x,walk[-2].y))
+		_append(result,walk[-2])
+	elif kind=="clinic" and parking:
+		_append(result,Vector2(start.x,center.y-6.))
+		_append(result,center+Vector2(0.,-6.))
+	elif kind=="dealer" and x<2.85 and local.y>=-3.35 and local.y<21.:
+		_append(result,Vector2(start.x,walk[-1].y))
+	else:return PackedVector2Array()
+	_append(result,walk[-1])
+	return result
+
+func path(start:Vector2,end:Vector2,driving:=false) -> PackedVector2Array:
 	if ground.water_at(start):
 		var pier:=Terrain.Pier.deck(ground.piers,start)
 		if not pier:return PackedVector2Array()
-		var beach_route:=path(Terrain.Pier.position(pier),end)
+		var beach_route:=path(Terrain.Pier.position(pier),end,driving)
 		if beach_route:beach_route.insert(0,start)
 		return beach_route
 	var from:=_estate(start)
 	var to:=_estate(end)
 	if from and from==to and _dry(start,end):return PackedVector2Array([start,end])
 	var departure:=_approach(from,start)
-	var arrival:=_approach(to,end)
+	var arrival:=_service_route(end,driving)
+	if not arrival:arrival=_approach(to,end)
+	elif not driving:
+		var local:=_from_car(start,end,arrival)
+		if local:return local
 	var road:=_street_path(departure[0],arrival[0])
 	if not road:return road
 	departure.reverse()
@@ -301,13 +352,14 @@ static func length(path_points:PackedVector2Array) -> float:
 	for i in range(1,path_points.size()):meters+=path_points[i-1].distance_to(path_points[i])
 	return meters
 
-func advance(here:Vector2,goal:Vector2) -> void:
-	if goal==target and here.distance_squared_to(last)<1.:return
+func advance(here:Vector2,goal:Vector2,driving:=false) -> void:
+	var same:=goal==target and target_driving==driving
+	if same and here.distance_squared_to(last)<1.:return
 	last=here
 	# Match progress to a segment, not a radius around the next bend.
 	# With close shape points a radius can consume an entire hairpin.
 	var error:=INF
-	if goal==target and line.size()>1:
+	if same and line.size()>1:
 		var best:=offset
 		for i in range(maxi(1,offset-4),mini(offset+5,line.size())):
 			var q:=Geometry2D.get_closest_point_to_segment(here,line[i-1],line[i])
@@ -318,7 +370,8 @@ func advance(here:Vector2,goal:Vector2) -> void:
 		offset=best
 	if error>12.*12.:
 		target=goal
-		line=path(here,goal)
+		target_driving=driving
+		line=path(here,goal,driving)
 		offset=1
 	if line.size()<2:
 		caption="Arrived" if line else "No connected road to this stop"
@@ -343,9 +396,9 @@ func advance(here:Vector2,goal:Vector2) -> void:
 		break
 	caption=distance(remaining)+("  ·  "+instruction if instruction else "")
 
-func guide(here:Vector2,yaw:float,stop:Dictionary) -> String:
+func guide(here:Vector2,yaw:float,stop:Dictionary,driving:=false) -> String:
 	var goal:=Vector2(stop.x,stop.z)
-	advance(here,goal)
+	advance(here,goal,driving)
 	if line.size()<2:return caption
 	var angle:=Vector2.UP.rotated(-yaw).angle_to(next_turn-here)
 	var arrow:String=["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(angle*4./PI),8)]

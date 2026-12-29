@@ -10,6 +10,7 @@ func run() -> void:
 	await process_frame
 	await visit_home("cold")
 	tour=city.tours[lot.id]
+	await ceiling_views()
 	if lot.get("tower",false):
 		await room_view("counter",Vector2(5.5,4.6),Vector2(3.5,7),.88)
 		await room_view("kitchen",Vector2(5.5,4.5),Vector2(8.5,7.5),.82)
@@ -46,6 +47,25 @@ func run() -> void:
 	await process_frame
 	print("Entry passed ",lot.address)
 	quit()
+
+# The rocker and the lens share one opaque shader. The circuit state
+# belongs to each room and should not darken a lamp one floor above.
+func ceiling_views() -> void:
+	var home:=tour.rooms[0]
+	var light:=home.canopy.get_child(1) as MeshInstance3D
+	var tile:Vector2i=home.overhead[0].get_meta("tile")
+	var upstairs:Tour.Room=city.tours[lot.id+"/2"].rooms[0] if lot.get("tower",false) else tour.rooms[1]
+	var other:=upstairs.canopy.get_child(1) as MeshInstance3D
+	assert(light.mesh==other.mesh and not light.material_override and not other.material_override)
+	lens.position=light.global_position+Vector3(.4,-.84,.26)
+	lens.look_at(light.global_position)
+	await inspect_view("ceiling-on")
+	assert(not home.toggle_lights(tile))
+	assert(light.material_override and not other.material_override)
+	assert(light.material_override.shader==other.mesh.surface_get_material(0).shader)
+	assert(light.material_override.get_shader_parameter("diffuser_glow")==Color.BLACK)
+	await inspect_view("ceiling-off")
+	assert(home.toggle_lights(tile) and not light.material_override)
 
 func model(id:String) -> Node3D:
 	var room:=tour.rooms[0]

@@ -42,6 +42,7 @@ func piece(parent:Node3D,key:String,at:Vector3) -> MeshInstance3D:
 	var item:=MeshInstance3D.new()
 	item.name=key
 	item.mesh=meshes[key]
+	item.material_override=paint
 	item.position=at
 	parent.add_child(item)
 	if key in ["Liquid","Splashes"]:item.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

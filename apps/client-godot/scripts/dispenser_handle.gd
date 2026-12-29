@@ -123,6 +123,15 @@ func move(at:Transform3D,pressed:=false) -> void:
 	var edge:=-1. if electric else 1.
 	var a:=outlet+Vector3(-side*(1.13 if electric else .74),-1.68,.32*edge)*slack
 	var b:=end+Vector3(side*.29,-1.14,.14*edge)*slack
+	if socket_open and at.origin.distance_squared_to(socket.origin)<.16:
+		# Route the slack to the side of someone standing at the port.
+		# The same curve works for both banks and a backed-in car.
+		var offset:=outlet.z-(socket*Vector3(0,-.261,.331)).z
+		var flank:=signf(offset) if absf(offset)>.1 else edge
+		var bow:=flank*clampf(.85-.22*absf(offset),.16,.85)*slack
+		var attach:=1.-smoothstep(0.,.4,at.origin.distance_to(socket.origin))
+		a.z=lerpf(a.z,outlet.z+.62*bow,attach)
+		b.z=lerpf(b.z,end.z+1.36*bow,attach)
 	var last:=outlet
 	for i in range(1,SEGMENTS+1):
 		var point:=outlet.bezier_interpolate(a,b,end,float(i)/SEGMENTS)

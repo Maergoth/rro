@@ -22,6 +22,7 @@ var rows:={}
 var shore:Array[Vector4]=[]
 var markings:Array[Vector4]=[]
 var aprons:={}
+var service_gates:={}
 var paving:=PackedVector4Array()
 # Continuous hardscape fills the service lanes and courtyards between
 # buildings. A single filtered texel covers 16 m, shared by every tile.
@@ -292,12 +293,13 @@ func sidewalk(entry:Vector2,offset:float) -> Vector2:
 		return b
 	return Vector2.INF
 
-func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float,threshold:=Vector2.INF,lateral:=false) -> void:
+func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float,threshold:=Vector2.INF,lateral:=false,porch:=false) -> void:
 	# Walk straight out to the angled street. If that would run across an
 	# intervening deed, try the actual frontage point instead. The renderer
 	# trims the path against the curved back edge of the public sidewalk.
 	var radius:=absf(width)*.5
 	var straight:=Vector2(road.x,a.y) if lateral else Vector2(a.x,road.y)
+	var fixture:=Vector2(0.,Facade.PORCH_HEIGHT if width>0. else Facade.GARAGE_LAMP.y) if porch else Vector2.ZERO
 	for b:Vector2 in [straight,road]:
 		# A road may bend away from the axis of the front door. Do not
 		# finish in grass or cut a driveway off in the middle of a walk.
@@ -316,15 +318,47 @@ func pave_home(a:Vector2,road:Vector2,width:float,plots:Dictionary,pitch:float,t
 						break
 		if not clear:continue
 		if threshold.is_finite() and b==straight:
-			pave(threshold,b,width)
+			pave(threshold,b,width,0,fixture)
 		else:
-			if threshold.is_finite():pave(threshold,a,width)
+			if threshold.is_finite():pave(threshold,a,width,0,fixture)
 			pave(a,b,width)
 		return
-	if threshold.is_finite():pave(threshold,a,width)
+	if threshold.is_finite():pave(threshold,a,width,0,fixture)
+
+# The survey reserves a 54 × 36 m north-facing pad. The clerk / dispenser
+# anchor is 7 m inside it. Service aisles use the same terrain triangles as
+# the tires, including the short slope between the level pad and the curb.
+const SERVICE_YARD:=-3
+const SERVICE_LINK:=Vector2(1.,0.)
+
+static func _clear_access(box:Rect2,center:Vector2,plots:Dictionary,pitch:float) -> bool:
+	var first:=Vector2i((box.position/pitch).floor())
+	var last:=Vector2i((box.end/pitch).floor())
+	for z in range(first.y,last.y+1):
+		for x in range(first.x,last.x+1):
+			for pad:Dictionary in plots.get(Vector2i(x,z),[]):
+				var other:Rect2=pad.box
+				if other.intersects(box) and not other.has_point(center):return false
+	return true
+
+func _service_access(site:Dictionary,plots:Dictionary,pitch:float) -> void:
+	if not site.has("entrance"):return
+	var center:=Vector2(site.x,site.z)
+	var dealer:bool=site.kind=="dealer"
+	var reach:=26.2 if dealer else 20.8
+	var front:=center-Vector2(0.,10.)
+	var rear:=center+Vector2(0.,25.5)
+	# The transverse lane allows turns to the outward-facing parking rows.
+	# Pull it back inside the pad if a neighbour owns the narrow verge.
+	if not _clear_access(Rect2(front-Vector2(reach,0.),Vector2(2.*reach,35.5)),center,plots,pitch):
+		front.y=center.y-7.
+	pave(front,rear,2.*reach,SERVICE_YARD)
+	service_gates[center]=preload("res://scripts/service_access.gd").new(self,site,plots,pitch).build()
 
 func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 	var japanese:bool=project.get("region","").begins_with("jp-")
+	for site:Dictionary in project.get("services",[]):_service_access(site,plots,pitch)
+	for site:Dictionary in project.get("dealers",[]):_service_access(site,plots,pitch)
 	for lot:Dictionary in project.ordinary:
 		# A field profile occupies only its own atlas pages. Negative court
 		# IDs distinguish an unpaved swath from public and private paving.
@@ -359,13 +393,13 @@ func frontage(project:Dictionary,plots:Dictionary,pitch:float) -> void:
 		var threshold:=Vector2.INF
 		if lot.has("centerZ"):
 			threshold=home_threshold(lot,edge)
-		pave_home(edge,road,1.65 if lot.model=="studio" else 1.82,plots,pitch,threshold,lot.get("lateral",false))
+		pave_home(edge,road,1.65 if lot.model=="studio" else 1.82,plots,pitch,threshold,lot.get("lateral",false),lot.model=="house")
 		if lot.model=="house" and not lot.get("lateral",false) and lot.width>=21.1 and lot.get("hasGarage",true):
 			var place:={"x":lot.x+lot.width*.5,"facing":lot.facing,"residential":true}
 			edge.x+=Facade.frontage_direction(place)*Facade.DRIVE-lot.facing*Facade.ENTRY_SHIFT
 			if threshold.is_finite():
 				threshold=Vector2(edge.x,threshold.y-lot.facing*(Facade.BAY_DEPTH-3.))
-			pave_home(edge,road,-4.,plots,pitch,threshold)
+			pave_home(edge,road,-4.,plots,pitch,threshold,false,true)
 	for venue:Dictionary in project.venues:
 		# Keep the entire route graph available for navigation. Only paint
 		# the commercial walk when its destination is present in the scene.

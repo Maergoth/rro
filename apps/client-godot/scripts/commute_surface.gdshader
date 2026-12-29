@@ -20,6 +20,8 @@ uniform sampler2D atlas_levels : filter_nearest, repeat_enable;
 uniform vec3 showroom = vec3(0.);
 uniform vec4 pier_frame = vec4(0.); // shore point and outward unit vector
 uniform vec3 clinic = vec3(0.); // reception x, z and enabled flag
+instance uniform vec4 porch_light = vec4(0.); // pair centre and signed facade axis
+instance uniform vec4 garage_light = vec4(0.); // lamp pair centre and half span
 uniform float service_level = 0.;
 uniform vec3 relay = vec3(0.); // pump island centre, enabled only for the forecourt batch
 uniform vec3 horizon : source_color;
@@ -76,6 +78,11 @@ void vertex() {
 			saved_floor=vec3(((along ? VERTEX.x : VERTEX.z)+.5)*bays,(VERTEX.y+.5)*levels,
 				dot(MODEL_MATRIX[3].xz,vec2(.071,.31)));
 		}
+	}else if(COLOR.a>222.5/255. && COLOR.a<223.5/255.){
+		// Four brushed doors per full row, with an exact partial row
+		// for the last flats. The recess follows the street rotation.
+		float doors=round(length(MODEL_MATRIX[0].xyz)/.245);
+		saved_floor=vec3((.5+VERTEX.x*NORMAL.z)*doors,VERTEX.y,abs(NORMAL.z));
 	}else if(COLOR.a>224.5/255. && COLOR.a<228.5/255.){
 		// The case faces either local Z direction. Keep the print upright
 		// on both sides of a street and on quarter-turned blocks.
@@ -183,6 +190,22 @@ vec3 land(vec2 coord,float feature,float dist,inout int kind) {
 
 uniform sampler2D kerb_lamps : filter_linear, repeat_disable;
 uniform vec2 kerb_origin;
+// Trace the wet film back to the height of the actual opal heads. The
+// same field supplies diffuse light and the reflected streak, even on
+// a diagonal street. Rough surfaces spread it along the viewing ray.
+float wet_lamp(vec2 at,vec3 ray,float rough){
+	vec2 uv=(at-kerb_origin)/800.;
+	vec2 slope=ray.xz/(max(.048,ray.y)*800.);
+	float spot=textureLod(kerb_lamps,uv+slope*5.055,0.).a;
+	float light=spot*spot*(.27+.85*smoothstep(.83,.995,spot));
+	if(detail_level>0){
+		float spread=.37+.75*rough;
+		float a=textureLod(kerb_lamps,uv+slope*(5.055-spread),0.).a;
+		float b=textureLod(kerb_lamps,uv+slope*(5.055+spread),0.).a;
+		light=.59*light+.29*(a*a*a+b*b*b);
+	}
+	return light*smoothstep(.043,.112,ray.y);
+}
 #include "res://scripts/city_surface.gdshaderinc"
 
 void fragment() {
@@ -202,13 +225,16 @@ void fragment() {
 	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
 	if(skin==236)kind=6; // sawn sandstone
 	if(skin==237)kind=9; // folded zinc
+	if(skin==223)kind=9; // brushed post box
 	bool stair=skin>=251 && skin<=254;
 	if(stair)kind=skin==252 ? 9 : skin==253 ? 4 : 1;
 	bool frontage_lamp=false;
 	float curb=24.;
 	float path_light=0.;
+	float shop_glint=0.;
+	vec3 eye=(to_street * INV_VIEW_MATRIX * vec4(-VERTEX,0.)).xyz;
 	if(ground && atlas_ground){
-		base=atlas_surface(world.xz,(to_street * INV_VIEW_MATRIX[3]).xz,kind,curb,path_light);
+		base=atlas_surface(world.xz,(to_street * INV_VIEW_MATRIX[3]).xz,eye,kind,curb,path_light,shop_glint);
 	} else if(ground){
 		ivec2 grid=textureSize(zoning,0);
 		ivec2 cell=clamp(ivec2(floor(world.xz/40.)),ivec2(0),grid-1);
@@ -283,7 +309,6 @@ void fragment() {
 		// The normal procedural home meshes already carry sRGB vertex colors.
 		base=mix(base*12.92,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
 	}
-	vec3 eye=(to_street * INV_VIEW_MATRIX * vec4(-VERTEX,0.)).xyz;
 	float grain=.5;
 	float roughness=kind==2?.83:.76;
 	if(equipment && skin!=210 && detail_level>0 && length(eye)<32.){
@@ -401,6 +426,23 @@ void fragment() {
 		float kerb=textureLod(kerb_lamps,(world.xz-kerb_origin)/800.,0.).a;
 		sky+=vec3(1.06,.83,.55)*kerb*reach*(1.-smoothstep(.08,.88,day))*(1.-smoothstep(9.2,10.,curb));
 	}
+	if(porch_light.w!=0. && day<.85){
+		vec3 spot=world-porch_light.xyz;
+		float span=.76;
+		if(garage_light.w>0. && distance(world,garage_light.xyz)<4.){
+			spot=world-garage_light.xyz;
+			span=garage_light.w;
+		}
+		if(abs(porch_light.w)>1.5)spot.xz=spot.zx;
+		spot.z*=sign(porch_light.w);
+		// A pair of warm pools below the covered entry, clipped at the
+		// outside face of the wall and at the underside of the canopy.
+		float face=smoothstep(-.22,-.10,spot.z)*(1.-smoothstep(.32,.40,spot.y));
+		vec2 offset=vec2(abs(spot.x)-span,spot.z);
+		float cone=1.-smoothstep(.08,max(.5,1.08-.33*spot.y),length(offset));
+		float power=face*cone*(1.-smoothstep(.04,.85,day))/(1.+1.1*spot.y*spot.y);
+		sky+=vec3(1.14,.69,.31)*power;
+	}
 	if(showroom.z>.5){
 		// Two rows of canopy strips, one per bay. Keep this on the
 		// dealership batch so it costs no extra lights or shadow passes.
@@ -487,6 +529,13 @@ void fragment() {
 		}
 		if(wet>.001){
 			vec3 v=normalize(eye);
+			if(atlas_ground && detail_level>0){
+				// Water catches in shallow depressions. Keep the breakup
+				// in world space so it stays put when the player turns.
+				vec3 patch=texture(outdoor_maps,vec3(world.xz*.23,2.)).rgb;
+				roughness=clamp(roughness+.86*(patch.b-.55),.27,.98);
+				n.xz+=(patch.rg-.5)*.14;
+			}
 			float slick=wet*clamp(1.78-roughness*1.3,.22,1.);
 			water_coat=slick;
 			vec3 film=normalize(mix(vec3(0.,1.,0.),n,.4-.29*slick));
@@ -496,6 +545,11 @@ void fragment() {
 			vec3 env=pavement_environment(probe_pos,ray,horizon*(.37+.6*day),day,blur);
 			if(relay.z>.5)env=station_reflection(q,local_y,ray,blur,day,env);
 			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.74*edge));
+			if(atlas_ground && day<.88){
+				float streak=curb<10. ? wet_lamp(world.xz,ray,roughness) : 0.;
+				float lamps=streak*(1.-smoothstep(.08,.88,day));
+				lit+=vec3(1.,.76,.45)*(1.48*lamps+shop_glint)*slick*(.33+.88*edge);
+			}
 			direct*=1.-.36*wet;
 			direct+=tint*sun_power*pow(max(0.,dot(ray,sun)),mix(29.,145.,slick))*slick;
 		}
@@ -549,7 +603,11 @@ void fragment() {
 		if(relay.z>.5)reflection=station_reflection(world.xz-relay.xy,local_y,reflected,1.-gloss,day,reflection);
 		lit=mix(lit,reflection,lobe);
 		direct+=tint*spec*sun_power*(lobe*2.1+gloss*.59)*smoothstep(.0,.19,dot(n,sun));
-		if(blade && saved_floor.z>.5){
+		if(skin==223 && saved_floor.z>.5){
+			vec3 face=mail_face(saved_floor.xy);
+			direct*=face;
+			lit*=face;
+		}else if(blade && saved_floor.z>.5){
 			lit=blade_colour(skin-243,saved_floor.xy,day,reflection,grazing);
 			direct*=.058;
 		}else if(skin==232){

@@ -37,7 +37,6 @@ var cafe:Block
 var shop:Block.Shop
 var host:Transform2D
 var dining:Room
-var venue_programs:={}
 var retiring:Room
 var solver:=preload("res://scripts/movement.gd").new()
 var apartment:Block
@@ -249,6 +248,11 @@ func plant(lot:Dictionary) -> Block:
 # see, approach and use the existing restaurant. Only the final handoff
 # changes the surveyed lot, collision, host position and active World3D.
 func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
+	var next:=restaurant_node(data)
+	stage_restaurant(next,data,incremental)
+	return next
+
+func restaurant_node(data:Dictionary) -> Room:
 	var start:=Time.get_ticks_usec()
 	var next:=Room.new()
 	# Reuse neutral meshes and unpainted templates, never identities,
@@ -258,6 +262,11 @@ func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
 		next.supply_goods=dining.supply_goods.duplicate()
 		next.diners.outfits.meshes=dining.diners.outfits.meshes.duplicate()
 		next.diners.outfits.separates=dining.diners.outfits.separates.duplicate()
+		next.interiors.reuse_fittings(dining.interiors.meshes)
+		next.washroom.reuse_fittings(dining.washroom)
+		next.breaks.reuse_models(dining.breaks)
+		next.ice_machine.meshes=dining.ice_machine.meshes.duplicate()
+		next.bar_seating.meshes=dining.bar_seating.meshes.duplicate()
 		# The bounded serving cache keys include recipe, modifiers, cooking
 		# finish and fill level. Reuse only the geometry, never live trays.
 		for key:String in dining.serving_trays.meshes:
@@ -271,7 +280,9 @@ func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
 	next.process_mode=PROCESS_MODE_DISABLED
 	next.hide()
 	add_child(next)
-	next.library.relief.share_programs(venue_programs)
+	# Homes use the same wall, floor and furniture programs. Keep the
+	# mutable wall footprint, texture bindings and transforms on this room.
+	next.library.relief.share_programs(parcels.shell_models.programs)
 	if is_instance_valid(dining):next.renderer.wardrobe_templates=dining.renderer.wardrobe_templates.duplicate()
 	# A suspended target otherwise inherits the default no-AA scenario.
 	# Compile the street's sample count as each mesh joins the private room.
@@ -281,11 +292,16 @@ func prepare_restaurant(data:Dictionary,incremental:bool) -> Room:
 	next.eye_level(true)
 	next.light_level=int(data.get("lightLevel",2))
 	next.load_supplies()
-	start=Room.Hitches.record(&"venue_node",start)
-	if data.layout.has("site"):next.scenery._paint=paint
-	next.stage(data.layout,data.restaurant,incremental)
-	Room.Hitches.record(&"venue_stage",start)
+	Room.Hitches.record(&"venue_node",start)
 	return next
+
+func stage_restaurant(next:Room,data:Dictionary,incremental:bool) -> void:
+	var start:=Time.get_ticks_usec()
+	if data.layout.has("site"):next.scenery._paint=paint
+	if not incremental:next.library.prepared_geometry=parcels.shell_models.venue_loader(next)
+	next.stage(data.layout,data.restaurant,incremental)
+	if not incremental:next.library.prepared_geometry=Callable()
+	Room.Hitches.record(&"venue_stage",start)
 
 func open_restaurant(prepared:Room=null) -> void:
 	var layout:Dictionary=trip.room.layout

@@ -63,6 +63,16 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 	if play:
 		frames[name].cars=play.traffic.cars.values().filter(func(c):return c.has("node")).size()
 		frames[name].pedestrians=play.walkers.visible.size()
+		# This counts camera candidates only. Buildings and passing cars
+		# can still obscure them, which must be checked in the actual PNG.
+		var candidates:=0
+		var feet:=[]
+		for walker:Vector2 in play.walkers.visible:
+			feet.append([snappedf(walker.x,.01),snappedf(walker.y,.01)])
+			if p.distance_squared_to(walker)>60.*60.:continue
+			if camera.is_position_in_frustum(district.world(walker,district.ground.height_at(walker)+1.)):candidates+=1
+		frames[name].pedestrians_in_frustum_60m=candidates
+		frames[name].foot_positions=feet
 	if not config.render:return
 	await RenderingServer.frame_post_draw
 	var path:String=config.out.path_join(district.region+"-"+name+".png")
@@ -223,10 +233,54 @@ func follow(path:PackedVector2Array) -> float:
 	print("Travelled ",snappedf(length,.1)," m in ",ticks," movement steps")
 	return length
 
+func station() -> void:
+	# Reuse the reference street, shade and pump sight lines at a real
+	# server-selected stop. Keep its surveyed elevation on slopes.
+	var stops=play.stops
+	var fuels:Array=stops.places.filter(func(site):return site.kind=="fuel")
+	if fuels.is_empty():
+		failed=true
+		push_error(district.region+" has no Relay address")
+		return
+	var site:Dictionary=fuels.front()
+	var origin:=Vector2(site.x,site.z)
+	light("15:30")
+	await capture("approach",origin+Vector2(8.,-13.),origin,53.,0.)
+	frames.approach.site=site.id
+	if config.get("approaches"):
+		if not stops.batches.has(stops.Preparation.cell(site)):
+			failed=true
+			push_error("No fuel stop at "+str(site.id))
+		return
+	for phase:String in ["day","night","rain"]:
+		if phase=="rain":light("18:18",.78)
+		else:light("15:30" if phase=="day" else "21:00")
+		var poses:=[
+			["relay",Vector2(-12.62,-6.74),Vector3(.39,.185,1.)],
+			["pump",Vector2(-2.6,-1.48),Vector3(1.,-.205,.29)],
+			["market",Vector2(-3.3,5.7),Vector3(.26,.002,1.)]]
+		if phase=="rain":poses.resize(1)
+		for pose:Array in poses:
+			var p:Vector2=origin+pose[1]
+			var ray:Vector3=pose[2]
+			var target:=p+Vector2(ray.x,ray.z)
+			var key:String=pose[0]+"-"+phase
+			var h:=float(site.level)+Neighborhood.EYE
+			await capture(key,p,target,h-district.ground.height_at(p),h+ray.y-district.ground.height_at(target))
+			frames[key].site=site.id
+			if not stops.batches.has(stops.Preparation.cell(site)):
+				failed=true
+				push_error("Relay absent at "+str(site.id))
+
 func matched(id:String,sites:Array) -> void:
 	var location:=Vector2(sites[0].x,sites[0].z)
 	var forward:=Vector2.UP.rotated(-sites[0].yaw)
 	var street:=street_view(location,forward)
+	if id=="jp-kanto":
+		# Stay on the original eastbound sight line even when poles or a
+		# newly planted tree would change the automatic direction score.
+		street.assign([Vector2(371.51,7840.62),Vector2(400.51,7846.62)])
+		assert(district.clear_at(street[0],street[0],.22))
 	var overhead:=Vector2(353.55,7820.83) if id=="jp-kanto" else location
 	for phase:String in ["day","night"]:
 		light("15:30" if phase=="day" else "21:00")
@@ -249,6 +303,7 @@ func matched(id:String,sites:Array) -> void:
 	light("18:18",.78)
 	if id=="jp-kanto" and play:await walk_tokyo("rain")
 	await capture("wet-dusk",street[0],street[1],Neighborhood.EYE,8.)
+	if config.get("relay"):await station()
 	for key:String in frames:
 		if not key.ends_with("-day"):continue
 		var other:Dictionary=frames[key.replace("-day","-night")]
@@ -297,7 +352,9 @@ func sample(id:String,houses:Dictionary) -> void:
 	await capture("spawn",p,p+f)
 	var stock:=counts(p)
 	print(id," ",p," ",stock)
-	if config.get("pairs"):
+	if config.get("approaches"):
+		await station()
+	elif config.get("pairs"):
 		await matched(id,project.sites)
 	else:await survey_views(id,project.sites,p,f,tangent)
 	report(id,project.sites,stock)

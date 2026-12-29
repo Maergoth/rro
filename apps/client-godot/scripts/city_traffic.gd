@@ -420,7 +420,8 @@ func build_step() -> void:
 	car.radius=car.wheels[0].position.y if car.wheels else .33
 	city.peers.tint()
 	city.district.add_child(root)
-	Vehicle.ground_car(root,city.district.ground,car.point,car.dir,car.span)
+	car.contacts=[Terrain.Contact.new(),Terrain.Contact.new(),Terrain.Contact.new(),Terrain.Contact.new()]
+	Vehicle.ground_car(root,city.district.ground,car.point,car.dir,car.span,car.contacts)
 
 func _exit_tree() -> void:
 	if task>=0:preload("res://scripts/worker_retirement.gd").submit(pending,task)
@@ -530,7 +531,8 @@ func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 	var center:Vector2=car.path.next_crossing(car.d)
 	var gap:=INF
 	if junctions.get(reservation(center),car.id)!=car.id and car.dir.dot(center-p)>0.:gap=p.distance_to(center)-11.
-	for person:Vector2 in people:gap=minf(gap,clearance(car,person,.5))
+	for person:Vector2 in people:
+		if person.distance_squared_to(p)<=GAP_RADIUS*GAP_RADIUS:gap=minf(gap,clearance(car,person,.5))
 	if city.car:gap=minf(gap,car_gap(car,city.car.center,city.car.direction(),city.car.size))
 	for id in city.peers.others:
 		var g:Dictionary=city.peers.others[id]
@@ -562,7 +564,8 @@ func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 			cells[after].append(car)
 	car.speed=p.distance_to(car.point)/maxf(.0001,dt)
 	if car.has("node"):
-		Vehicle.ground_car(car.node,city.district.ground,car.point,car.dir,car.span)
+		if travel>0. or car.contacts[0].revision!=city.district.ground.terrain_revision:
+			Vehicle.ground_car(car.node,city.district.ground,car.point,car.dir,car.span,car.contacts)
 		Activity.roll(car,braking,p.distance_to(city.player)<85.,dt)
 
 static func car_gap(car:Dictionary,point:Vector2,heading:Vector2,span:Vector2) -> float:

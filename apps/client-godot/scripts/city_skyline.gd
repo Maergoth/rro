@@ -98,7 +98,9 @@ class Page:
 		var bounds:=AABB()
 		# A page belongs to one region. Keep one occupancy check per deed
 		# and one draw per page, including the Japanese roof silhouettes.
-		var japanese:bool=not lots.is_empty() and lots[0].get("region","").begins_with("jp-")
+		var region:String=lots[0].get("region","") if lots else ""
+		var japanese:=region.begins_with("jp-")
+		var bays:=6 if region.begins_with("gb-") or region.begins_with("fr-") else 7 if region.begins_with("mx-") else 5
 		for lot:Dictionary in lots:
 			var lateral:bool=lot.get("lateral",false)
 			var levels:=float(lot.stories)
@@ -113,17 +115,23 @@ class Page:
 			else:center.z+=offset
 			var box:=AABB(center-span*.5,span)
 			bounds=box if ids.is_empty() else bounds.merge(box)
-			var scheme:Array=Tower.KEY[posmod(hash(lot.id),Tower.KEY.size())]
+			var key:=hash(lot.id)
+			var seed_id:=posmod(key,100001)
+			var scheme:Array=Tower.KEY[posmod(key,Tower.KEY.size())]
 			var tone:=Color(scheme[0]).lerp(Color(scheme[1]),.35)
 			ids.append(lot.id)
 			poses.append(Transform3D(Basis.from_scale(span),center))
-			if japanese:
-				# Keep the storey count in the integer part. The six fraction
-				# bits preserve the frontage, street axis and offset stair.
-				var flags:int=(Tower.Street.design(lot.id)+1)*4+2*int(lateral)+int(lot.facing<0)
-				var local_x:float=-lot.centerZ if lateral else lot.centerX
-				if (fposmod(local_x,40.)<20.)==(lot.facing>0):flags|=32
-				levels+=flags/64.
+			# Six fractional bits describe the frontage, street axis and
+			# offset stair. The seventh identifies solid balcony rails.
+			var design:=Tower.Street.design(lot.id)+1 if japanese else bays
+			var flags:int=design*4+2*int(lateral)+int(lot.facing<0)
+			var local_x:float=-lot.centerZ if lateral else lot.centerX
+			if (fposmod(local_x,40.)<20.)==(lot.facing>0):flags|=32
+			levels+=flags/64.
+			if not japanese:
+				tone=Color(Tower.wall_color(region,seed_id,scheme[0]))
+				if seed_id%3==1:levels+=1./128.
+			else:
 				var roof:=Roof.volume(Roof.design(lot.id),width*.5)
 				var p:=roof.get_center()
 				var extent:=roof.size

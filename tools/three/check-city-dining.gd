@@ -64,7 +64,41 @@ func crowd(round_id:String) -> void:
 		if id.begins_with(round_id):assert(room.diners.guests[id].plate.visible)
 	print(round_id," ",seats," diners and one host over ",steps," ticks with traffic, peak actor work ",peak," us, stages ",maxima)
 
+func check_industrial_cooler() -> void:
+	# The street fixture has a compact cooler. A larger kitchen has separate
+	# stock bins for each restaurant, even when both use identical shelving.
+	var layout:={"walkIn":{"width":8,"height":6,"x":0,"y":0,"door":{"edge":"south","x":4.5,"y":5.5}}}
+	var view:={"dressing":Node3D.new()}
+	var original=preload("res://scripts/break_areas.gd").new()
+	var copy=preload("res://scripts/break_areas.gd").new()
+	original.place(view,layout)
+	copy.reuse_models(original)
+	copy.place(view,layout)
+	assert(original.racks.bins.size()==4)
+	for key in original.racks.bins:
+		assert(copy.racks.bins[key]!=original.racks.bins[key])
+		assert(copy.racks.bins[key].mesh==original.racks.bins[key].mesh)
+	for key in original.racks.active_models:
+		assert(copy.racks.meshes[key]==original.racks.meshes[key])
+	var shifted=preload("res://scripts/break_areas.gd").new()
+	shifted.reuse_models(copy)
+	layout.walkIn.door.x=2.5
+	shifted.place(view,layout)
+	assert(shifted.cabinet!=copy.cabinet and shifted.meshes[shifted.cabinet]!=copy.meshes[copy.cabinet])
+	var compact=preload("res://scripts/break_areas.gd").new()
+	compact.reuse_models(shifted)
+	compact.place(view,{"walkIn":{"width":3,"height":3,"x":0,"y":0,"door":{"x":1.5,"y":2.5,"edge":"south"}}})
+	var back=preload("res://scripts/break_areas.gd").new()
+	back.reuse_models(compact)
+	back.place(view,layout)
+	assert(not back.meshes.has(copy.cabinet))
+	assert(back.meshes[back.cabinet]==shifted.meshes[shifted.cabinet])
+	for key in shifted.racks.active_models:
+		assert(back.racks.meshes[key]==shifted.racks.meshes[key])
+	view.dressing.free()
+
 func run() -> void:
+	check_industrial_cooler()
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("RRO_CITY_ACCESS")))
 	root.add_child(game)
 	game.add_child(city)
@@ -112,10 +146,15 @@ func run() -> void:
 	reply.restaurant.name=other.name
 	var old_count:int=room.placed.size()
 	var cache_count:int=room.diners.outfits.meshes.size()
+	# A different POS finish must keep its own shell and the same display.
+	var kiosk=room.interiors.service_terminal(room.room,Vector3.ZERO,0.)
+	var screen=kiosk.get_node("OrderScreen").mesh
+	var shell=kiosk.mesh
+	kiosk.free()
 	var tailoring:WeakRef=weakref(room.diners.outfits.service_pages.tailoring)
 	var dish=room.diners.guests["supper"+str(room.diners.tables.keys().front())+"/0"].plate.mesh
 	assert(cache_count>0)
-	for cancel in [true,false]:
+	for cancel in ["node","stage",""]:
 		city.player=district.point(saved)
 		service.sync({})
 		game.reply("/v1/restaurants/nearby/front-room",reply)
@@ -123,15 +162,26 @@ func run() -> void:
 		await process_frame
 		service.prepare_step()
 		var next=service.preparing
-		assert(next and next.prepared_room and next.viewport_3d.world_3d!=district.get_world_3d())
+		assert(next and not next.prepared_room and service.awaiting_stage and next.viewport_3d.world_3d!=district.get_world_3d())
+		if cancel!="node":
+			await process_frame
+			service.prepare_step()
+			assert(next.prepared_room and not service.awaiting_stage and district.dining==room)
 		assert(next.diners.outfits.meshes.size()==cache_count)
+		assert(next.interiors.meshes.OrderScreen==screen)
+		assert(next.interiors.meshes["ServicePOS"+room.interiors.ENAMEL]==shell)
+		assert(not next.interiors.meshes.has("CofferedCeiling"))
+		assert(next.interiors.dining_lens!=room.interiors.dining_lens)
+		var alternate=next.interiors.service_terminal(next.room,Vector3.ZERO,0.,true)
+		assert(alternate.mesh!=shell and alternate.get_node("OrderScreen").mesh==screen)
+		alternate.free()
 		if cancel:
 			city.player=original
 			service.prepare_step()
 			await process_frame
-			assert(not service.pending and not is_instance_valid(next) and district.dining==room)
+			assert(not service.pending and not service.awaiting_stage and not is_instance_valid(next) and district.dining==room)
 			continue
-		var slices:=1
+		var slices:=2
 		while service.next_walk:
 			await process_frame
 			assert(district.dining==room and room.room.is_visible_in_tree())
@@ -143,12 +193,21 @@ func run() -> void:
 		assert(next.placed.size()==old_count and next.viewport_3d.world_3d==district.get_world_3d())
 		assert(district.trip.restaurantId=="nearby" and not observer.occupants and not next.diners.guests)
 		assert(district.retiring==room and not room.room.is_visible_in_tree())
+		assert(room.breaks.cabinet and room.ice_machine.unit)
+		assert(next.breaks.door!=room.breaks.door and next.ice_machine.unit!=room.ice_machine.unit)
+		assert(next.ice_machine.meshes.cabinet==room.ice_machine.meshes.cabinet)
+		assert(next.breaks.meshes[room.breaks.cabinet]==room.breaks.meshes[room.breaks.cabinet])
+		assert(next.washroom.cabinet!=room.washroom.cabinet and next.washroom.paper!=room.washroom.paper)
+		assert(next.washroom.paper.mesh==room.washroom.paper.mesh)
+		assert(next.washroom.paper.material_override==next.washroom.cabinet.paint)
+		assert(next.washroom.cabinet.paint!=room.washroom.cabinet.paint)
+		assert(next.washroom.cabinet.millwork()==room.washroom.cabinet.millwork())
 		assert(room.process_mode==Node.PROCESS_MODE_DISABLED and not room.is_in_group("room_lights"))
 		for i in 300:
 			await process_frame
 			if not is_instance_valid(room):break
 		assert(not is_instance_valid(room))
-		print("One cancelled replacement, one completed in ",slices," slices with ",cache_count," reused cuts")
+		print("Two cancelled replacements, one completed in ",slices," slices with ",cache_count," reused cuts")
 	await crowd("return")
 	assert(district.dining.diners.outfits.service_pages.tailoring==tailoring.get_ref())
 	assert(district.dining.diners.guests.values().front().plate.mesh==dish)

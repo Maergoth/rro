@@ -28,7 +28,53 @@ Districts reuse immutable shader programs per relief level, keep a bounded set o
 
 Long moves now keep incremental loading active. The near 32 m collision ring, a saved indoor pose and a newly requested nearby tour still resolve immediately. The 340-plot survey in `check-city-properties.gd` reverses a 1.78 km tow before the street has loaded. `node tools/three/check-city-lateral.mjs --uploads` covers the four street orientations, a restored 14th floor, an immediate tour from the pavement, rapid 20-storey reversals and worker handoff.
 
-Further work needs to isolate first-use pipeline creation, room publication and reflection work during the installed game's loading and walking path. The 4.17 ms frame target remains open.
+## First furnished frame after a restaurant start
+
+Add `--venue` to the entry check to build Harbor Light Grill or Asakusa Lantern and draw 12 frames before the first approach. This keeps the restaurant and the new home in one district. The camera moves from the restaurant to the isolated test property. The route omits traffic, diners, other players and the trip between sites. Use a new `--out` directory for each cold run. The trace separates the driving shell, approach, first visible room, lighting updates, viewport GPU samples and pipeline counts. Timings include work outside property streaming.
+
+An earlier pair without the restaurant drew the first exterior frame in 996.40 and 1018.94 ms with fresh profiles. Repeating the same run with just the corresponding Godot user cache brought those peaks down to 72.60 and 63.34 ms. That large startup cost is separate from a second pause on first seeing a furnished room. In a diagnostic run showing furnishing groups separately, the ceiling lens alone took about 390 ms to appear.
+
+The wall rocker and the warm ceiling lens now share a shader and vertex format. Switches still control each flat independently. A district shares immutable shader programs for restaurant and home finishes, while the individual rooms keep their own surface settings. A staged home matches the street's MSAA level from the start. When starting away from home, the existing one-shot preview also draws a real nightstand, diffuser, water and pane. The preview adds startup work, which the table includes. Setting up the private view, drafting the plan and preparing furniture can now run on separate frames. Interruptions before and after drafting release the room and its children.
+
+In the first ceiling close-up the entire fixture clipped to white. The revised lens keeps a warm centre and a softer edge inside a dark bronze housing. The same mesh and shader handle both switch positions. The Vulkan room review at Danneel and Shiro showed the housing stayed visible when the lens lit up. Turning it off left the upstairs fixture on.
+
+After shader sharing alone, the Coral approach still took 1,842 ms. Raising the priority of texture decodes in isolation merely moved the queue of about 410 frames to furniture geometry. Including geometry moved it again to the first range. The district now prioritizes the current walking approach as a whole. The street batch uploads first, then one floor runs up to two texture decodes, one geometry job and one fixture import concurrently. That fixture replaces the previous three concurrent imports. The restaurant retains its original three-job lookahead. Driving and background shells retain normal priority. A cancellation check forces cold imports and verifies that releasing the stage also clears the material pages, worker receivers and furniture nodes.
+
+One fresh Vulkan run per address before these changes and one with all changes, under the same High settings above. All durations are milliseconds. The walk-up starts after the exterior frame and includes eight more samples inside. Its elapsed time spans many frames.
+
+| Measurement | 12 Coral Road | 17 Shiro Way |
+| --- | ---: | ---: |
+| Initial restaurant through 12 frames | 2,426.01 → 2,840.92 | 1,807.58 → 1,924.99 |
+| First exterior frame | 971.07 → 917.86 | 866.52 → 904.56 |
+| Elapsed walk-up | 2,439.91 → 201.80 | 989.45 → 261.97 |
+| Longest walk-up frame | 561.90 → 51.79 | 513.84 → 39.85 |
+| First visible furnished frame | 561.90 → 5.73 | 513.84 → 7.33 |
+| Longest property stream call on first visit | 11.86 → 7.23 | 14.27 → 8.33 |
+| Longest frame after a 64 m return | 10.00 → 8.48 | 7.56 → 5.18 |
+| Longest frame after a floor and furniture edit | 10.29 → 7.53 | 7.91 → 5.72 |
+
+First visible room draw pipeline counts fell from 10 to 1 and 11 to 2. The Shiro stair reversal peaked at 5.08 ms, with no new pipelines. The slowest walk-up frames coincided with 2.63 ms and 1.23 ms of property streaming. The exact operation changed across runs, so attributing these pauses to a specific mesh would be premature. The isolated `--rooms` review skips the restaurant and preview entirely. Starting that way, the first furnished frame still took 701 ms at Danneel and 759 ms at Shiro. The 4.17 ms frame target remains open. Repeat the installed first visit both at home and during an active shift with other players.
+
+On a separate headless run, `node tools/three/check-city-client.mjs --stream` brought in 134 frontages with a 2.38 ms peak, then furnished five rooms in 570 slices with a 5.74 ms peak. The 64 m return at Coral peaked at 3.42 ms. These are CPU streaming samples. The host check still showed active diners across the road. The headless dining route separately covers a partially loaded second restaurant, the full cast and a reversal.
+
+## First plant and fittings
+
+The trace now separates time in the stream call, draw and rest of the frame. It also reports texture upload, fixture generation, mesh upload, plan and prefetch costs for each slice. In a fresh `--venue` run at Coral, the plant frame took 36.90 ms. Fixture generation accounted for 32.87 ms while texture upload across the whole approach took 0.69 ms. Shiro used 0.95 ms on texture upload.
+
+If the first restaurant already imports a home fixture, the district now retains the unpainted model. Only the five home fixture paths qualify. The restaurant releases the callback after setup, each home gets private meshes and material slots, and incremental restaurant loading keeps its worker queue. Repeating the test brought the peak fixture generation at Coral to 0.40 ms. All six room captures at Coral and Shiro matched byte for byte. The first exterior draw from this interior-only start still took over a second.
+
+Use `--venue --frontage` to start with the restaurant's mapped exterior and interior together. The test uses the restaurant door and orientation on a level surface at the test home's elevation. This gives exterior shaders a first draw during startup. Two new profiles per address compared preparation of the primitive geometry during the first walk-up with preparation once at district construction. The first restaurant measurement starts **after** district construction. It excludes the one-time preparation cost. All durations below are milliseconds.
+
+| Measurement | 12 Coral Road | 17 Shiro Way |
+| --- | ---: | ---: |
+| Restaurant through 12 frames | 2,948.48 → 3,193.94 | 2,499.58 → 2,809.84 |
+| First exterior frame at home | 10.57 → 9.74 | 8.54 → 8.11 |
+| First furnishing prefetch | 9.52 → 0.15 | 10.89 → 0.14 |
+| Elapsed walk-up | 149.80 → 144.10 | 225.80 → 227.05 |
+| Longest walk-up frame | 11.48 → 7.43 | 12.98 → 6.95 |
+| First visible furnished frame | 4.14 → 4.13 | 7.10 → 6.84 |
+
+All six room captures matched again. Both revised walk-up peaks were during wall assembly. Neither the startup cost nor the remaining frames above 4.17 ms are resolved. Test the installed build under actual shift load before drawing conclusions about play.
 
 ## Paired home interruptions
 
@@ -39,6 +85,8 @@ At 151 Danneel Street the interrupted client had saved the correct position half
 At 17 Shiro Way the host saw the visitor at the correct height on the public switchback. The visitor reversed, climbed to the next landing, returned to the flat and saw the host sitting at the desk chair. The guest disconnected inside, lost the key and rejoined on the apartment landing. The locked door blocked entry.
 
 Both addresses previously dropped an occupied room during a furniture edit. Each client now keeps the old floor and collision until the replacement is complete. At Shiro the shared staircase and adjacent flat survive the change. A separate test interrupts a private stair edit with a newer save and checks that only the latest version takes over.
+
+The original occupied-room check missed someone on the public stairs. A second-floor edit at 17 Shiro Way removed the entire visible stair core and an unrelated flat under that player. The new `check-city-lateral.mjs` case reproduced the loss before the fix. It now keeps all 20 levels of stairs through a switchback reversal at 5.8 m/s, with 82 simulated 50 ms ticks and movement substeps at 120 Hz. A lease on floor 17 during that edit leaves the incoming room intact. A separate lease on a floor about to appear cancels that preview, retains its neighbour and publishes the locked door. The headless access and paired reconnect tests also passed.
 
 The paired checks exercise local development clients. The installed game still needs visual review with two players, a live shift and the production update path.
 

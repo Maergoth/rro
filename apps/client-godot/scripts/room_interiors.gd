@@ -33,6 +33,17 @@ var hour_hands:Array[Node3D]=[]
 var clock_time:=""
 var receipts:Array[Node3D]=[]
 
+# These meshes have fixed dimensions and read-only finishes. Keep clock hands,
+# receipts, display controls and every light's dimmer on the new room. In
+# particular, never carry across a ceiling or anything using fixture_paint.
+const REUSABLE_FITTINGS:=[
+	"ServicePOS"+ENAMEL,"ServicePOS"+WALNUT,"OrderScreen","HostSign",
+	"FirstAid","KitStand","LightSwitch","Slider","OrderSlip","HouseClock","WalnutFrame"]
+
+func reuse_fittings(previous:Dictionary) -> void:
+	for key:String in REUSABLE_FITTINGS:
+		if previous.has(key):meshes[key]=previous[key]
+
 # Keep the same physical finish codes as the room furniture. UV.x is
 # constant across each part, including settings appended at turned seats.
 func refresh_surfaces(relief) -> void:

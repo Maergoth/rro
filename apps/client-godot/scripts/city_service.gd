@@ -11,6 +11,7 @@ var pending:=""
 var next_walk:Dictionary={}
 var next_data:Dictionary={}
 var preparing:Threshold.Room
+var awaiting_stage:=false
 var generation:=0
 var refresh_id:=""
 var sites:={}
@@ -256,6 +257,7 @@ func received(ok:bool,data:Dictionary,_status:int,walk:Dictionary,request_genera
 func _cancel() -> void:
 	if is_instance_valid(preparing):preparing.queue_free()
 	preparing=null
+	awaiting_stage=false
 	next_walk={}
 	next_data={}
 	pending=""
@@ -267,7 +269,14 @@ func prepare_step() -> void:
 		return
 	var start:=Jobs.start(&"city_restaurant")
 	if not start:return
-	if not preparing:preparing=district.prepare_restaurant(next_data,true)
+	# Keep the old room live while the private viewport and the floor plan
+	# are built on different frames. A reversal can cancel either step.
+	if not preparing:
+		preparing=district.restaurant_node(next_data)
+		awaiting_stage=true
+	elif awaiting_stage:
+		district.stage_restaurant(preparing,next_data,true)
+		awaiting_stage=false
 	elif preparing.prepared_room:preparing.furnish_slice(Jobs.slice_us(1500))
 	else:
 		_publish(next_walk,next_data,preparing)

@@ -69,3 +69,7 @@ Additional checks passed on 801,946 directed lanes, 6,336 comparisons against ex
 `node tools/three/check-city-client.mjs --flood` drives through a mapped water edge on an isolated server. A confirmed flood returns the player and damaged vehicle to a free space at a nearby Relay. The server checks also retry the same incident after a lost response and verify a single charge.
 
 Rendered observation on two installed clients remains open. Check dusk and rain, tyre contact on grades, curb clearance, an occupied crossing, the front door after shift change and the return drive after another player takes a bay.
+
+### Wheel contact during motion
+
+Each rolling tyre retains the four exact corner heights of its current terrain cell. Interpolation still follows the mesh diagonal. Crossing a cell boundary or changing the pad revision forces another lookup. A stationary car keeps its pose until the terrain changes or it moves. The traffic grid check compared 3,442 driving poses and 512 random samples to direct terrain queries, alongside the 6,336 braking comparisons. The cached and direct heights agreed. Traffic and vehicle poses remain local to each client.

@@ -10,6 +10,7 @@ import {createDatabase} from "../../dist/server/database.js";
 import {streetDiningRoom} from "../../dist/server/layout-service.js";
 
 const render=process.argv.includes("--rendered");
+const walk=process.argv.includes("--walk-through");
 const target=resolve("run/world-pass/dining-route");
 mkdirSync(target,{recursive:true});
 const out=mkdtempSync(resolve(target,render?"vulkan-":"headless-"));
@@ -25,20 +26,22 @@ const file=resolve(out,"scene.json");
 writeFileSync(file,JSON.stringify({project:{...project,walks},trip,second,other,houses:cityHouses}));
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("RRO_")));
 for(const key of ["APPDATA","LOCALAPPDATA","XDG_DATA_HOME","XDG_CACHE_HOME","HOME","USERPROFILE","TEMP","TMP"])env[key]=out;
-Object.assign(env,{RRO_CITY_ACCESS:file,RRO_DINING_OUT:out,RRO_DINING_RENDER:render?"1":"0"});
+Object.assign(env,{RRO_CITY_ACCESS:file,RRO_DINING_OUT:out,RRO_DINING_RENDER:render?"1":"0",RRO_DINING_WALK:walk?"1":"0"});
 const exe=render?process.env.GODOT_VULKAN:process.env.GODOT;
 assert(exe,render?"Set GODOT_VULKAN to the staged Vulkan executable":"Set GODOT to the staged engine");
 const flags=render?["--position","-25000,-25000","--resolution","3840x2160","--max-fps","240",
   "--disable-vsync","--rendering-method","forward_plus","--rendering-driver","vulkan"]:["--headless"];
+if(walk&&!render)flags.push("--fixed-fps","20");
 console.log(out);
 const proc=spawnSync(resolve(exe),[...flags,"--audio-driver","Dummy","--path",resolve("apps/client-godot"),
   "--log-file",resolve(out,"godot.log"),"--script",resolve("tools/three/check-city-dining-route.gd")],
-  {cwd:dirname(resolve(exe)),env,encoding:"utf8",windowsHide:true,timeout:180000});
+  {cwd:dirname(resolve(exe)),env,encoding:"utf8",windowsHide:true,timeout:walk?900000:180000});
 const log=(proc.stdout??"")+(proc.stderr??"");
 writeFileSync(resolve(out,"run.log"),log);
 console.log(log.slice(-4500));
 assert.equal(proc.status,0,String(proc.error??""));
 assert.match(log,/City dining route passed/);
+if(walk)assert.match(log,/Continuous sidewalk round trip passed/);
 assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
 if(render){
   const frames=JSON.parse(readFileSync(resolve(out,"frames.json")));

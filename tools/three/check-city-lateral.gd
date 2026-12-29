@@ -298,6 +298,88 @@ func tower_landing(lot:Dictionary,at:Vector2,floor_index:int) -> void:
 		check(absf(unit.base-city.ground.h-n*Tour.HEIGHT-Tour.Facade.FLOOR)<.002,"Wrong landing elevation")
 		check(unit.rooms[0].viewport_3d.world_3d==city.get_world_3d(),"A finished flat stayed in its staging world")
 
+# Run the actual Shiro switchback while the next tenant moves furniture.
+# One stream per 50 ms of movement, with the player's 120 Hz substeps.
+func tower_edit(lot:Dictionary,houses:Dictionary) -> void:
+	label=lot.address+" stair edit"
+	setup(lot,houses)
+	city.origins[Vector2i(floori(lot.x/160.),floori(lot.z/160.))]=[lot]
+	var id:String=lot.id
+	var second:Dictionary=houses.studio.duplicate(true)
+	second.merge({"lot":lot.lot,"siteId":id+"/2","apartmentFloor":2,"ownerId":"neighbor","accessible":true,"version":1})
+	var edited:=second.duplicate(true)
+	edited.layout.objects.pop_back()
+	edited.version=2
+	var upstairs:=second.duplicate()
+	upstairs.merge({"siteId":id+"/17","apartmentFloor":17,"ownerId":"remote","accessible":false},true)
+	city.sync_homes([second])
+	city.gallery=city.ground.h+Tour.HEIGHT
+	var props=city.parcels
+	props.stream(city,Vector2(lot.centerX,lot.centerZ))
+	var shell:District.Block=city.active[id]
+	var stair:District.Block.Apartment=shell.apartments_by_id[id]
+	var first:Tour=city.tours[id]
+	var at:=stair.point(0.,.85)
+	var offset:=stair.point(-.78,.85)
+	var middle:=stair.point(-.78,stair.LAND+stair.RUN*.5)
+	var turn:=stair.point(-.78,stair.TURN+.62)
+	var across:=stair.point(.78,stair.TURN+.62)
+	var finish:=stair.point(.78,.85)
+	var path:=[offset,middle,turn,across,turn,middle,offset,at,offset,turn,across,finish,at]
+	var changed:=false
+	var leased:=false
+	var steps:=0
+	for target:Vector2 in path:
+		while at.distance_to(target)>.002:
+			var next:=at.move_toward(target,5.8*.05)
+			for i in 6:
+				var before:=city.gallery
+				at=city.walk(at,(next-at)/(6-i))
+				check(absf(city.gallery-before)<.05,"Height jump during an edit")
+			if at.distance_to(next)>.002:
+				check(false,"Stair blocked after an edit")
+				city.free()
+				return
+			if not changed and at.distance_to(middle)<.001:
+				city.sync_homes([edited],at)
+				changed=true
+			elif changed and not leased and props.staging:
+				var stage:District.Block=props.staging.block
+				city.sync_homes([edited,upstairs],at)
+				check(props.staging.get("block")==stage,"A lease on floor 17 cancelled the first landing")
+				leased=true
+			props.stream(city,at,false,true)
+			if city.active.get(id)!=shell or city.tours.get(id)!=first:
+				check(false,"Neighbour update removed the public staircase or an unrelated flat")
+				city.free()
+				return
+			check(shell.apartments_by_id[id]==stair and stair.end_flight==20,"Incomplete public staircase")
+			steps+=1
+			await process_frame
+	check(changed and leased and absf(city.gallery-city.ground.h-2.*Tour.HEIGHT)<.01,"Missed edit or landing")
+	await tower_landing(lot,at,2)
+	check(city.tours[id+"/2"].resident.version==2,"The edited flat stayed stale")
+	check(props.tenants[int(lot.lot)][17]==upstairs,"Offscreen lease lost")
+	# A lease on the incoming floor is different. Cancel that preview
+	# before it becomes accessible and retain the landing below.
+	var next:Tour=city.tours[id+"/3"]
+	var fourth:=upstairs.duplicate()
+	fourth.merge({"siteId":id+"/4","apartmentFloor":4},true)
+	city.gallery=city.ground.h+3.*Tour.HEIGHT
+	props.build(city,lot,true,true)
+	var incoming:District.Block=props.staging.block
+	check(props.staging.layers.has(id+"/4"),"Missing next floor preview")
+	city.sync_homes([edited,upstairs,fourth],at)
+	check(not props.staging and incoming.is_queued_for_deletion(),"Incoming lease kept a stale preview")
+	for i in 350:
+		props.stream(city,at,false,true)
+		if props.landings.get(id)==3:break
+		await process_frame
+	check(city.active.get(id)==shell and city.tours.get(id+"/3")==next,"Incoming lease removed the landing")
+	check(props.landings.get(id)==3 and props.tower_layers[id].has(id+"/4") and not city.tours.has(id+"/4"),"Locked floor was published as accessible")
+	print(lot.address," stair edit and reversal in ",steps," ticks")
+	city.free()
+
 func tower_sprint(site:Dictionary,houses:Dictionary) -> void:
 	var lot:=site.duplicate()
 	lot.merge({"tower":true,"model":"studio","stories":20,"homePlan":"studio"},true)
@@ -631,6 +713,8 @@ func run() -> void:
 	apartments(data.cases[1].site,data.houses)
 	await process_frame
 	await edit_on_stairs(data.cases[1].site,data.houses)
+	await process_frame
+	await tower_edit(data.tower,data.houses)
 	await process_frame
 	await tower_sprint(data.cases[1].site,data.houses)
 	await process_frame

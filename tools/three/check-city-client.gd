@@ -1144,7 +1144,7 @@ func check_stream(city) -> void:
 	# cannot replace its working street shell on a later tick.
 	for step in 96:
 		district.stream(start,false,true)
-		if props.staging and props.staging.rooms:break
+		if props.staging and props.staging.rooms and props.staging.rooms.values().front().batch:break
 		if step%8==0:await process_frame
 	assert(not props.staging.is_empty() and not props.staging.rooms.is_empty())
 	var interrupted:String=props.staging.id

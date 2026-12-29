@@ -71,7 +71,7 @@ void vertex() {
 	} else if(levels>=64.){
 		detail=vec2(abs(NORMAL.z)>.5 ? length(MODEL_MATRIX[0].xyz) : length(MODEL_MATRIX[2].xyz),NORMAL.z);
 	} else if (levels>.5 && fract(levels)>0.) {
-		// A Japanese tower keeps its street axis, handedness and facade.
+		// Keep the street axis, handedness and facade of each tower.
 		// Reuse the tree-detail varying on these instanced boxes only.
 		int flags=int(fract(levels)*64.);
 		bool lateral=(flags&2)!=0;
@@ -82,12 +82,69 @@ void vertex() {
 		bool flank=abs(face)<.5;
 		relative.x=flank ? (lateral ? local.x : local.y) : (lateral ? -local.y : local.x);
 		relative.z=flank==lateral ? span.x : span.y;
-		detail=vec2(float((flags&31)>>2),face);
+		detail=vec2(float((flags&31)>>2)+fract(levels*64.),face);
 		float handed=flank ? (lateral ? NORMAL.z : -NORMAL.x)*sign_z : face;
 		vec3 n=normalize(normal_street);
 		wall_frame=vec4(dot(center.xz,vec2(n.z,-n.x)),center.y-length(MODEL_MATRIX[1].xyz)*.5+.055,
 			handed,(flags&32)!=0 ? 1.05 : -.55);
 	}
+}
+
+// Match the broad paired windows, recessed stair, sill bands and
+// returned side panes of the regional apartment shell in metres.
+vec3 regional_wall(vec3 wall,vec3 light,vec3 p,vec2 style,float storeys) {
+	float floors=floor(storeys);
+	float y=(p.y+.5)*(floors+.835/2.65)-.055/2.65;
+	float h=fract(y);
+	float dy=clamp(fwidth(y)*.65,.01,.28);
+	float dx=clamp(fwidth(p.x)*.65,.03,.72);
+	bool side=abs(style.y)<.5;
+	bool front=style.y>.5;
+	float axis=p.x-wall_frame.w;
+	float wing=p.z*.5-sign(axis)*wall_frame.w-(front ? 1.59 : 3.16);
+	float u=side ? p.x-.43 : abs(axis)-(front ? 1.59 : 3.16)-wing*.5;
+	float width=side ? p.z*.245 : front ? wing*.5-.29 : wing*.345;
+	float opening=1.-smoothstep(width-dx,width+dx,abs(u));
+	float reveal=side ? .27 : .315;
+	if(side) {
+		float slot=abs(p.x+p.z*.5-1.43);
+		opening=max(opening,1.-smoothstep(.52-dx,.52+dx,slot));
+	} else if(front) {
+		if(floor(style.x)==6.) {
+			float flutes=abs(abs(u)-wing*.24);
+			opening*=smoothstep(.085-dx,.085+dx,flutes);
+		}
+		opening*=smoothstep(.045-dx,.045+dx,abs(u));
+		if(axis>0. && y<1.) opening=1.-smoothstep(.82-dx,.82+dx,abs(axis-2.46));
+	}
+	float edge=abs(h-.535);
+	float pane=opening*(1.-smoothstep(reveal-dy,reveal+dy,edge));
+	float trim=opening*(1.-smoothstep(.056-dy,.056+dy,abs(h-.19)));
+	vec3 band=light*(style.x>=6. ? vec3(.34,.28,.23) : vec3(.24,.31,.36));
+	if(front) {
+		wall=mix(band,wall,max(smoothstep(.85-dy,.85+dy,h),1.-opening));
+		if(fract(style.x)>.25) {
+			float rail=1.-smoothstep(.31-dy,.31+dy,h);
+			pane*=1.-rail;
+			trim=max(trim,rail*opening);
+		}
+	}
+	wall=mix(wall,light*vec3(.58,.62,.64),trim*.72);
+	float stair=0.;
+	if(!side) {
+		float core=front ? 1.56 : 3.18;
+		stair=1.-smoothstep(core-dx,core+dx,abs(axis));
+		wall=mix(wall,band,stair);
+		pane=mix(pane,front ? smoothstep(.075-dy,.075+dy,abs(h-.5)) : smoothstep(.41-dy,.41+dy,h),stair);
+	}
+	float room=tower_room(tower_address(wall_frame.x,wall_frame.y),vec2(side ? 0. : sign(axis),floor(y)));
+	float lit=step(side || !front ? .57 : .8,room)*(1.-smoothstep(.08,.8,day));
+	vec3 glass=mix(vec3(.069,.105,.136),vec3(.31,.42,.52),day);
+	glass*=.85+.20*room+.16*smoothstep(.3,.8,h);
+	glass+=vec3(.73,.52,.28)*lit*(1.-stair);
+	vec3 bays=mix(wall,glass,pane);
+	float cap=smoothstep(floors-dy,floors+dy,y);
+	return mix(bays,light*vec3(.44,.48,.52),cap);
 }
 
 // Keep the stair ribbon, wing openings and side light well as the near
@@ -176,7 +233,8 @@ void fragment() {
 		// metal cap instead of another row of illuminated apartments.
 		color*=mix(1.,.61,smoothstep(.32,.42,relative.y));
 	} else if (fract(levels)>0.) {
-		color=tower_wall(color,light,relative,detail,levels,day);
+		if(detail.x>4.5)color=regional_wall(color,light,relative,detail,levels);
+		else color=tower_wall(color,light,relative,detail,levels,day);
 	} else {
 		vec2 uv=vec2((abs(n.x)>.5?relative.z:relative.x)+.5,relative.y+.5);
 		vec2 st=uv*vec2(3.,levels);

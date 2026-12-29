@@ -162,13 +162,17 @@ func drive(controls:Vector2,brake:bool,dt:float) -> void:
 func align() -> void:
 	ground_car(self,district.ground,center,direction(),size)
 
-static func ground_car(root:Node3D,ground,at:Vector2,forward:Vector2,span:Vector2) -> void:
+static func ground_car(root:Node3D,ground,at:Vector2,forward:Vector2,span:Vector2,contacts:Array=[]) -> void:
 	var axle:=forward*span.x*.31
 	var track:=forward.orthogonal()*span.y*.41
-	var heights:=PackedFloat32Array()
-	for p:Vector2 in [at+axle+track,at+axle-track,at-axle+track,at-axle-track]:
-		heights.append(ground.height_at(p))
-	var pitch:float=(heights[0]+heights[1]-heights[2]-heights[3])/(span.x*1.24)
-	var roll:float=(heights[1]+heights[3]-heights[0]-heights[2])/(span.y*1.64)
+	var heights:Vector4
+	if contacts:
+		heights=Vector4(contacts[0].sample(ground,at+axle+track),contacts[1].sample(ground,at+axle-track),
+			contacts[2].sample(ground,at-axle+track),contacts[3].sample(ground,at-axle-track))
+	else:
+		heights=Vector4(ground.height_at(at+axle+track),ground.height_at(at+axle-track),
+			ground.height_at(at-axle+track),ground.height_at(at-axle-track))
+	var pitch:float=(heights.x+heights.y-heights.z-heights.w)/(span.x*1.24)
+	var roll:float=(heights.y+heights.w-heights.x-heights.z)/(span.y*1.64)
 	root.rotation=Vector3(atan(pitch),-Vector2.UP.angle_to(forward),atan(roll))
 	root.position=Vector3(at.x,(heights[0]+heights[1]+heights[2]+heights[3])*.25,at.y)
