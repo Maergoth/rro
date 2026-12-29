@@ -128,6 +128,21 @@ func _stair_playback(fps:int) -> void:
 		var packet:={"x":27.5,"y":21.5,"elevation":base+3.,"moveSeq":60,"movePath":[[30,27.5,25.,base+1.5]]}
 		Walk.track_player(actor,packet,stamp+1000,false,flights)
 		assert(actor.path.size()==4 and actor.path[1]==Vector3(13.75,base+1.5,12.5))
+		# A diagonal crossing changes columns as well as storeys. The
+		# two landing bends must retain their interpolated X positions.
+		body.position=Vector3(13.35,base,14.25)
+		var across:={"actor":body,"goal":body.position,"path":[],"yaw":0.}
+		for last in [Vector3(14.15,base+3.,10.75),Vector3(13.35,base,14.25)]:
+			stamp+=1000
+			Walk.track_player(across,{"x":last.x*2.,"y":last.z*2.,"elevation":last.y},stamp,false,flights)
+			assert(across.path.size()==3)
+			for frame in 3*fps:
+				Walk.advance_walk(across,1./fps)
+				var fraction:=(14.25-body.position.z)/3.5
+				assert(absf(body.position.x-lerpf(13.35,14.15,fraction))<.001,"Lost diagonal landing turn")
+				assert(absf(body.position.y-base-clampf(14.-body.position.z,0.,3.))<.001,"Crossed a landing vertically")
+				if not across.path:break
+			assert(not across.path and body.position.is_equal_approx(last))
 	# A flat room can sit above the stairs. Do not attach an actor
 	# crossing it to the flight beneath the floor.
 	body.position=Vector3(13.75,9.,14.25)

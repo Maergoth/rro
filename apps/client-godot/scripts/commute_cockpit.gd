@@ -30,7 +30,7 @@ var previous_yaw:=0.
 var style:Dictionary
 var ids:PackedStringArray
 
-func visible_outfit(character:Dictionary,local:bool) -> Dictionary:
+static func visible_outfit(character:Dictionary,local:bool) -> Dictionary:
 	var look:=Appearance.account(character)
 	look.towel=false
 	if local:
@@ -39,11 +39,15 @@ func visible_outfit(character:Dictionary,local:bool) -> Dictionary:
 		look.beard=0
 	return look
 
+static func parts_for(look:Dictionary,local:bool) -> PackedStringArray:
+	var parts:=Wardrobe.outfit(look)
+	if local:parts.remove_at(1) # Local face and hair would occlude the camera.
+	return parts
+
 func prepare(character:Dictionary,riding:=false) -> PackedStringArray:
 	from_right=riding
 	style=visible_outfit(character,not riding)
-	ids=Wardrobe.outfit(style)
-	if not riding:ids.remove_at(1) # Local face and hair would occlude the camera.
+	ids=parts_for(style,not riding)
 	add_child(actor)
 	add_child(controls)
 	return ids
@@ -80,17 +84,16 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 		controls.position=Vector3(0,.96,-.325)
 	pose(0.,0.,0.)
 
-func seat_passenger(renderer,character:Dictionary) -> void:
+func seat_passenger(renderer,character:Dictionary,fitted:Wardrobe=null) -> void:
 	empty_seat()
-	passenger=Wardrobe.new()
+	passenger=fitted if fitted else Wardrobe.new()
 	add_child(passenger)
 	passenger.position=Vector3(-position.x*2.,0,.30)
 	passenger.scale=Vector3.ONE*ACTOR_SCALE
 	passenger.rotation.y=PI
 	var look:=visible_outfit(character,from_right)
-	var parts:=Wardrobe.outfit(look)
-	if from_right:parts.remove_at(1)
-	passenger.setup(renderer.load_art)
+	var parts:=parts_for(look,from_right)
+	if not passenger.rig:passenger.setup(renderer.load_art)
 	passenger.equip(parts)
 	passenger.style(look)
 	pose_passenger()

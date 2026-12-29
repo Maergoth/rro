@@ -209,7 +209,8 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="",prepared=null) -> voi
 	var positions: Dictionary={}
 	var rounds:Dictionary={}
 	for worker in layout.get("crewPositions",[]):
-		positions[worker.id]=Vector3(worker.x*.5,worker.get("elevation",0.),worker.y*.5)
+		var foot:=Vector3(worker.x*.5,worker.get("elevation",0.),worker.y*.5)
+		positions[worker.id]=view.diners.on_flight(foot) if foot.y>0. else foot
 		if worker.has("round"):rounds[worker.id]=worker.round
 	if not reported and not cells:return
 	var used: Array[Vector3]=[]
@@ -245,6 +246,7 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="",prepared=null) -> voi
 			# A moved table can invalidate the old aisle. Re-anchor at the
 			# host's new free position instead of crossing a wall to reach it.
 			g.path.clear()
+			g.erase("step_aside")
 			g.goal=place
 			g.actor.position=place
 		g.station=station
@@ -262,7 +264,17 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="",prepared=null) -> voi
 				if party.get("tableObjectId")==station and party.get("guestCharacterId"):
 					g.partner=party.guestCharacterId
 					break
-		if fresh:g.actor.rotation.y=g.yaw
+		if fresh:
+			# A reconnect may draw the snapshot before the first animation
+			# tick. Do not show the bind pose with its empty raised tray hand.
+			# A table across the room can be sideways to a flight. Until
+			# playback has a direction, face the destination's landing so
+			# a loaded tray stays between the rails during the first tick.
+			if view.diners.flights and not is_zero_approx(fposmod(place.y,Walk.STOREY)):
+				g.yaw=PI if station and view.placed[station].position.y>place.y else 0.
+			g.actor.rotation.y=g.yaw
+			g.actor.pose(0,0.)
+			if view.diners.flights:view.diners.plant_feet(g.actor)
 		var loadout:Dictionary=slot.npc.get("tray",{})
 		if slot.npc.get("stockCarry"):
 			loadout=view.serving_trays.stock_load(slot.npc.stockCarry)
@@ -282,6 +294,61 @@ func sync(view,data: Dictionary,admit:=Callable(),only:="",prepared=null) -> voi
 			crew[key].actor.free()
 			crew.erase(key)
 
+# When an occupied column forces the server to use the middle path, pass
+# shoulder to shoulder in the two usable lanes. Apply this to the pose
+# only. The next playback sample still starts at the confirmed footfall.
+func _pass_on_flight(view,g:Dictionary) -> void:
+	var p:Vector3=g.actor.position
+	for flight:Dictionary in view.diners.flights:
+		# The rails continue to the flat turns. Keep the passing lane
+		# until both walkers clear the posts at either end.
+		if not is_equal_approx(p.x,float(flight.x)*.5+.75):continue
+		var run:=float(flight.y)*.5+3.5-p.z
+		if run<-.25 or run>3.25 or absf(p.y-float(flight.level)*Walk.STOREY-clampf(run,0.,3.))>.001:continue
+		for id in crew:
+			var other:Dictionary=crew[id]
+			var gap:Vector3=other.actor.position-p
+			if absf(gap.z)>1.4 or absf(gap.y)>1.4 or absf(gap.x)<.279 or absf(gap.x)>.501:continue
+			var step:float=-signf(gap.x)*view.diners.OUTER_LANE*(1.-smoothstep(.5,1.4,absf(gap.z)))
+			g.step_aside=step
+			g.actor.position.x+=step
+			break
+		break
+
+# The server tracks crew, but departing diners finish their walks locally.
+# A returning busser can catch the last diner from behind. Match the
+# diner's pace around the landing, preserving every queued server bend.
+func _stair_delta(view,g:Dictionary,delta:float) -> float:
+	var p:Vector3=g.actor.position
+	var near:=not is_zero_approx(fposmod(p.y,Walk.STOREY))
+	for i in mini(3,g.path.size()):
+		if view.diners.stair_stops.has(g.path[i]):
+			near=true
+			break
+	if not near:return delta
+	# A short network footfall can use only a fraction of the frame.
+	# Preview the same remaining distance as advance_walk, around bends.
+	var speed:=float(g.get("walk_speed",1.))
+	if speed<=0.:return 0.
+	var distance:=delta*speed
+	var next:=p
+	for stop:Vector3 in g.path:
+		var gap:=next.distance_to(stop)
+		next=next.move_toward(stop,distance)
+		distance-=gap
+		if distance<=0.:break
+	for id in view.diners.guests:
+		var diner:Dictionary=view.diners.guests[id]
+		if not diner.path:continue
+		var foot:Vector3=diner.actor.position
+		if absf(foot.y-next.y)>.8 or Vector2(foot.x-next.x,foot.z-next.z).length_squared()>.55*.55:continue
+		# On a perpendicular crossing the diner yields to crew. Waiting
+		# on both sides of the same turn would trap them indefinitely.
+		if (foot-p).dot(next-p)<=0. or (diner.path[0]-foot).dot(next-p)<=0.:continue
+		var clear:=Vector2(foot.x-p.x,foot.z-p.z).length()-.55
+		delta=minf(delta,maxf(0.,clear)/speed)
+	return delta
+
 func animate(view,delta: float,observer:Camera3D=null) -> void:
 	if crew.is_empty():return
 	clock+=delta
@@ -292,8 +359,14 @@ func animate(view,delta: float,observer:Camera3D=null) -> void:
 	for g in crew.values():
 		var actor=g.actor
 		g.clock+=delta
-		var facing:=Walk.advance_walk(g,delta)
-		g.weight=move_toward(g.weight,0. if g.path.is_empty() else 1.,delta*7.)
+		if g.has("step_aside"):
+			actor.position.x-=g.step_aside
+			g.erase("step_aside")
+		var dt:=delta
+		if g.path and view.diners.stair_stops and view.diners.guests:dt=_stair_delta(view,g,delta)
+		var facing:=Walk.advance_walk(g,dt)
+		if view.diners.flights and (g.path or g.travelled):_pass_on_flight(view,g)
+		g.weight=move_toward(g.weight,0. if dt==0. or g.path.is_empty() else 1.,delta*7.)
 		g.stride=fposmod(g.stride+g.travelled/(view.wardrobe.STRIDE*view.ACTOR_SCALE),1.)
 		if g.partner and g.weight==0. and view.actors.has(g.partner) and clock<g.ends:
 			var toward:Vector3=view.actors[g.partner].actor.position-actor.position
@@ -315,6 +388,7 @@ func animate(view,delta: float,observer:Camera3D=null) -> void:
 			else:
 				Idle.pose(g,g.intent,clock-g.since,g.voice,g.ends-clock,clock-g.moved)
 			if g.weight==0. and not carrying:Turn.pose(g,false)
+			if view.diners.flights:view.diners.plant_feet(actor)
 		g.tag.visible=false
 		if view.eye_view:continue
 		if view.lens.is_position_behind(actor.global_position):continue

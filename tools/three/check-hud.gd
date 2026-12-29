@@ -1606,6 +1606,26 @@ func check_faces(data:Dictionary) -> void:
 	assert(hud.face_name.visible)
 	view.placed.erase("test-blocker")
 	cabinet.free()
+	# Aim directly through a stack, then beside it and over it. The handoff
+	# label and the empty part of the shelf must not suppress a visible face.
+	var tray_model:=Node3D.new()
+	view.dressing.add_child(tray_model)
+	for fountain in [false,true]:
+		var stack:Dictionary=view.serving_trays._rack(tray_model,fountain)
+		view.serving_trays.stacks["sight-test"]=stack
+		var middle:Vector3=view.lens.global_position.lerp(hud.face_name.hit,.5)
+		tray_model.global_position=middle-stack.node.position-stack.pile.get_center()
+		aim_face(staff,from)
+		assert(not hud.face_name.visible)
+		tray_model.position.x+=.36
+		aim_face(staff,from)
+		assert(hud.face_name.visible)
+		tray_model.position+=Vector3(-.36,-.16,0)
+		aim_face(staff,from)
+		assert(hud.face_name.visible)
+		view.serving_trays.stacks.erase("sight-test")
+		stack.node.free()
+	tray_model.free()
 	diner.show()
 	diner.position=Vector3(4.,0.,2.72)
 	diner.rotation=Vector3(0.,PI,0.)
@@ -1626,6 +1646,7 @@ func check_faces(data:Dictionary) -> void:
 			assert(hud.size==Vector2(area))
 			aim_face(diner,from)
 			assert(hud.face_name.visible and hud.face_name.text==named.display_name)
+			assert(hud.face_name.get_theme_font_size("font_size")== (16 if area.x==800 else 32))
 			assert(Rect2(Vector2.ZERO,hud.size).encloses(hud.face_name.get_global_rect()))
 			check_upkeep()
 		root.content_scale_size=canvas

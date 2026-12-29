@@ -222,7 +222,7 @@ func _ready() -> void:
 	add_to_group("room_lights")
 	refresh_lighting()
 	if street_room:before=Hitches.record(&"venue_world",before)
-	library=load(LIBRARY).new(MODEL_ROOT)
+	library=load(LIBRARY).new(MODEL_ROOT,street_catalog)
 	library.resource_time=Hitches.record
 	room.relief=library.relief
 	room.set_notify_transform(true)
@@ -246,16 +246,16 @@ func _ready() -> void:
 	if street_room:Hitches.record(&"venue_registry",before)
 
 func _register_models() -> void:
-	# Only catalog definitions are reused. The library has already made
-	# private POS bounds, so merge missing definitions without replacing
-	# stock records. Never transfer room meshes, paint or light uniforms.
+	# The library has its own index and private POS bounds. Never
+	# transfer room meshes, paint or light uniforms in this registry.
 	if street_room and street_catalog:
 		ids=street_catalog.ids.duplicate()
-		library.index.merge(street_catalog.models)
 		finishes._aliases=street_catalog.aliases.duplicate()
 		return
+	var terminals:Array[Dictionary]=[]
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
+		if m.id=="pos-terminal":terminals.append(m)
 	dining_art.register(ids,library.index)
 	bar_seating.register(ids,library.index)
 	parlor_art.register(ids,library.index)
@@ -269,7 +269,10 @@ func _register_models() -> void:
 	for key in ["bar-well","bar-well-alt"]:
 		library.index[key]={"id":"bar-well","footprint":[4,2],"max":[1.,.5,1.29],"min":[-1.,-.5,0.],"seats":[]}
 	if street_room:
-		street_catalog={"ids":ids.duplicate(),"models":library.index.duplicate(),"aliases":finishes._aliases.duplicate()}
+		street_catalog={"ids":ids.duplicate(),"models":library.index.duplicate(),"aliases":finishes._aliases.duplicate(),"terminals":terminals}
+		for entry:Dictionary in terminals:street_catalog.models.erase(entry.key)
+		for entries in street_catalog.values():entries.make_read_only()
+		street_catalog.make_read_only()
 
 func refresh_lighting() -> void:
 	if library:

@@ -33,19 +33,22 @@ class CutImport extends ArtImport:
 		var model:=loader.generate_scene(state)
 		started=Hitches.record(&"wardrobe_scene",started)
 		if model:
+			preload("res://runtime3d/wardrobe.gd").prepare_panels(state,path)
 			var template:=PackedScene.new()
 			if template.pack(model)==OK:templates[path]=template
 			model.free()
 			Hitches.record(&"wardrobe_pack",started)
 
 # A finite set of modules for one known outfit. Only parsing touches the
-# worker. Construct at most one template on the render thread per frame.
+# worker. By default construct one template per frame. Local pedestrians
+# can spend the rest of their own slice on cuts already decoded.
 class OutfitImport:
 	const Actor=preload("res://runtime3d/wardrobe.gd")
 	var task:=-1
 	var cut:CutImport
 	var modules:PackedStringArray
 	var ready:Array[CutImport]=[]
+	var install_budget_us:=0
 
 	func _init(ids:PackedStringArray) -> void:
 		modules=ids.duplicate()
@@ -61,19 +64,29 @@ class OutfitImport:
 	# A restored driver is needed before the player takes control. Queue
 	# the known cuts in one job while the first street blocks are built.
 	# The worker owns only import documents, never the template cache.
-	func prefetch(renderer) -> void:
+	func prefetch(renderer,overlap:PackedStringArray=[]) -> void:
 		if task>=0:return
 		var seen:Dictionary=renderer.wardrobe_templates.duplicate()
+		# A preceding outfit can own some of these modules. Check its
+		# results on admission. If it left the street early, advance()
+		# still has the missing modules and will fetch them normally.
+		var deferred:=PackedStringArray()
+		var loading:={}
+		for other in overlap:loading[Actor.PATH%Actor.SHIRT_SOURCES.get(other,other)]=true
 		while modules:
 			var id:=modules[modules.size()-1]
 			modules.resize(modules.size()-1)
 			var path:String=Actor.PATH%Actor.SHIRT_SOURCES.get(id,id)
 			if seen.has(path):continue
 			seen[path]=true
+			if loading.has(path):
+				deferred.append(id)
+				continue
 			var work:=CutImport.new()
 			work.path=path
 			work.renderer_script=renderer.get_script()
 			ready.append(work)
+		modules=deferred
 		if ready:task=WorkerThreadPool.add_task(parse_all.bind(ready),false,"Commuter outfit")
 
 	static func parse_all(pieces:Array[CutImport]) -> void:
@@ -90,7 +103,10 @@ class OutfitImport:
 				cut=null
 				return false
 		if ready:
-			ready.pop_front().install(templates)
+			var until:int=Time.get_ticks_usec()+install_budget_us
+			while ready:
+				ready.pop_front().install(templates)
+				if Time.get_ticks_usec()>=until:break
 			return false
 		while modules:
 			var id:=modules[modules.size()-1]

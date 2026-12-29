@@ -8,6 +8,8 @@ const WallTiles=preload("res://scripts/wall_tiles.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const Radiance=preload("res://scripts/street_radiance.gd")
 const RISE:=3.
+const STEPS:=16
+const STEP:=RISE/STEPS
 const TRIM:="244038"
 const BRASS:="d8ae67"
 const WALNUT:="774831"
@@ -100,8 +102,6 @@ func _opening(lower:int) -> Dictionary:
 	return cells
 
 func _flight(parent:Node3D,flight:Dictionary,height:float) -> void:
-	const STEPS:=16
-	const STEP:=3./STEPS
 	const PITCH:=PI*.25
 	if not meshes.has("WalnutStair"):
 		_start()

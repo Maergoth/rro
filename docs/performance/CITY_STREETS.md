@@ -81,3 +81,17 @@ The frontage test checks the stair approach, tenant slots and limits of every ne
 ## Route regression checks
 
 `node tools/three/check-city-route.mjs jp-kanto us-gulf-coast fr-provence` inspected 743,243 deeds, 733,051 walkways, 29,674 drives, 650 venues and 8,371 sampled streets with crossings across 13 regions. The suite checked 2,088 ordinary lots including 164 vacant groves and 468 walk-ups, 130 bay-to-host walks and 801,946 lanes with zero reported lane failures. The apartment, restaurant, manor and shore round trip passed in all three selected regions. These checks use the movement and vehicle solvers. They do not cover the installed client after an update or two people sharing a vehicle.
+
+## A turn compared with a walk
+
+The street capture now starts walkers and cars from the same simulated server reply. The earlier harness changed walkers from time zero to the server clock at the first daylight change. Counts now use each person's interpolated position for both the camera check and the body check. The new pavement pair looks east from the actual last waypoint of the 64 m walk. The existing street pair still tests a sudden camera cut.
+
+In `clock-1` (the previous resource pack) and `clock-2` (current source at the time of the test), the first spawn had 19 residents. Both nearby candidates in the view had their models ready in the second run, compared with neither in the first. Twenty ticks after the cut, the second run had 9 of 20 residents ready, including 2 of 4 in view within 60 m. The first run had 2 of 20 and 0 of 4. On the uninterrupted walk both runs reached 18 of 18 in daylight and 20 of 20 at night. Buildings can still hide a candidate. These captures check readiness on a repeatable route. The number of workers finishing in a particular frame can vary between runs.
+
+The third run, `clock-3`, added a same-lane spacing check. Two people on the first route had closed to 4 cm at night. In the repeat no recorded pair was closer than 62 cm in any of the views. Only ordinary pedestrians yield to a slower person on their own line. Staff follow the shift schedule. Facing directions determine one common forward axis for a bend, so the follower gives way without blocking opposing traffic.
+
+At spawn both candidates in the near camera cone had bodies. Twenty ticks after the cut three of four candidates were ready. On the walk, all 19 residents were ready by day and 20 at night. This running-source check had another scene loading concurrently for part of the test. Use it for appearance, spacing and readiness only.
+
+The client now rechecks the camera when a slot opens after a turn of about 35 degrees or a move of more than 8 m. It preserves every fourth slot for the oldest request. It also fits the original private clothing instances directly to the actor. The interrupted-outfit test checks that the actual pieces, their surface overrides and the replacement rig survive a switch.
+
+In the Windows export `pack-10` on the standard Vulkan engine at 1920 × 1080 High, both spawn candidates and all four street candidates had finished after the cut. At night all five street candidates were ready. On the pavement 19 of 19 and 20 of 20 were ready. No sampled pair closed within 62 cm. The capture used local street activity, a simulated clock and the 64 m walk in daylight, night and rain. The cut advances 20 ticks and is a stress case, not a zero-frame readiness guarantee.

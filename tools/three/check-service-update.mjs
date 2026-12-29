@@ -1,91 +1,129 @@
-// Exercise a staged Windows client and the same profile after updating
-// guest labels. No external account, launcher or shared server is used.
+// Start a shift on the previous Windows build. End it, shut down both sides,
+// patch two isolated installs and reopen the SQLite world on development.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {once} from "node:events";
-import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from "node:fs";
+import {mkdirSync,mkdtempSync,writeFileSync} from "node:fs";
 import {rm} from "node:fs/promises";
-import {createServer} from "node:http";
 import {resolve} from "node:path";
 import {createInterface} from "node:readline";
-import {signup} from "../../dist/server/auth.js";
-import {loadContent} from "../../dist/server/content.js";
-import {createDatabase} from "../../dist/server/database.js";
-import {foundRestaurant} from "../../dist/server/layout-service.js";
-import {LiveService} from "../../dist/server/live-service.js";
-import {setMenu} from "../../dist/server/menu.js";
-import {orderProteins} from "../../dist/server/protein-stock.js";
-import {attachRealtime} from "../../dist/server/realtime.js";
-import {useBasin,useRestroom} from "../../dist/server/sanitation.js";
-import {PREP_MS} from "../../dist/server/shift-prep.js";
-import {train} from "../../dist/server/training.js";
-import {copyCityProject} from "./city-test-package.mjs";
+import {pathToFileURL} from "node:url";
+import {buildDeed} from "./deed-fixture.mjs";
+import {prepareHostUpgrade} from "./service-update-local.mjs";
 
-const [source,flag]=process.argv.slice(2);
-assert(source&&(!flag||flag==="--rendered"),"Provide an unpacked client directory and optionally --rendered");
+const [source,baseline,flag]=process.argv.slice(2);
+assert(source&&baseline&&(!flag||flag==="--rendered"),"Provide an unpacked client beside its index, the matching built server and optionally --rendered");
 const rendered=!!flag;
-const release=JSON.parse(readFileSync(resolve(source,"rro-release.json"),"utf8"));
 const folder=resolve("run/world-pass");
 mkdirSync(folder,{recursive:true});
 const base=mkdtempSync(resolve(folder,"service-update-"));
-console.log(release.version,base);
+console.log(base);
 let now=Date.UTC(2027,3,16,16);
 Date.now=()=>now;
-const reg=loadContent(),db=createDatabase(":memory:",reg);
-const live=LiveService.career(db,reg);
-const {account,sessionToken}=signup(db,reg,{username:"TableLead",displayName:"TableLead",email:"host@example.invalid",password:randomUUID()});
-const me=account.characterId;
-train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get("manager").skills[4].id],
-  strengths:["intellect","charisma","stamina","dexterity","luck"]});
-const house=foundRestaurant(db,reg,account,{regionId:"us-mid-atlantic",name:"Busy Corner",finance:true}).id;
-setMenu(db,house,me,{mains:["house"],drinks:["soda"],bulk:false,pricing:"standard"});
-orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:25}]});
-const open=()=>{
-  const shift=live.openShift(house,account,1,1);
-  live.join(account,shift.id,{kind:"employee",roleId:"host-busser"});
-  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shift.id);
-  now+=PREP_MS;
-  live.heartbeat(account,shift.id);
-  live.advancePrep(now);
-  return shift;
-};
-const first=open();
-useBasin(db,house,live.offerWipe(first.id));
-useRestroom(db,house,live.offerWipe(first.id),16);
-const left=live.snapshot(first.id).sanitation.restroom;
-assert.deepEqual([left.paper,left.towels,left.soap],[8,7,7]);
-live.leave(account,first.id);
-now=first.closesAt;
-live.endStore(first.id,now);
-assert.equal(live.snapshot(first.id).shift.state,"closed");
-const {id}=open();
-db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
-assert.deepEqual(live.snapshot(id).sanitation.restroom,left);
-const party=live.createParty(id,"npc",null,2,.1,"04f192c8-8b99-4935-bb9e-b97f44fb8c71");
-assert(party);
-db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE party_id=? AND activity_id='host-busser-arrival-dialogue'").run(now,party);
-live.advanceParty(party,"host-busser-arrival-dialogue");
-const frame=()=>live.view(live.snapshot(id),me);
-const {layout}=frame();
-const host=layout.objects.find(o=>o.definitionId==="host-stand").id;
-const position=db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=? AND service_shift_id=?");
-function place(spot){
-  position.run(spot.x,spot.y,me,id);
-  live.heartbeat(account,id);
-  live.emitSnapshot(id);
+const database=resolve(base,"world.sqlite");
+const regionId="us-mid-atlantic",vehicle="boardwalk-surf-wagon-00";
+
+async function world(path){
+  const api={};
+  for(const mod of ["auth","content","database","http-server","live-service","realtime","training","starting-car","layout-service",
+    "city-world","city-presence","city-presence-store","housing","menu","protein-stock","sanitation","shift-prep"]){
+    Object.assign(api,await import(pathToFileURL(resolve(path,"dist/server",mod+".js"))));
+  }
+  const reg=api.loadContent(resolve(path,"packages/game-data"));
+  const db=api.createDatabase(database,reg);
+  api.ensureCityPresence(db);
+  const live=api.LiveService.career(db,reg);
+  const server=api.createHttpServer(db,reg,live),channel=api.attachRealtime(server,db,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  return {...api,db,reg,server,live,async close(){
+    await channel.close();
+    await new Promise(done=>server.close(done));
+    live.stop();
+    db.close();
+  }};
 }
-const start=performance.now();
-Date.now=()=>now+Math.floor(performance.now()-start);
-const furniture=[...reg.furnitureById.values()].map(({id,width,height})=>({id,width,height}));
-writeFileSync(resolve(base,"shift.json"),JSON.stringify({furniture,left,id,party,me}));
-const server=createServer(),channel=attachRealtime(server,db,live);
-const {exe,project}=copyCityProject(source,base,"game");
-const profile=resolve(base,"profile");
-mkdirSync(profile);
-const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith("RRO_")));
-for(const k of ["APPDATA","LOCALAPPDATA","XDG_DATA_HOME","XDG_CACHE_HOME","HOME","USERPROFILE","TEMP","TMP"])env[k]=profile;
-async function check(stage,size){
+
+function create(w){
+  const {reg,db}=w;
+  const {account,sessionToken}=w.signup(db,reg,{username:"TableLead",displayName:"TableLead",email:"host@example.invalid",password:randomUUID()});
+  const me=account.characterId;
+  w.train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get("manager").skills[4].id],
+    strengths:["intellect","charisma","stamina","dexterity","luck"]});
+  const house=w.foundRestaurant(db,reg,account,{regionId,name:"Busy Corner",finance:true}).id;
+  w.setMenu(db,house,me,{mains:["house"],drinks:["soda"],bulk:false,pricing:"standard"});
+  w.orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:25}]});
+  w.buyStartingCar(db,reg,me,{bike:true});
+  db.prepare("UPDATE characters SET cash_cents=200000000,home_region_id=? WHERE id=?").run(regionId,me);
+  db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(me,vehicle);
+  const {sessionId}=w.authenticateSession(db,sessionToken);
+  const city=w.getCity(regionId),plot=city.lots.find(p=>p.model==="plot");
+  const presence=(body,time)=>w.cityPresence(db,me,sessionId,{regionId,revision:city.revision,...body},time);
+  presence({action:"start"},now-1700000);
+  presence({action:"presence",mode:"foot",x:plot.sign[0],z:plot.sign[1],y:plot.padCm*.01,yaw:0},now);
+  const quote=w.housing(db,me,regionId,undefined,undefined,"single",plot.lot);
+  const buy=w.housingCheckout(db,me,sessionId,{action:"buy",parcel:quote.streetParcel,version:quote.version,
+    regionId,area:plot.area,move:true,listingId:plot.model,expectedCents:-quote.listings[0].priceCents},now);
+  const layout=buildDeed(buy.home.layout);
+  now+=120000;
+  presence({action:"presence",mode:"foot",x:plot.x+1,z:plot.z+plot.depth-2,y:plot.padCm*.01,yaw:0},now);
+  w.housingCheckout(db,me,sessionId,{action:"save",layout,version:buy.version,regionId},now);
+  w.leaveCity(db,me);
+  return {house,me,sessionToken,site:buy.home.siteId,plotId:plot.id};
+}
+
+function open(w,player,stage){
+  const {db,live,reg,server}=w;
+  const {house,sessionToken,me,site,plotId}=player;
+  const {account}=w.authenticateSession(db,sessionToken);
+  assert.equal(account.characterId,me);
+  const project=w.getCity(regionId),trip=w.cityRestaurant(db,regionId);
+  trip.room=w.streetDiningRoom(db,reg,trip.restaurantId);
+  const saved=w.cityResidences(db,regionId,me,now);
+  const {home}=w.housing(db,me);
+  assert.equal(home.siteId,site);
+  assert.deepEqual(home.layout.garage,{x:0,y:14});
+  writeFileSync(resolve(base,"garage.json"),JSON.stringify({project,trip,houses:w.cityHouses,saved,plot:project.lots.find(p=>p.id===plotId)}));
+  const shift=live.openShift(house,account,1,1);
+  const {id}=shift;
+  live.join(account,id,{kind:"employee",roleId:"host-busser"});
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
+  now+=w.PREP_MS;
+  live.heartbeat(account,id);
+  live.advancePrep(now);
+  if(stage==="package"){
+    w.useBasin(db,house,live.offerWipe(id));
+    w.useRestroom(db,house,live.offerWipe(id),16);
+    player.left=live.snapshot(id).sanitation.restroom;
+    assert.deepEqual([player.left.paper,player.left.towels,player.left.soap],[8,7,7]);
+    assert(player.left.cleanliness<100);
+    player.first=id;
+  }else assert.notEqual(id,player.first);
+  const left=live.snapshot(id).sanitation.restroom;
+  assert.deepEqual(left,player.left);
+  db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
+  const party=live.createParty(id,"npc",null,2,.1,stage==="package"?"04f192c8-8b99-4935-bb9e-b97f44fb8c71":"04f192c8-8b99-4935-bb9e-b97f44fb8c72");
+  assert(party);
+  db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE party_id=? AND activity_id='host-busser-arrival-dialogue'").run(now,party);
+  live.advanceParty(party,"host-busser-arrival-dialogue");
+  const {layout}=live.view(live.snapshot(id),me);
+  const host=layout.objects.find(o=>o.definitionId==="host-stand").id;
+  const position=db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=? AND service_shift_id=?");
+  function place(spot){
+    position.run(spot.x,spot.y,me,id);
+    live.heartbeat(account,id);
+    live.emitSnapshot(id);
+  }
+  const furniture=[...reg.furnitureById.values()].map(({id,width,height})=>({id,width,height}));
+  writeFileSync(resolve(base,"shift.json"),JSON.stringify({furniture,left,id,party,me,vehicle}));
+  return {account,id,sessionToken,server,live,layout,place,host,closesAt:shift.closesAt};
+}
+
+async function check(stage,client,shift){
+  const {size,env}=client;
+  const {account,id,sessionToken,server,live,layout,place,host}=shift;
+  const {exe,project}=client.install(stage);
   const label=stage+"-"+size;
   live.join(account,id,{kind:"employee",roleId:"host-busser"});
   place(layout.interactionPoints[host][0]);
@@ -95,30 +133,48 @@ async function check(stage,size){
     {cwd:base,env:{...env,RRO_HUD_UPDATE:base,RRO_HUD_LABEL:label,RRO_TEST_TOKEN:sessionToken,
       RRO_TEST_URL:"http://127.0.0.1:"+server.address().port},windowsHide:true,timeout:75000});
   let passed=false,failed=false;
+  const faces={};
   for(const stream of [child.stdout,child.stderr])createInterface({input:stream}).on("line",line=>{
+    const face=/^Hovered (crew|guest) (.+)$/.exec(line);
+    if(face)faces[face[1]]=face[2];
     if(line==="CHECK SINK")place(layout.restroom.sinks?.[0]??layout.restroom.sink);
     if(line==="HOST PASS")passed=true;
     if(/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i.test(line))failed=true;
     console.log(label,line);
+    if(/SCRIPT ERROR|Assertion failed/.test(line))child.kill();
   });
   const [exit]=await once(child,"close");
   assert.equal(exit,0);
   assert(passed&&!failed);
+  assert(faces.crew&&faces.guest,"Both kinds of names must be visible");
+  return faces;
 }
 try{
-  server.listen(0,"127.0.0.1");
-  await once(server,"listening");
+  const clients=prepareHostUpgrade(source,base);
+  let player;
   for(const stage of ["package","updated"]){
-    // Update only the files required for names on this isolated project.
-    if(stage==="updated")for(const name of ["runtime3d/appearance.gd","scripts/face_hint.gd","scripts/live_diners.gd","scripts/movement.gd"])
-      copyFileSync(resolve("apps/client-godot",name),resolve(project,name));
-    for(const size of ["800x450","3840x2160"])await check(stage,size);
+    const w=await world(stage==="package"?baseline:".");
+    try{
+      if(!player)player=create(w);
+      const shift=open(w,player,stage);
+      const start=performance.now();
+      Date.now=()=>now+Math.floor(performance.now()-start);
+      const faces=[];
+      for(const client of clients)faces.push(await check(stage,client,shift));
+      // The same party must present the same identity after reconnecting.
+      // A different worker can be the first to walk into view.
+      assert.equal(faces[0].guest,faces[1].guest);
+      Date.now=()=>now;
+      // Closing the realtime socket already signed the host out.
+      now=shift.closesAt;
+      w.live.endStore(shift.id,now);
+      assert.equal(w.live.snapshot(shift.id).shift.state,"closed");
+    }finally{await w.close();}
   }
 }finally{
-  await channel.close();
-  await new Promise(done=>server.close(done));
-  live.stop();
-  db.close();
-  assert.equal(project,resolve(base,"game"));
-  await rm(project,{recursive:true,force:true,maxRetries:10,retryDelay:500});
+  assert(base.startsWith(resolve(folder,"service-update-")));
+  for(const name of ["800x450","3840x2160","candidate.zip","candidate.index.gz","packages.json","shift.json","garage.json",
+    "world.sqlite","world.sqlite-wal","world.sqlite-shm"]){
+    await rm(resolve(base,name),{recursive:true,force:true,maxRetries:10,retryDelay:500});
+  }
 }

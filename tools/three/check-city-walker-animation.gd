@@ -8,6 +8,10 @@ const Vehicle=preload("res://scripts/city_vehicle.gd")
 
 class PeerStreet extends Node:
 	var district=self
+	var camera:Camera3D
+	var player:=Vector2.ZERO
+	var position_2d:=Vector2.ZERO
+	var aim:=0.
 	var vehicle_renderer:Vehicle.Look
 	var activity:={"window_scale":Vector3.ONE}
 	var paint:=ShaderMaterial.new()
@@ -88,8 +92,19 @@ func check_retirement() -> void:
 		var actor:=start_outfit(peers,g)
 		assert(actor.rig and not actor.visible)
 		await process_frame
+		var imported:={}
+		var load_cut:Callable=actor.load_part
+		actor.load_part=func(path:String,index:int):
+			var source:Node3D=load_cut.call(path,index)
+			for mesh in source.find_children("*","MeshInstance3D",true,false):
+				imported[mesh.get_instance_id()]=true
+			return source
 		var equipped:=actor.equip(["person","ines","tee","slacks"])
 		assert(equipped)
+		for pieces:Array in actor.loaded.values():
+			for piece:MeshInstance3D in pieces:
+				assert(imported.has(piece.get_instance_id()) and piece.get_parent()==actor.rig)
+		actor.load_part=load_cut
 		peers.tint()
 		if replace:peers.rebuild(g,"foot","")
 		else:
@@ -116,8 +131,40 @@ func check_retirement() -> void:
 	street.free()
 	print("Interrupted passenger, replacement outfit and completed avatar retired")
 
+func check_lookahead() -> void:
+	var street:=PeerStreet.new()
+	root.add_child(street)
+	var lens:=Camera3D.new()
+	street.add_child(lens)
+	street.vehicle_renderer=Vehicle.renderer_for(lens)
+	street.paint.shader=preload("res://scripts/commute_surface.gdshader")
+	street.paint.set_shader_parameter("day",1.)
+	var locals:=Walkers.Pedestrians.new()
+	street.add_child(locals)
+	locals.watch_frontage(street)
+	var first:={"id":"one","x":1.,"z":0.,"yaw":0.,"look":{}}
+	var other:={"id":"two","x":9.,"z":0.,"yaw":0.,"look":{},"name":"Inés"}
+	locals.sync([first,other])
+	assert(not locals.others.one.has("tag"))
+	assert(locals.others.two.tag.text=="Inés" and not locals.others.two.tag.visible)
+	locals.animate(.01)
+	locals.animate(.01)
+	assert(locals.job.id=="one" and locals.upcoming.id=="two")
+	# With matching clothes, the second walker waits for the first one's
+	# templates. Walk away before the first rig can be mounted.
+	assert(locals.upcoming.outfit.task==-1 and locals.upcoming.outfit.modules.size()>0)
+	locals.sync([other])
+	while not locals.others.two.has("body"):
+		locals.animate(.01)
+		await process_frame
+	assert(locals.others.two.body.visible and locals.others.two.body.surfaces)
+	assert(not locals.upcoming and not locals.queue)
+	street.free()
+	print("Interrupted shared outfit recovered and only named commuters received a label")
+
 func run() -> void:
 	await check_retirement()
+	await check_lookahead()
 	var city:=Street.new()
 	root.add_child(city)
 	city.add_child(city.camera)

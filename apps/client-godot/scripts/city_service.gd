@@ -11,6 +11,9 @@ var pending:=""
 var next_walk:Dictionary={}
 var next_data:Dictionary={}
 var preparing:Threshold.Room
+var next_plan:Dictionary={}
+var next_lot:Node3D
+var next_front:Node3D
 var awaiting_stage:=false
 var generation:=0
 var refresh_id:=""
@@ -256,6 +259,11 @@ func received(ok:bool,data:Dictionary,_status:int,walk:Dictionary,request_genera
 
 func _cancel() -> void:
 	if is_instance_valid(preparing):preparing.queue_free()
+	if is_instance_valid(next_lot):next_lot.queue_free()
+	if is_instance_valid(next_front):next_front.queue_free()
+	next_plan={}
+	next_lot=null
+	next_front=null
 	preparing=null
 	awaiting_stage=false
 	next_walk={}
@@ -281,17 +289,29 @@ func prepare_step() -> void:
 			district.stage_restaurant(preparing,next_data,true)
 			awaiting_stage=false
 	elif preparing.prepared_room:preparing.furnish_slice(Jobs.slice_us(1500))
+	elif not next_lot:
+		next_plan=Venue.plan(_trip(next_walk,next_data))
+		next_lot=district.prepare_parking(next_plan)
+	elif not next_front:
+		next_front=district.prepare_front(_trip(next_walk,next_data),next_plan)
 	else:
 		_publish(next_walk,next_data,preparing)
 		preparing=null
+		next_lot=null
+		next_front=null
 		_cancel()
 	Jobs.finish(&"city_restaurant",start)
 
-func _publish(walk:Dictionary,data:Dictionary,room:Threshold.Room) -> void:
+func _trip(walk:Dictionary,data:Dictionary) -> Dictionary:
 	var trip:Dictionary=district.trip.merged(walk,true)
 	trip.room=data
+	return trip
+
+func _publish(walk:Dictionary,data:Dictionary,room:Threshold.Room) -> void:
+	var trip:=_trip(walk,data)
 	observer.release_activity()
-	district.replace_venue(trip,Venue.plan(trip),room)
+	if room:district.replace_venue(trip,next_plan,room,next_lot,next_front)
+	else:district.replace_venue(trip,Venue.plan(trip))
 	bind_room()
 	city.walkers.venue=""
 

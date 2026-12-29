@@ -27,6 +27,7 @@ writeFileSync(file,JSON.stringify({project:{...project,walks},trip,second,other,
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("RRO_")));
 for(const key of ["APPDATA","LOCALAPPDATA","XDG_DATA_HOME","XDG_CACHE_HOME","HOME","USERPROFILE","TEMP","TMP"])env[key]=out;
 Object.assign(env,{RRO_CITY_ACCESS:file,RRO_DINING_OUT:out,RRO_DINING_RENDER:render?"1":"0",RRO_DINING_WALK:walk?"1":"0"});
+if(render&&process.argv.includes("--compare-culling"))env.RRO_COMPARE_CULLING="1";
 const exe=render?process.env.GODOT_VULKAN:process.env.GODOT;
 assert(exe,render?"Set GODOT_VULKAN to the staged Vulkan executable":"Set GODOT to the staged engine");
 const flags=render?["--position","-25000,-25000","--resolution","3840x2160","--max-fps","240",

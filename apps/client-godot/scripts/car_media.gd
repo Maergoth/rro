@@ -55,6 +55,9 @@ func button(t,key:String,word:String,x:float,y:float,w:float,color:Color) -> voi
 	t.plate(Vector3(x,y,.008),w-.008,.040,.008,KEY,.008)
 	labels[key]=lettering(word,x,y,.020,color)
 
+func _enter_tree() -> void:
+	mixer=get_tree().get_first_node_in_group("rro_audio")
+
 func build(t,cabin) -> void:
 	fahrenheit=cabin.fahrenheit
 	var nav:Node3D=cabin.navigation
@@ -90,7 +93,6 @@ func build(t,cabin) -> void:
 	button(t,"fan","",.096,-.054,.099,TEXT)
 	add_child(song)
 	add_child(air)
-	mixer=get_tree().get_first_node_in_group("rro_audio")
 	visibility_changed.connect(suspend)
 	load_presets(cabin.listener)
 	update_labels()

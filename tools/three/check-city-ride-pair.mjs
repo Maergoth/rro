@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {cpSync,existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from "node:fs";
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from "node:fs";
 import {rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {resolve} from "node:path";
@@ -39,25 +39,23 @@ const engine={};
 // Keep the user directory short. Vulkan appends shader keys that approach
 // the Windows path limit even with a short profile name.
 const work=mkdtempSync(resolve(tmpdir(),"rr-"));
+// Repeating a case tests the same destination with warm engine profiles.
+// Signals, reports and screenshots must belong to this run only.
+const attempts=new Map();
 const plans={driver:swap?"rtx-game":"game",passenger:swap?"game":"rtx-game"};
 console.log(source,plans,local?"with development scripts":"pristine package");
 try{
   for(const name of Object.values(plans)){
-    engine[name]=copyCityProject(root,work,name).exe;
-    // Keep ride, city streaming and its helpers in step. Preserve the fork's
-    // engine-specific logger and imports even when testing development code.
-    if(local)for(const dir of ["scripts","runtime3d"]){
-      const from=resolve("apps/client-godot",dir);
-      for(const file of readdirSync(from))if(/\.(gd|gdshader|gdshaderinc)$/.test(file)&&file!=="streamline_watch.gd"){
-        cpSync(resolve(from,file),resolve(work,name,dir,file));
-      }
-    }
+    engine[name]=copyCityProject(root,work,name,local).exe;
   }
   for(const scenario of selected.length?selected:cases)await run(scenario);
 }finally{await rm(work,{force:true,recursive:true,maxRetries:8,retryDelay:250});}
 
 async function run(scenario){
-  const shared=resolve(work,scenario);
+  const attempt=(attempts.get(scenario)??0)+1;
+  attempts.set(scenario,attempt);
+  const label=attempt===1?scenario:scenario+"-"+attempt;
+  const shared=resolve(work,label);
   mkdirSync(shared);
   const db=createDatabase(":memory:",content);
   ensureCityPresence(db);
@@ -123,7 +121,7 @@ async function run(scenario){
       // engine may reuse its shader cache across street destinations.
       const build=plans[role],profile=resolve(work,role[0]);
       mkdirSync(profile,{recursive:true});
-      const output=capture?resolve(capture,scenario,role):"";
+      const output=capture?resolve(capture,label,role):"";
       if(output)mkdirSync(output,{recursive:true});
       const env={...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,
         RRO_TEST_URL:url,RRO_TEST_TOKEN:who.sessionToken,RRO_TEST_RIDE:"pair",RRO_TEST_CABIN:output,RRO_TEST_SHIFT:"",

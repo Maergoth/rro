@@ -102,3 +102,43 @@ Maps guides drivers to a pump lane, clinic parking aisle or service lift. On foo
 After `npm run build:server`, run `node tools/three/check-service-access.mjs` with `GODOT` pointing to the bundled engine. All 169 stops across 13 regions passed. The test samples the centre and both edges of each apron and link at half-metre intervals, checking the atlas across tile boundaries, water, neighbouring property, curbside parking, crossing clearance and the two Maps approaches. The 259 dropped curbs cleared marked crossings by at least 1.02 m. The 299 walks all reached a sidewalk. The separate directions test and 37 server tests for service, presence and parking passed.
 
 The 1280 × 720 Vulkan review in `run/world-pass/review/atlas-3` covered the first Relay in each region. At 642 Dundas Street the shared entrance is 2.68 m clear of the crossing. At 30 Meadow Bay Road it clears by 3.07 m. At 26 Chuo Field Road the two lanes straddle the crossing, with 1.72 m on the tighter side. Reproduce with `node --no-warnings tools/three/check-city-streets.mjs --render --activity --pairs --relay --approaches --out=run/world-pass/review/atlas-3 --resolution=1280x720 --all`. These were overhead views with development scripts. Installed street-level review and driving each turn into service bays remain separate checks.
+
+## Driving into 642 Dundas Street
+
+The first runs exposed a fixed daylight value in the cabin and two patches of red paint coming through the dashboard. The hood now ends at a rubber windscreen seal in the existing dashboard batch. The driver's and passenger's trim and mirror housings follow the changing light. The bonnet reaches the canopy before the driver's seat. The two samples use the same canopy dimensions as the pavement shader. The cockpit dims under the roof in sunshine, then picks up the forecast and lamp light at dusk. This uses local car position and existing weather data, with no additional render pass or network traffic.
+
+The Boardwalk wagon drove from a curb bay through live local traffic to the pump, using steering and brake input, then parked and exited. The left turn waits for oncoming traffic. Early square turns hit the planter and an unguarded turn met traffic. The test now follows turning circles through the shared drive and verifies zero damage and the saved stop against the pump location.
+
+| Vulkan client | Approach | Weather and lights | Travel | Stop error | Capture folder |
+| --- | --- | --- | ---: | ---: | --- |
+| 4.4.1 | Right | Dry afternoon | 64.26 m | 0.52 m | `right-final` |
+| 4.8.dev Streamline | Left | Rain at dusk, low beams | 75.38 m | 0.56 m | `left-final` |
+| 4.4.1 | Left | Dry afternoon | 75.43 m | 0.49 m | `left-day` |
+| 4.8.dev Streamline | Right | Rain at dusk, low beams | 64.44 m | 0.58 m | `right-rain` |
+
+Review `crossing.png`, `curb.png`, `canopy.png`, `stopped.png` and `pump.png` under `run/world-pass/playtest-52363936005-1/captures/<folder>`. The final two runs used the narrower rubber seal. The trim light parameter changed from 0.935 to 0.588 by day and from 0.093 to 0.301 in rain. The headless cabin controls and all 72 trim checks passed, including three seal intersections per car and unobstructed instrument sightlines.
+
+Run `node --no-warnings tools/three/check-city-client.mjs --approach=left` after a server build with the bundled Godot on PATH. Choose `right` for the other lane. For an authorized render add `--capture-cabin=<directory> --package=<extracted-client>`, optionally `--rtx` for Streamline and `--wet` for dusk. These 1600 × 900 captures used `--local-lane` to apply development scripts to disposable copies of 44.1. Installed release confirmation remains open.
+
+## Separating street startup from passenger boarding
+
+A follow-up to `cut4.log` isolated the wait at Shore Walk. It measured 9,557 ms between the render callbacks on the **fourth street draw**, while the passenger was standing beside the car. The seat first appeared on measured frame 116. Disabling DLSS only in a disposable control project reduced the request acknowledgement to 22 ms. DLSS on a fresh profile could still hold a draw after the first GPU timestamp. Submitting an empty camera early in startup failed to prevent that delay.
+
+The existing loading notice now stays up through the first DLSS frames. It uses two passes through the device queue, or the room loading draw count with frame generation. Standard Vulkan, headless and resumed streets skip this work. Movement, capture and ride requests stay gated through those draws. An interrupted start cannot restore input to a different journey. There is no sleep, additional presence traffic or change to the passenger lease.
+
+A passenger request now starts decoding only the two riders' clothing. A plain shirt or belt keeps its blend shapes and uses a single shared cut made from the importer arrays. Each wearer retains independent dyes. The client fits each piece off the street, then prepares the actual vehicle's bodywork, seats, doors, instruments, console and steering wheel one stage per frame. The camera stays with the player. Mirrors, headlights, audio and the final instrument update wait for acceptance. Early acceptance finishes the missing work immediately. The prepared seat is discarded if the car or driver changes, the driver leaves, the passenger walks away or the invitation ends.
+
+Development scripts ran on disposable copies of 44.1 from `playtest-52363936005-1`. Both clients used Vulkan on the same RTX 5090 at 1600 × 900. The driver used Godot 4.4.1 and the rider used 4.8.dev with DLSS Quality. Each case created a new local server. Player profiles were separate. Repeated cases within a run shared each engine's own profile.
+
+| Shore Walk passenger | Request to waiting | First seated frame before draw | Draw | After draw | New pipeline compilations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial trace, fresh profile | 9,562 ms | 313.05 ms | 89.61 ms | 0.90 ms | 36 |
+| Fitted actors, fresh profile | 21 ms | 62.43 ms | 130.21 ms | 0.72 ms | 20 |
+| Fitted actors, same location and profile after restart | 21 ms | 43.42 ms | 3.42 ms | 0.59 ms | 20 |
+| Eight prepared cabin stages, fresh profile | 21 ms | 29.33 ms | 66.32 ms | 0.83 ms | 14 |
+
+In the repeated flood the 8,691 ms street draw occurred behind the loading notice on the first run and disappeared on restart. Time from process start to the right seat was 38.42 s and 15.47 s. The profile retained 325 shader-cache paths after each run. This comparison does not identify the exact driver or shader cache responsible. The diagnostic left system caches, launch defaults and player settings alone. The street delay remains a cold startup cost. The intervals measure wall time around Godot's render callbacks and include driver waits.
+
+With the cabin stages enabled the first seated frame fell from 403.56 to 96.48 ms. The first on-foot DLSS wait still took 8.44 s under the loading notice. A separate on-foot frame during fitting took 115.51 ms inside the draw with four new pipeline compilations. Detaching the skeletons alone did not eliminate it. The driver's first solo cabin took 225.93 ms with 38 new pipeline compilations. These remain open. The profile's next launch at the parking court mounted all eight stages and measured 31.65 ms for the first passenger frame with 15 new pipeline compilations. The two dashboard views show the same bonnet and cabin, a right-hand passenger position, the driver's instruments and the working mirrors. The passenger could operate the allowed controls and both clients verified their saved parking.
+
+Local diagnostics live in `run/world-pass/home-packing/` under `cabinFlight.log`, `cabinNative.log`, `cabinFit.log`, `cabinDetached.log` and `cabinStaged.log`. Use `node tools/three/check-city-ride-pair.mjs <extracted-client> flood flood driver-drop passenger-drop --local-ride` after building the server. Repeated case names get independent signal and capture directories. Both disconnects, reconnects and saved parking passed with fitted actors. The staged cabin passed headless flood and parking checks, mounting all eight prepared stages. Run `tools/three/check-cabin-panels.gd` headless against the staged project to repeat the 12 clothing-module checks, four stripped meshes, interruption tests and detached cabin cancellation checks. For approved rendered review use `flood park --local-ride --capture=<directory>` with the same paired runner. Review Maps during boarding, focus changes, frame generation, and updated installs on separate PCs before closing the cold startup work.

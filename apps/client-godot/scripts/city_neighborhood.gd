@@ -76,14 +76,18 @@ func daylight_setup() -> void:
 	paint.set_shader_parameter("day",daylight.daylight)
 	paint.set_shader_parameter("cloud",daylight.cloud)
 
-func make_block(level:float,key:String,frame:=Transform3D.IDENTITY) -> Block:
+func _new_block(level:float,key:String,frame:Transform3D) -> Block:
 	var block:=Block.new()
-	add_child(block)
 	block.set_process(false)
 	block._paint=paint
 	block._rng.seed=hash([region,key])
 	block.transform=frame
 	block.position.y+=level
+	return block
+
+func make_block(level:float,key:String,frame:=Transform3D.IDENTITY) -> Block:
+	var block:=_new_block(level,key,frame)
+	add_child(block)
 	buildings.append(block)
 	return block
 
@@ -117,37 +121,59 @@ func configure(data:Dictionary,itinerary:Dictionary,catalogue:Dictionary,terrain
 		manor_side=signf(lot.entrance[1]-center.y)
 		break
 
-func _mount_venue() -> void:
+# Build the two inactive blocks while the previous venue still owns the
+# street. Parent them here for cleanup on shutdown. Neither is registered
+# for lights, collision or interaction until the same tick as the host.
+func prepare_parking(venue:Dictionary) -> Block:
+	var before:=Time.get_ticks_usec()
+	var lot:=_new_block(ground.height_at(venue.bay),"parking",venue.parking_frame)
+	lot.hide()
+	add_child(lot)
+	lot.facade(venue.parking,region)
+	lot._bake(lot)
+	Room.Hitches.record(&"venue_lot",before)
+	return lot
+
+func prepare_front(itinerary:Dictionary,venue:Dictionary) -> Block:
+	var before:=Time.get_ticks_usec()
+	var facing:Vector2=venue.get("front",point(itinerary.access.doorNormal))
+	var layout:Dictionary=itinerary.room.layout
+	var level:float=itinerary.access.padCm*.01 if layout.has("site") else ground.height_at(venue.door+facing*2.)
+	var building:=_new_block(level,"restaurant",venue.restaurant_frame)
+	building.hide()
+	add_child(building)
+	if layout.has("site"):
+		# Foot traffic uses the precise wall and fixture solver instead.
+		building.solids.append_array(preload("res://scripts/commercial_paths.gd").vehicle_solids(layout))
+		for prop in layout.outside:
+			var span:=Vector2(prop.span[0],prop.span[1])
+			if int(prop.rotation)%180:span=Vector2(span.y,span.x)
+			building.solids.append(Rect2(Vector2(prop.x,prop.z)-span*.5,span))
+	else:
+		building.facade(venue.restaurant,region)
+		building._bake(building)
+	Room.Hitches.record(&"venue_front",before)
+	return building
+
+func _mount_venue(lot:Block=null,building:Block=null) -> void:
+	carpark=lot if lot else prepare_parking(plan)
+	cafe=building if building else prepare_front(trip,plan)
+	var before:=Time.get_ticks_usec()
 	ground.ground.set_shader_parameter("atlas_court",int(trip.venue.cell)+1)
 	front=plan.get("front",point(trip.access.doorNormal))
 	service_door=plan.door
-	street_level=ground.height_at(service_door+front*2.)
-	if trip.room.layout.has("site"):street_level=trip.access.padCm*.01
-	var park_level:float=ground.height_at(plan.bay)
+	street_level=cafe.position.y-plan.restaurant_frame.origin.y
 	ground.add_pad(plan.restaurant_bounds,street_level)
-	ground.add_pad(plan.parking_bounds,park_level)
-	carpark=make_block(park_level,"parking",plan.parking_frame)
-	carpark.facade(plan.parking,region)
-	carpark._bake(carpark)
-	ground.register_block(carpark)
-	cafe=make_block(street_level,"restaurant",plan.restaurant_frame)
-	shop=null
-	if trip.room.layout.has("site"):
-		# Vehicles see individual structures and patio objects. Foot traffic
-		# uses the precise wall and fixture solver, including the door gaps.
-		cafe.solids.append_array(preload("res://scripts/commercial_paths.gd").vehicle_solids(trip.room.layout))
-		for prop in trip.room.layout.outside:
-			var span:=Vector2(prop.span[0],prop.span[1])
-			if int(prop.rotation)%180:span=Vector2(span.y,span.x)
-			cafe.solids.append(Rect2(Vector2(prop.x,prop.z)-span*.5,span))
-		ground.register_block(cafe)
-		return
-	cafe.facade(plan.restaurant,region)
-	cafe._bake(cafe)
-	ground.register_block(cafe)
-	shop=cafe.shops[plan.restaurant.id]
+	ground.add_pad(plan.parking_bounds,carpark.position.y-plan.parking_frame.origin.y)
+	for block in [carpark,cafe]:
+		buildings.append(block)
+		ground.register_block(block)
+		block.show()
+	shop=null if trip.room.layout.has("site") else cafe.shops[plan.restaurant.id]
+	Room.Hitches.record(&"venue_pads",before)
 
-func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null) -> void:
+func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null,lot:Block=null,building:Block=null) -> void:
+	var before:=Time.get_ticks_usec()
 	if is_instance_valid(dining):
 		if prepared:_retire(dining)
 		else:dining.queue_free()
@@ -157,7 +183,8 @@ func replace_venue(itinerary:Dictionary,venue:Dictionary,prepared:Room=null) -> 
 	trip=itinerary
 	plan=venue
 	host=Transform2D.IDENTITY
-	_mount_venue()
+	Room.Hitches.record(&"venue_release",before)
+	_mount_venue(lot,building)
 	open_restaurant(prepared)
 
 # The pavement, solver and observer swap together. Disposing 100 skeletons
@@ -309,6 +336,7 @@ func stage_restaurant(next:Room,data:Dictionary,incremental:bool) -> void:
 	Room.Hitches.record(&"venue_stage",start)
 
 func open_restaurant(prepared:Room=null) -> void:
+	var before:=Time.get_ticks_usec()
 	var layout:Dictionary=trip.room.layout
 	solver.map=layout.collision.duplicate()
 	solver.map.erase("pad")
@@ -327,16 +355,20 @@ func open_restaurant(prepared:Room=null) -> void:
 		dining.lobby.bind(shop.leaf)
 		dining.lobby.hold=0.
 		dining.lobby.sync(dining,{"layout":layout})
+	before=Room.Hitches.record(&"venue_placement",before)
 	dining.weather.update(dining,clock)
 	dining.interiors.service({"shift":{"service":clock,"lightLevel":dining.light_level}})
 	dining.lens.environment.sky=exterior.sky
 	dining.lens.environment.background_mode=Environment.BG_SKY
 	dining.renderer.hide()
+	before=Room.Hitches.record(&"venue_lighting",before)
 	# Keep the old scenario alive while the viewport detaches.
 	var previous_world:=dining.viewport_3d.world_3d
 	if previous_world!=get_world_3d():dining.viewport_3d.world_3d=get_world_3d()
 	if shop:shop.reveal(true)
+	before=Room.Hitches.record(&"venue_world_swap",before)
 	dining.diners._routes(dining,layout)
+	Room.Hitches.record(&"venue_routes",before)
 	if project.has("revision"):return
 	var guests:=[]
 	for id in dining.diners.tables:

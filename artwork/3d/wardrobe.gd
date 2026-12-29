@@ -435,9 +435,11 @@ func cache_part(id: String) -> bool:
 		for i in rig.get_bone_count():
 			valid=valid and rig.get_bone_name(i)==other.get_bone_name(i) and rig.get_bone_parent(i)==other.get_bone_parent(i) and rig.get_bone_global_rest(i).is_equal_approx(other.get_bone_global_rest(i))
 	var pieces: Array=[]
-	for mesh in source.find_children("*","MeshInstance3D",true,false):
-		valid=valid and mesh.skin!=null and mesh.skin.get_bind_count()==rig.get_bone_count()
-		var piece:=mesh.duplicate() as MeshInstance3D
+	# load_part returns a private instance of the cut. Keep its meshes
+	# and their fitted materials, then discard only the temporary rig.
+	for piece:MeshInstance3D in source.find_children("*","MeshInstance3D",true,false):
+		valid=valid and piece.skin!=null and piece.skin.get_bind_count()==rig.get_bone_count()
+		piece.get_parent().remove_child(piece)
 		if id in ["tee","tee_front"]:_remove_trim(piece,["gold","inkblue"])
 		if id.ends_with("_belt"):_remove_trim(piece,["gold","leather"])
 		pieces.append(piece)
@@ -449,17 +451,47 @@ func cache_part(id: String) -> bool:
 	loaded[id]=pieces
 	return true
 
-# Preserve the continuous skinned panels. Remove the baked buckle or shirt
-# buttons so the separate fastenings can be changed without overlapping.
+# During import the vertices and every blend shape are still CPU arrays.
+# Keep one stripped version beside its source cut, avoiding a synchronous
+# readback of the skinned mesh each time someone dresses for a ride.
+static func prepare_panels(state:GLTFState,path:String) -> void:
+	var id:=path.get_file().get_basename().trim_prefix("wear-")
+	var trim:Array
+	if id in ["chef","chef_front"]:trim=["gold","inkblue"]
+	elif id.ends_with("_belt"):trim=["gold","leather"]
+	else:return
+	for part in state.meshes:
+		var source:ImporterMesh=part.mesh
+		var keep:Array[int]=[]
+		for i in source.get_surface_count():
+			if source.get_surface_material(i).resource_name not in trim:keep.append(i)
+		if keep.is_empty() or keep.size()==source.get_surface_count():continue
+		var panels:=ImporterMesh.new()
+		panels.set_blend_shape_mode(source.get_blend_shape_mode())
+		for j in source.get_blend_shape_count():panels.add_blend_shape(source.get_blend_shape_name(j))
+		for i in keep:
+			var shapes:Array[Array]=[]
+			for j in source.get_blend_shape_count():shapes.append(source.get_surface_blend_shape_arrays(i,j))
+			var lods:={}
+			for j in source.get_surface_lod_count(i):lods[source.get_surface_lod_size(i,j)]=source.get_surface_lod_indices(i,j)
+			panels.add_surface(source.get_surface_primitive_type(i),source.get_surface_arrays(i),shapes,lods,
+				source.get_surface_material(i),source.get_surface_name(i),source.get_surface_format(i))
+		source.get_mesh().set_meta(&"plain_panels",panels.get_mesh())
+
 func _remove_trim(piece: MeshInstance3D,materials: Array) -> void:
-	var panels:=piece.mesh.duplicate() as ArrayMesh
+	var source:=piece.mesh
 	var paints: Array[Material]=[]
-	for i in range(panels.get_surface_count()-1,-1,-1):
-		if panels.surface_get_material(i).resource_name in materials:
-			panels.surface_remove(i)
-		else:
-			paints.push_front(piece.get_surface_override_material(i))
-	piece.mesh=panels
+	for i in source.get_surface_count():
+		if source.surface_get_material(i).resource_name not in materials:
+			paints.append(piece.get_surface_override_material(i))
+	if paints.size()==source.get_surface_count():return
+	if not source.has_meta(&"plain_panels"):
+		# Direct GLB previews and older templates skip the street importer.
+		var panels:=source.duplicate() as ArrayMesh
+		for i in range(panels.get_surface_count()-1,-1,-1):
+			if panels.surface_get_material(i).resource_name in materials:panels.surface_remove(i)
+		source.set_meta(&"plain_panels",panels)
+	piece.mesh=source.get_meta(&"plain_panels")
 	for i in paints.size():piece.set_surface_override_material(i,paints[i])
 
 func equip(ids: PackedStringArray) -> bool:
@@ -504,13 +536,8 @@ func orient(joint: String, spin: Basis) -> void:
 	rig.set_bone_pose_rotation(i,(parent.inverse()*spin*rests[joint].basis).get_rotation_quaternion())
 
 func leg(side: String, s: float, phase: float, weight: float) -> void:
-	var thigh: String="Thigh"+side
-	var shin: String="Shin"+side
 	var foot: String="Foot"+side
-	var hip: Vector3=rig.get_bone_global_pose(bind[thigh][0]).origin
 	var ankle: Vector3=rests[foot].origin
-	var first: Vector3=rests[shin].origin-rests[thigh].origin
-	var second: Vector3=ankle-rests[shin].origin
 	# Positive Z is forward. A planted foot moves backward at exactly the
 	# ground speed. During recovery the cubic meets that speed at both ends.
 	var swing:=clampf((phase-STANCE)/(1.-STANCE),0.,1.)
@@ -522,6 +549,34 @@ func leg(side: String, s: float, phase: float, weight: float) -> void:
 	var arc:=sin(PI*swing)
 	var target:=Vector3(s*(.078+.015*arc),height+arc*arc*(.069+.038*cos(PI*swing)),advance)
 	target=ankle.lerp(target,weight)
+	_place_leg(side,s,target,pitch*weight)
+
+# Keep the navigation root on the continuous ramp and solve the two shoes
+# against the actual treads. One stays planted while the other rises before
+# clearing the nosing. Traversing the same arc backwards lowers the shoe
+# after its heel has cleared the higher step.
+func stair_feet(distance:float,rise:float,tread:float) -> void:
+	var row:=floori(distance/tread)
+	var phase:=distance/tread-row
+	var direction:=1. if basis.z.z<0. else -1.
+	var back:=(.181 if direction>0. else .099)*scale.y+.035
+	var floor_y:=clampf(distance,0.,rise)
+	for s:float in [-1.,1.]:
+		var support:=bool(row&1)==(s>0.)
+		var along:=1. if support else 2.*smoothstep(.36,.96,phase)
+		var lift:=1. if support else 2.*smoothstep(0.,.63,phase)+.20*sin(phase*PI)
+		var height:=clampf((row+lift)*tread,0.,rise+.04)
+		var advance:=((row+along)*tread-back-distance)*direction
+		var target:=Vector3(.078*s,.108+(height-floor_y)/scale.y,advance/scale.y)
+		_place_leg("_R" if s<0. else "_L",s,target,0.)
+
+func _place_leg(side:String,s:float,target:Vector3,pitch:float) -> void:
+	var thigh: String="Thigh"+side
+	var shin: String="Shin"+side
+	var foot: String="Foot"+side
+	var hip: Vector3=rig.get_bone_global_pose(bind[thigh][0]).origin
+	var first: Vector3=rests[shin].origin-rests[thigh].origin
+	var second: Vector3=rests[foot].origin-rests[shin].origin
 	# Two-link IK. Keep an anatomical knee pole even when the leg extends.
 	var delta:=target-hip
 	var d:=minf(delta.length(),first.length()+second.length()-.00016)
@@ -531,7 +586,7 @@ func leg(side: String, s: float, phase: float, weight: float) -> void:
 	var knee:=hip+axis*along+pole*sqrt(maxf(0.,first.length_squared()-along*along))
 	orient(thigh,Basis(Quaternion(first.normalized(),(knee-hip).normalized())))
 	orient(shin,Basis(Quaternion(second.normalized(),(hip+axis*d-knee).normalized())))
-	orient(foot,Basis(Vector3.RIGHT,pitch*weight))
+	orient(foot,Basis(Vector3.RIGHT,pitch))
 
 # The right arm was bound palm-up to support a tray. For a free arm,
 # match its elbow, wrist direction and palm to the relaxed left arm.

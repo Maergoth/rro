@@ -2,6 +2,7 @@ extends Label
 ## Non-interactive identification. Follow the animated skull, including seated
 ## poses and head turns, without changing what can be clicked underneath.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
 # In the authored head's rest space, +Z faces the viewer. The skull blocks
 # the ray from every angle. Only the central oval on its front identifies.
 const SKULL:=Vector3(0.,1.629,.009)
@@ -18,11 +19,13 @@ var caption:=""
 var furniture:Array[MeshInstance3D]=[]
 var room_key:=-1
 var models:=-1
+var caption_size:=0
 
 func _init() -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_theme_font_override("font",UI.font(730))
 	add_theme_font_size_override("font_size",16)
 	add_theme_color_override("font_color",Color("fff8e9"))
@@ -66,6 +69,7 @@ func _covered(origin:Vector3,view,speaker:Node3D=null) -> bool:
 		if actor==speaker:continue
 		if actor!=target and _blocks(actor,origin,TORSO):return true
 		if _blocks(actor,origin,ARMS):return true
+	if view.serving_trays.covers_face(origin,hit):return true
 	# Keep tables below seated faces clear. Use individual mesh bounds so a
 	# chair, moved table or worktop follows its actual rendered transform.
 	if room_key!=view.map_hash or models!=view.placed.size():
@@ -121,10 +125,19 @@ func track(room,pixel:Vector2) -> void:
 	var who:=identify(room,pixel)
 	visible=not who.is_empty()
 	if not visible:return
-	if text!=who:
+	# Use the HUD canvas, since a high-resolution window can already be
+	# scaled. Recompute even if the same face stays under the reticle.
+	var density:=clampf(minf(room.size.x/1920.,room.size.y/1080.),1.,2.)
+	var pt:=roundi(16.*density*Layout.factor())
+	if text!=who or caption_size!=pt:
 		text=who
-		size=Vector2(get_theme_font("font").get_string_size(who,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+26,33)
-	var top:=maxf(pixel.y+24.,room.iso.project_to_floor(chin).y+9.)
+		if caption_size!=pt:
+			caption_size=pt
+			add_theme_font_size_override("font_size",pt)
+			add_theme_stylebox_override("normal",UI.box(Color("102b39e0"),Color("7dc9bf99"),pt))
+		var width:=get_theme_font("font").get_string_size(who,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x
+		size=Vector2(minf(room.size.x,width+roundf(pt*1.625)),2*pt+1)
+	var top:=maxf(pixel.y+1.5*pt,room.iso.project_to_floor(chin).y+.5625*pt)
 	position=Vector2(pixel.x-size.x*.5,top).clamp(Vector2.ZERO,(room.size-size).max(Vector2.ZERO)).round()
 
 static func clear_line(origin:Vector2,target_point:Vector2,walls:Array) -> bool:

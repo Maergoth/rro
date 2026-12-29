@@ -304,9 +304,7 @@ func sync(list:Array) -> void:
 		if damage!=int(g.get("damage",0)):
 			g.damage=damage
 			if mode=="car" and g.has("model"):Art.damage(g.model,damage)
-		var tag:Label3D=g.tag
-		tag.visible=not parked and not observing
-		tag.text=str(entry.get("name","Player"))
+		sync_label(g,entry,parked)
 		if parked:
 			g.style=others.get(id.trim_suffix("/park"),{}).get("style",g.style)
 			place(g)
@@ -444,7 +442,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	g.vehicle=vehicle
 	g.generation=int(g.generation)+1
 	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
-	for key:String in ["body","model","wheels","washing","size","car_spec","refuel_grip"]:g.erase(key)
+	for key:String in ["body","model","wheels","washing","size","car_spec","refuel_grip","tag"]:g.erase(key)
 	# Give approaching traffic and walkers the vehicle footprint on the
 	# first presence update, even if another mesh is still loading.
 	if mode=="car":
@@ -454,20 +452,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 			g.size=Vector3(spec.width,spec.get("height",1.45),spec.length)
 	var root:=Node3D.new()
 	street.district.add_child(root)
-	var tag:=Label3D.new()
-	tag.font_size=32
-	tag.pixel_size=.0009
-	tag.fixed_size=true
-	tag.outline_size=9
-	tag.modulate=Color("c2f8f0")
-	tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-	# A floating street label must never be readable through interior walls.
-	tag.no_depth_test=not observing
-	tag.visible=not observing
-	tag.position.y=2.05 if mode=="foot" else 2.3
-	root.add_child(tag)
 	g.node=root
-	g.tag=tag
 	place(g)
 	if mode=="bike":
 		var found:=find_vehicle(vehicle,true)
@@ -479,6 +464,24 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 		Art.contact(model,Vector2(float(found.get("length",1.8)),maxf(.64,float(found.get("width",.6)))),-.011,true)
 		g.model=model
 	if not queue.has(str(g.id)):queue.append(str(g.id))
+
+func sync_label(g:Dictionary,entry:Dictionary,parked:bool) -> void:
+	var tag:Label3D=g.get("tag")
+	if not tag:
+		tag=Label3D.new()
+		tag.font_size=32
+		tag.pixel_size=.0009
+		tag.fixed_size=true
+		tag.outline_size=9
+		tag.modulate=Color("c2f8f0")
+		tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		# A floating street label must never be readable through interior walls.
+		tag.no_depth_test=not observing
+		tag.position.y=2.05 if g.mode=="foot" else 2.3
+		g.node.add_child(tag)
+		g.tag=tag
+	tag.visible=not parked and not observing
+	tag.text=str(entry.get("name","Player"))
 
 func place(g:Dictionary) -> void:
 	var root:Node3D=g.node

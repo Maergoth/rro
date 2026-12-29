@@ -65,12 +65,106 @@ func landing(diners:Diners,layout:Dictionary) -> void:
 			diners._walk_to(guest,layout,aisle+Vector3.RIGHT*1.5,follow,"turn")
 			check(guest.path.size()>0 and guest.path[0]==edge,"Host turn skipped guest landing "+str(guest.path))
 
+func passing(diners:Diners) -> void:
+	var workers:=Colleagues.new()
+	var room:={"diners":diners,"coworkers":workers}
+	var center:=Vector3(2.25,1.5,3.)
+	var passing_by:={"actor":Node3D.new(),"path":[center+Vector3(0.,.5,-.5)]}
+	var loaded:={"actor":Node3D.new(),"path":[center+Vector3(0.,-.5,.5)]}
+	workers.crew={"host":passing_by,"server":loaded}
+	for side:float in [-1.,1.]:
+		loaded.actor.position=diners.on_flight(center+Vector3.RIGHT*(.5*side))
+		passing_by.actor.position=center
+		workers._pass_on_flight(room,passing_by)
+		for member in workers.crew.values():
+			check(absf(member.actor.position.x-center.x)<=.281,"Shoulder outside stair rail")
+		check(loaded.actor.position.distance_to(passing_by.actor.position)>.55,"Tray and busser intersect on passing")
+		var edge:=Vector3(center.x,3.,1.44)
+		passing_by.actor.position=edge
+		loaded.actor.position=Vector3(center.x+side*diners.OUTER_LANE,2.89,1.61)
+		workers._pass_on_flight(room,passing_by)
+		check(absf(passing_by.actor.position.x-loaded.actor.position.x)>.55,"Passing lane closed before the landing")
+		loaded.actor.position=diners.on_flight(center+Vector3.RIGHT*(.5*side))
+	var foot:Vector3=loaded.actor.position+Vector3(0.,.51,-.51)
+	var next:=foot+Vector3(0.,-.1,.1)
+	var guest:={"actor":Node3D.new(),"identity":"guest"}
+	check(diners._yield_step(room,guest,foot,next),"Diner caught the staff member ahead")
+	workers.crew.clear()
+	diners.guests={"party/0":loaded}
+	check(diners._yield_step(room,guest,foot,next),"Diner caught the person ahead")
+	# Three paths met at a right angle on the bottom approach. Waiting
+	# for a neighbour moving toward the same landing stalled the group.
+	var corner:=Vector3(2.75,0.,5.25)
+	loaded.actor.position=corner+Vector3.RIGHT*.19
+	loaded.path=[corner+Vector3.FORWARD*.5]
+	check(not diners._yield_step(room,guest,corner,corner+Vector3.FORWARD*.15),"Perpendicular merge stalled the leading diner")
+	loaded.actor.position=corner
+	guest.identity="party/1"
+	check(diners._yield_step(room,guest,corner,corner+Vector3.FORWARD*.15),"Two overlapping walkers moved together")
+	guest.identity="party/-1"
+	check(not diners._yield_step(room,guest,corner,corner+Vector3.FORWARD*.15),"Neither overlapping walker could move")
+	diners.guests.clear()
+	check(not diners._yield_step(room,guest,foot,next),"Empty flight is blocked")
+	# A coworker walks against the server clock and may catch the last
+	# departing guest before both reach the bottom of the flight.
+	var lane:=center+Vector3.RIGHT*diners.OUTER_LANE
+	diners.guests={"departing":guest}
+	for direction:float in [-1.,1.]:
+		var stride:=Vector3(0.,-.5,.5)*direction
+		guest.actor.position=lane+stride
+		guest.path=[lane+2.*stride]
+		loaded.actor.position=lane
+		loaded.path=[lane+stride]
+		check(workers._stair_delta(room,loaded,.1)==0.,"Faster coworker walked through the departing diner")
+		guest.actor.position=lane+1.25*stride
+		loaded.walk_speed=3.
+		loaded.path=[lane+.03*stride,lane+stride]
+		check(is_equal_approx(workers._stair_delta(room,loaded,.1),.025),"A sub-step in the queue let a faster coworker catch the diner")
+		guest.actor.position.x-=2.*diners.OUTER_LANE
+		check(workers._stair_delta(room,loaded,.1)==.1,"Diner in a separate lane blocked crew")
+	diners.guests.clear()
+	for walker in [passing_by,loaded,guest]:walker.actor.free()
+
+func sole_clearance(diners:Diners,actor,rotation:float) -> void:
+	var original:Transform3D=actor.transform
+	var room:Node3D=actor.get_parent()
+	var anchor:=room.transform
+	room.rotate_y(rotation)
+	room.position+=Vector3(83.,1.75,-54.)
+	var below:=0.
+	var above:=0.
+	var count:=0
+	const TREAD:=preload("res://scripts/commercial_structure.gd").STEP
+	for yaw:float in [0.,PI]:
+		actor.rotation.y=yaw
+		for i in 384:
+			var height:=i*TREAD/24.
+			actor.position=Vector3(2.25,height,4.5-height)
+			actor.pose(1,i*.27)
+			diners.plant_feet(actor)
+			var contact:=INF
+			for joint in ["Foot_L","Foot_R"]:
+				var bone:Transform3D=actor.rig.get_bone_global_pose(actor.bind[joint][0])
+				var basis:Basis=bone.basis*actor.rests[joint].basis.inverse()
+				for edge:float in [-.099,.181]:
+					var p:Vector3=room.to_local(actor.to_global(bone.origin+basis*Vector3(0.,-.103,edge)))
+					var floor_y:=clampf(ceilf((4.5-p.z+.0205)/TREAD)*TREAD,0.,3.)
+					below=maxf(below,floor_y-p.y)
+					contact=minf(contact,absf(p.y-floor_y))
+					count+=1
+			above=maxf(above,contact)
+	print("Lot yaw ",rad_to_deg(rotation)," toe/heel samples ",count," penetration ",below," max contact gap ",above)
+	check(below<.005 and above<.045,"Shoe misses a step")
+	actor.transform=original
+	room.transform=anchor
+
 func run() -> void:
 	var layout:=plan()
 	var diners:=Diners.new()
 	diners.door=Vector2i(1,13)
 	diners._arrange(layout)
 	landing(diners,layout)
+	passing(diners)
 	var door:=diners._center(diners.door)
 	var target:=door+Vector3.UP*9.
 	var route:=diners.aisle_path(door,target)
@@ -123,6 +217,7 @@ func run() -> void:
 	var data:={"layout":layout,"parties":[party]}
 	view.update_snapshot(data)
 	var g:Dictionary=view.diners.guests["a/0"]
+	for yaw:float in [0.,deg_to_rad(37.),-PI*.5]:sole_clearance(view.diners,g.actor,yaw)
 	var flights:={}
 	for i in 1050:
 		view.diners.animate(view,.08)

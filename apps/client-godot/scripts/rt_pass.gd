@@ -84,7 +84,15 @@ func _build(target:Geometry,batch:Dictionary,dynamic:bool) -> bool:
 	var positions:PackedVector3Array=batch.vertices
 	var count:int=batch.colors.size()
 	if positions.size()!=count*3 or count>0xffffff:return false
-	if target.triangles!=count:target.release(rd)
+	if target.triangles!=count:
+		# The previous TLAS still holds this group's device address.
+		# Retire the parent before replacing a referenced BLAS. The
+		# existing update_scene path creates one new TLAS after all
+		# changed groups are ready. Ordinary pose updates reuse both.
+		if tlas.is_valid() and target.blas.is_valid():
+			rd.free_rid(tlas)
+			tlas=RID()
+		target.release(rd)
 	if count==0:return dynamic
 	var bytes:=positions.to_byte_array()
 	if not target.vertex.is_valid():

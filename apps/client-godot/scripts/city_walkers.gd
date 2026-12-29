@@ -44,13 +44,18 @@ class Pedestrians extends People:
 	var back:=Vector3.ZERO
 	var next_back:=Vector3.ZERO
 	var admissions:=0
+	var upcoming:Dictionary={}
 
-	func prioritize(at:Vector2,forward:Vector2) -> void:
+	func sync_label(g:Dictionary,entry:Dictionary,parked:bool) -> void:
+		# Only named workers have an identification prompt on approach.
+		if entry.has("name"):super.sync_label(g,entry,parked)
+
+	func prioritize(at:Vector2,forward:Vector2,new_turn:=false) -> void:
 		# One resident at a time. Give a nearby pedestrian on the walk
 		# ahead priority over distant arrivals at the edge of the page.
 		# Every fourth start drains the oldest request even on a fast turn.
-		if job or queue.size()<2:return
-		admissions=(admissions+1)%4
+		if queue.size()<2:return
+		if not new_turn:admissions=(admissions+1)%4
 		if not admissions:return
 		var chosen:=0
 		var best:=INF
@@ -59,7 +64,9 @@ class Pedestrians extends People:
 			if not person:continue
 			var delta:Vector2=person.point-at
 			var score:=delta.length_squared()
-			if score>25. and delta.dot(forward)<0.:score+=625.
+			# Keep the immediate 10 m clear in all directions. Beyond
+			# that, admit a full street's depth in the walking view first.
+			if score>100. and forward!=Vector2.ZERO and delta.dot(forward)<sqrt(score)*.48:score+=3600.
 			if score<best:
 				best=score
 				chosen=i
@@ -69,7 +76,15 @@ class Pedestrians extends People:
 		super.start(g)
 		# Decode the selected outfit in one background task. Installation
 		# and rig attachment still advance one slice per rendered frame.
-		if job.has("import"):job.import.prefetch(renderer())
+		if job.has("import"):
+			if upcoming.get("id")==g.id and upcoming.parts==job.parts:job.import=upcoming.outfit
+			else:job.import.prefetch(renderer())
+			job.import.install_budget_us=450
+		upcoming={}
+
+	func depart() -> void:
+		upcoming={}
+		super.depart()
 
 	func animate(dt:float) -> void:
 		if departed or not is_instance_valid(street):return
@@ -82,8 +97,25 @@ class Pedestrians extends People:
 			back=camera.basis.z
 			# The walking camera updates later in this same frame.
 			next_back=Basis.from_euler(Vector3(street.tilt,street.aim,0.)).z
-		if not job and queue.size()>1:
-			prioritize(street.player,Vector2.UP.rotated(-street.aim) if check_rear else Vector2.ZERO)
+		# While one outfit is being fitted, read the next one. Keep a
+		# single lookahead with no actor or scene references. A departure
+		# retires the private worker via OutfitImport without waiting.
+		if upcoming and not others.has(upcoming.id):upcoming={}
+		if queue and not upcoming:
+			var forward:=Vector2.UP.rotated(-street.aim) if check_rear else Vector2.ZERO
+			prioritize(street.player,forward)
+			if job.has("parts") and others.has(queue[0]):
+				var parts:=Actor.outfit(others[queue[0]].style)
+				var outfit:=Import.new(parts)
+				outfit.prefetch(renderer(),job.parts)
+				upcoming={"id":queue[0],"parts":parts,"outfit":outfit,"forward":forward,"at":street.player}
+		elif upcoming and not job and queue.size()>1:
+			# Reconsider the prefetched outfit only at the instant a slot
+			# opens. A sharp turn can leave that pedestrian behind us.
+			# Never interrupt a rig or consume another fairness slot.
+			var forward:=Vector2.UP.rotated(-street.aim) if check_rear else Vector2.ZERO
+			if forward.distance_squared_to(upcoming.forward)>.35 or street.player.distance_squared_to(upcoming.at)>64.:
+				prioritize(street.player,forward,true)
 		super.animate(dt)
 
 	func foot_surface(point:Vector2,height:float) -> float:
@@ -254,6 +286,29 @@ func vehicle_blocks(point:Vector2) -> bool:
 		if offset.x<peer.size.x*.5+.3 and offset.y<peer.size.z*.5+.3:return true
 	return false
 
+func following(id:String,point:Vector2,yaw:float,span:float) -> bool:
+	# Use the last reported positions for everyone. A faster walker must
+	# yield before stepping past a slower neighbour on the same line.
+	# A person walking the opposite way must always be able to pass.
+	var walker:Dictionary=people.others.get(id,{})
+	var from:Vector2=walker.get("target",point)
+	var spacing:=.64+minf(.45,span*1.7)
+	for peer_id:String in people.others:
+		if peer_id==id:continue
+		var peer:Dictionary=people.others[peer_id]
+		var delta:Vector2=peer.target-from
+		if delta.length_squared()>spacing*spacing:continue
+		var forward:=Vector2.UP.rotated(-yaw)
+		var other:=Vector2.UP.rotated(-float(peer.yaw))
+		if forward.dot(other)<.75:continue
+		# A bend needs one shared axis, or each walker can think the
+		# other one is in front.
+		var lane:=(forward+other).normalized()
+		var along:=lane.dot(delta)
+		if absf(lane.cross(delta))>.57:continue
+		if along>.001 or (absf(along)<=.001 and id>peer_id):return true
+	return false
+
 func update(record:Dictionary,rows:Array,span:float) -> void:
 	var worker:=record.has("work")
 	var seconds:=clock+local_offset if worker else clock
@@ -279,7 +334,7 @@ func update(record:Dictionary,rows:Array,span:float) -> void:
 	if near_door and not street.trip.room.layout.has("site"):street.dining.lobby.hold=.42
 	var indoors:bool=street.plan.restaurant_bounds.has_point(p)
 	var blocked:bool=not indoors and not near_door and not street.clear_at(p,p,.25)
-	if waiting(location) or blocked or vehicle_blocks(p):
+	if waiting(location) or blocked or vehicle_blocks(p) or (not worker and following(record.id,p,location.yaw,span)):
 		record.delay+=span
 		if not people.others.has(record.id):return
 		location=at_time(record,seconds)

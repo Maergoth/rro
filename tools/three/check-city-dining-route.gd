@@ -10,6 +10,7 @@ var walking:=OS.get_environment("RRO_DINING_WALK")=="1"
 var out:=OS.get_environment("RRO_DINING_OUT")
 var frames:=[]
 var coverage:={}
+var visibility:={}
 var data:Dictionary
 var packet:Dictionary
 var target:Vector2
@@ -106,6 +107,9 @@ func tick(goal:=Vector2.INF) -> void:
 			sample.after_draw_us=start+us-after_draw
 			sample.gpu_ms=RenderingServer.viewport_get_measured_render_time_gpu(city.view.get_viewport_rid())
 			sample.cpu_ms=RenderingServer.viewport_get_measured_render_time_cpu(city.view.get_viewport_rid())
+			sample.setup_ms=RenderingServer.get_frame_setup_time_cpu()
+			sample.draws=city.view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+			sample.triangles=city.view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
 		frames.append(sample)
 
 func settle(n:int) -> void:
@@ -126,6 +130,31 @@ func load_cast(label:String) -> void:
 	for g in room.diners.guests.values():assert(g.plate.visible)
 	for j in 25:await tick()
 	print(label," loaded ",room.diners.guests.size()," in ",i," steps")
+
+func compare_culling(label:String) -> void:
+	# Freeze the controller and test the same room and people both ways.
+	# Exclude warm-up, toggles and image readbacks from the route traces.
+	var prior:bool=city.view.use_occlusion_culling
+	var samples:=[]
+	for enabled:bool in [false,true,true,false]:
+		city.view.use_occlusion_culling=enabled
+		for i in 12:await RenderingServer.frame_post_draw
+		var draw:=0
+		var gpu:=0.
+		for i in 30:
+			await RenderingServer.frame_post_draw
+			draw+=after_draw-before_draw
+			gpu+=RenderingServer.viewport_get_measured_render_time_gpu(city.view.get_viewport_rid())
+		var n:=city.view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		var entry:={"cull":enabled,"calls":n,"draw_us":draw/30.,"gpu_ms":gpu/30.}
+		if samples.size()<2:
+			var suffix:="culled" if enabled else "all"
+			var save:=city.view.get_texture().get_image().save_png(out.path_join(label+"-"+suffix+".png"))
+			assert(save==OK)
+		samples.append(entry)
+	city.view.use_occlusion_culling=prior
+	visibility[label]=samples
+	print(label," visibility ",samples)
 
 func photo(label:String,compare:=false) -> void:
 	if not rendered:return
@@ -151,6 +180,7 @@ func photo(label:String,compare:=false) -> void:
 		coverage[label]=changes
 		assert(changes>0,"No diner pixels in the window")
 		assert(empty.save_png(out.path_join(label+"-empty.png"))==OK)
+	if OS.get_environment("RRO_COMPARE_CULLING")=="1":await compare_culling(label)
 	await settle(12)
 
 func walk_to(goal:Vector2,label:String) -> void:
@@ -384,6 +414,10 @@ func run() -> void:
 	file.store_string(JSON.stringify(frames))
 	file.close()
 	if rendered:
+		if visibility:
+			var report:=FileAccess.open(out.path_join("visibility.json"),FileAccess.WRITE)
+			report.store_string(JSON.stringify(visibility))
+			report.close()
 		var check:=FileAccess.open(out.path_join("windows.json"),FileAccess.WRITE)
 		check.store_string(JSON.stringify(coverage))
 		check.close()

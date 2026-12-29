@@ -51,34 +51,43 @@ func capture(name:String,p:Vector2,target:Vector2,eye:=Neighborhood.EYE,at:=Neig
 		play.traffic.refresh=0.
 	var warmup:=9 if config.render else 1
 	if play:warmup=90 if name=="spawn" else 20
+	var walks:={}
 	for i in warmup:
 		district.stream(p)
 		if play:
 			play.traffic.tick(.03)
+			var people=play.walkers.people
+			var stage:="admit" if not people.job else "decode" if not people.job.has("actor") else "dress"
+			var start:=Time.get_ticks_usec()
 			play.walkers.step(.03)
+			var elapsed:=Time.get_ticks_usec()-start
+			if not walks.has(stage):walks[stage]=[]
+			walks[stage].append(elapsed)
 		district.tick(p,.03,camera)
 		await process_frame
 	frames[name]={"camera":[p.x,camera.position.y,p.y],"look_at":[point.x,point.y,point.z],
 		"time":district.clock.localTime,"daylight":district.daylight.daylight,"rain":district.daylight.rain}
 	if play:
+		frames[name].walk_us=walks
 		frames[name].cars=play.traffic.cars.values().filter(func(c):return c.has("node")).size()
 		frames[name].pedestrians=play.walkers.visible.size()
 		# This counts camera candidates only. Buildings and passing cars
 		# can still obscure them, which must be checked in the actual PNG.
+		# Compare the very same interpolated positions, including on the
+		# frame a person crosses the edge of the view or the 60 m radius.
 		var candidates:=0
 		var feet:=[]
-		for walker:Vector2 in play.walkers.visible:
-			feet.append([snappedf(walker.x,.01),snappedf(walker.y,.01)])
-			if p.distance_squared_to(walker)>60.*60.:continue
-			if camera.is_position_in_frustum(district.world(walker,district.ground.height_at(walker)+1.)):candidates+=1
-		frames[name].pedestrians_in_frustum_60m=candidates
 		var drawn:=0
 		var framed:=0
 		for walker:Dictionary in play.walkers.people.others.values():
+			var foot:Vector3=walker.node.global_position
+			feet.append([snappedf(foot.x,.01),snappedf(foot.z,.01)])
+			var inside:=p.distance_squared_to(Vector2(foot.x,foot.z))<=3600. and camera.is_position_in_frustum(foot+Vector3.UP)
+			if inside:candidates+=1
 			if not walker.has("body") or not walker.body.is_visible_in_tree():continue
 			drawn+=1
-			var foot:Vector3=walker.node.global_position
-			if p.distance_squared_to(Vector2(foot.x,foot.z))<=3600. and camera.is_position_in_frustum(foot+Vector3.UP):framed+=1
+			if inside:framed+=1
+		frames[name].pedestrians_in_frustum_60m=candidates
 		frames[name].pedestrian_bodies=drawn
 		frames[name].bodies_in_frustum_60m=framed
 		frames[name].foot_positions=feet
@@ -190,6 +199,10 @@ func walk_tokyo(phase:String) -> void:
 	assert(length>0. and length<75.,"Missing near-side crossing on the Takada junction")
 	print("Tokyo public walk ",phase," ",snappedf(length,.1)," m, ",path.size()," waypoints")
 	if phase=="rain":return
+	# Sample the walker's actual arrival, with traffic and the local crowd
+	# still moving. Keep the early eastbound camera cut for comparison.
+	var corner:=path[path.size()-1]
+	await capture("pavement-"+phase,corner,corner+Vector2(29.,6.),Neighborhood.EYE,6.)
 	var lot:Dictionary=homes[1]
 	var block:Neighborhood.Block=district.active[lot.id]
 	var stair:Neighborhood.Block.Apartment=block.apartments_by_id[lot.id]
@@ -346,6 +359,9 @@ func sample(id:String,houses:Dictionary) -> void:
 		district.stream(p)
 		play.build_activity({})
 		play.traffic.sync_time(1720000000000)
+		# Both clocks come from the same reply in play. Starting walkers at
+		# zero used to jump all their routes on the first change of light.
+		play.walkers.sync({"serverTime":1720000000000,"clock":clock})
 	else:
 		district=Neighborhood.new()
 		view.add_child(district)

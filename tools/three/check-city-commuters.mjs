@@ -23,6 +23,8 @@ const content=loadContent(),db=createDatabase(":memory:",content),service=LiveSe
 const region="jp-kanto",sku="boardwalk-surf-wagon-00",city=getCity(region);
 const server=createHttpServer(db,content,service);
 const clients=[];
+const varied=process.argv.includes("--varied");
+const releaseTicks=process.argv.includes("--late")?6:0;
 const read=file=>JSON.parse(readFileSync(resolve(base,file),"utf8"));
 function start(role){
   const {account:{characterId:id},sessionToken}=signup(db,content,{username:role+"View",password:"TestCommute123",displayName:role,email:role+"@test.invalid"});
@@ -50,7 +52,7 @@ try{
   const crew=[...publicCrew(service.snapshot(shift.id)).display.values()];
   const [x,z]=trip.access.path.at(-1);
   const ordinary=city.ordinary.filter(lot=>Math.hypot(lot.centerX-x,lot.centerZ-z)<450);
-  writeFileSync(resolve(base,"city.json"),JSON.stringify({...city,ordinary,walks:cityRestaurants(db,region),trip,crew,houses:cityHouses,sku}));
+  writeFileSync(resolve(base,"city.json"),JSON.stringify({...city,ordinary,walks:cityRestaurants(db,region),trip,crew,houses:cityHouses,sku,releaseTicks,varied}));
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   const driver=start("driver"),observer=start("observer");
@@ -78,7 +80,15 @@ try{
     Math.abs((x[i]??x.at(-1))-(y[i]??y.at(-1)))));
   const drift=Math.max(difference(a.distance,b.distance),difference(a.following,b.following));
   console.log(`Tokyo, ${a.worker} among ${a.names.length} commutes, ${a.distance.length} / ${b.distance.length} samples, max queue difference ${drift.toFixed(3)} m, arrival delay ${a.delay.toFixed(2)} / ${b.delay.toFixed(2)} s`);
-  assert.ok(drift<.5&&Math.abs(a.delay-b.delay)<.11,"Resuming the queue split the two clients");
+  assert.equal(a.arrival,b.arrival,"The roster scheduled different arrivals");
+  if(releaseTicks){
+    const latency=releaseTicks*.05;
+    const shifted=x=>x.slice(0,30).concat(x.slice(30+releaseTicks));
+    const residual=Math.max(difference(a.distance,shifted(b.distance)),difference(a.following,shifted(b.following)));
+    console.log(`Observer release held ${releaseTicks} ticks, aligned difference ${residual.toFixed(3)} m, scheduled arrival ${a.arrival}s, actual ${(a.arrival+a.delay).toFixed(2)} / ${(b.arrival+b.delay).toFixed(2)}s`);
+    assert.ok(drift<=a.speed*latency+.5&&Math.abs(b.delay-a.delay-latency)<.11&&residual<.5,
+      "A late release affected the queue beyond the missing report interval");
+  }else assert.ok(drift<.5&&Math.abs(a.delay-b.delay)<.11,"Resuming the queue split the two clients");
 }finally{
   for(const c of clients)if(c.child.exitCode===null&&!c.child.signalCode)c.child.kill();
   await Promise.allSettled(clients.map(c=>c.exit));

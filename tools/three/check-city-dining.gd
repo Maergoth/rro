@@ -160,7 +160,7 @@ func run() -> void:
 	var tailoring:WeakRef=weakref(room.diners.outfits.service_pages.tailoring)
 	var dish=room.diners.guests["supper"+str(room.diners.tables.keys().front())+"/0"].plate.mesh
 	assert(cache_count>0)
-	for cancel in ["node","stage",""]:
+	for cancel in ["node","stage","exterior",""]:
 		city.player=district.point(saved)
 		service.sync({})
 		game.reply("/v1/restaurants/nearby/front-room",reply)
@@ -170,6 +170,13 @@ func run() -> void:
 		var next=service.preparing
 		assert(next and not next.prepared_room and service.awaiting_stage and next.viewport_3d.world_3d!=district.get_world_3d())
 		assert(next.street_catalog and is_same(next.street_catalog,room.street_catalog))
+		assert(next.street_catalog.models.is_read_only() and next.street_catalog.terminals.size()==2)
+		assert(not is_same(next.library.index,room.library.index) and next.library.index.size()==room.library.index.size())
+		for terminal:Dictionary in next.street_catalog.terminals:
+			assert(not next.street_catalog.models.has(terminal.key))
+			assert(next.library.index[terminal.key]==terminal)
+			assert(not is_same(next.library.index[terminal.key].max,terminal.max))
+			assert(not is_same(next.library.index[terminal.key].max,room.library.index[terminal.key].max))
 		assert(next.supply_index.is_read_only() and is_same(next.supply_index,room.supply_index))
 		assert(next.supply_goods.is_read_only() and is_same(next.supply_goods,room.supply_goods))
 		assert(next.ids==room.ids and not is_same(next.ids,room.ids))
@@ -196,6 +203,26 @@ func run() -> void:
 		var alternate=next.interiors.service_terminal(next.room,Vector3.ZERO,0.,true)
 		assert(alternate.mesh!=shell and alternate.get_node("OrderScreen").mesh==screen)
 		alternate.free()
+		if cancel=="exterior":
+			var current_blocks:Array=district.buildings.duplicate()
+			var terrain_revision:int=district.ground.terrain_revision
+			var remaining:=1000
+			while not service.next_front:
+				await process_frame
+				service.prepare_step()
+				remaining-=1
+				assert(remaining>0 and district.dining==room and observer.staged==room)
+			var lot=service.next_lot
+			var building=service.next_front
+			assert(not lot.is_visible_in_tree() and not building.is_visible_in_tree())
+			assert(current_blocks==district.buildings and terrain_revision==district.ground.terrain_revision)
+			city.player=original
+			service.prepare_step()
+			await process_frame
+			assert(not is_instance_valid(lot) and not is_instance_valid(building))
+			assert(not is_instance_valid(next) and not service.next_plan and not service.pending)
+			assert(district.dining==room and district.cafe.is_visible_in_tree() and district.carpark.is_visible_in_tree())
+			continue
 		if cancel:
 			city.player=original
 			service.prepare_step()
@@ -211,6 +238,8 @@ func run() -> void:
 			slices+=1
 			assert(slices<1000)
 		assert(slices>5 and district.dining==next and observer.staged==next and not next.prepared_room)
+		assert(district.carpark.is_visible_in_tree() and district.cafe.is_visible_in_tree())
+		assert(not service.next_lot and not service.next_front and not service.next_plan)
 		assert(next.placed.size()==old_count and next.viewport_3d.world_3d==district.get_world_3d())
 		assert(district.trip.restaurantId=="nearby" and not observer.occupants and not next.diners.guests)
 		assert(district.retiring==room and not room.room.is_visible_in_tree())
@@ -228,7 +257,7 @@ func run() -> void:
 			await process_frame
 			if not is_instance_valid(room):break
 		assert(not is_instance_valid(room))
-		print("Two cancelled replacements, one completed in ",slices," slices with ",cache_count," reused cuts")
+		print("Three cancelled replacements, one completed in ",slices," slices with ",cache_count," reused cuts")
 	await crowd("return")
 	assert(district.dining.diners.outfits.service_pages.tailoring==tailoring.get_ref())
 	assert(district.dining.diners.guests.values().front().plate.mesh==dish)

@@ -22,7 +22,7 @@ var base_path: String
 static func read_catalogue(location:String=ROOT) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(location+"catalog.json"))
 
-func _init(location: String=ROOT) -> void:
+func _init(location: String=ROOT,registry:Dictionary={}) -> void:
 	base_path=location
 	relief.root=location
 	refresh_surfaces()
@@ -55,6 +55,13 @@ void fragment(){
 	if not catalogues.has(base_path):
 		catalogues[base_path]=read_catalogue(base_path)
 	data=catalogues[base_path]
+	# The second room on a street inherits the complete registered index,
+	# including aliases. Only a terminal's measured bounds change on setup.
+	# Start those from authored dimensions, never a previous room's kiosk.
+	if registry:
+		index=registry.models.duplicate()
+		for entry:Dictionary in registry.terminals:index[entry.key]=entry.duplicate(true)
+		return
 	for entry in data.models:
 		index[entry.key]=entry.duplicate(true) if entry.id=="pos-terminal" else entry
 

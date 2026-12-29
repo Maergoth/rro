@@ -92,8 +92,34 @@ func check_tile_change(street:Street) -> void:
 	arrivals_queue.queue.assign(["far","close"])
 	arrivals_queue.prioritize(Vector2.ZERO,Vector2.UP)
 	check(arrivals_queue.queue[0]=="far","Pedestrian request starved")
+	arrivals_queue.others.side={"point":Vector2(14,-1)}
+	arrivals_queue.others.across={"point":Vector2(1,-56)}
+	arrivals_queue.queue.assign(["side","across"])
+	arrivals_queue.prioritize(Vector2.ZERO,Vector2.UP)
+	check(arrivals_queue.queue[0]=="across","A visible pedestrian lost to a side street")
+	var admissions:int=arrivals_queue.admissions
+	arrivals_queue.prioritize(Vector2.ZERO,Vector2.RIGHT,true)
+	check(arrivals_queue.queue[0]=="side" and arrivals_queue.admissions==admissions,"Turn kept the old choice or spent another fairness slot")
+	arrivals_queue.prioritize(Vector2.ZERO,Vector2.UP,true)
+	arrivals_queue.prioritize(Vector2.ZERO,Vector2.ZERO)
+	check(arrivals_queue.queue[0]=="side","Mirrors require distance priority around the car")
 	arrivals_queue.others.clear()
 	arrivals_queue.free()
+	var footfall:=People.new()
+	var crowd:=footfall.people.others
+	crowd.one={"target":Vector2(0,-.8),"yaw":0.}
+	crowd.two={"target":Vector2.ZERO,"yaw":0.}
+	check(footfall.following("two",Vector2(0,-.2),0.,.12),"Walker passed through slower neighbour")
+	check(not footfall.following("one",Vector2(0,-1.),0.,.12),"Leader waited for follower")
+	crowd.one.yaw=PI
+	check(not footfall.following("two",Vector2.ZERO,0.,.12),"Opposing walkers waited for each other")
+	crowd.one.yaw=0.
+	crowd.one.target=Vector2(.76,-.05)
+	check(not footfall.following("two",Vector2.ZERO,0.,.12),"Side-by-side pedestrians stopped")
+	crowd.one.target=Vector2.ZERO
+	check(footfall.following("two",Vector2.ZERO,0.,.12) and not footfall.following("one",Vector2.ZERO,0.,.12),"Identical starting points deadlocked")
+	crowd.clear()
+	footfall.people.free()
 	var sample:=[]
 	for i in 32:sample.append({"model":"plot","stories":20})
 	check(Routes.visit_limit(sample)==2,"Vacant plots created foot traffic")

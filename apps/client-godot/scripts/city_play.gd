@@ -78,6 +78,7 @@ var focused:=true
 var captured:=false
 var elapsed:=0.
 var remaining:=0.
+var priming_street:=false
 var restoring_street:=false
 var recovery_near:=0.
 var hold_recovery_camera:=false
@@ -221,8 +222,8 @@ func begin() -> void:
 
 func started(ok:bool,data:Dictionary,_status:int) -> void:
 	if not is_inside_tree() or is_queued_for_deletion():return
-	pending=false
 	if not ok or not data.get("project") or not data.get("trip") or not data.get("spawn"):
+		pending=false
 		notice.text=data.get("error",{}).get("message","Couldn’t load your surroundings.")
 		hint.text=Bindings.hint("E    Retry        Esc    Back")
 		return
@@ -259,6 +260,23 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	connected=true
 	apply_reply(data)
 	update_camera()
+	# Streamline can hold a later street draw for longer than an accepted
+	# passenger's lease. Finish submitting and retiring the first queue
+	# under the existing loading notice before offering control. A single
+	# GPU timestamp can arrive before DLSS completes its first evaluation.
+	if not returning and int(view.scaling_3d_mode)==Video.dlss_mode and canvas.camera_active() and RenderingServer.get_rendering_device():
+		pending=true
+		priming_street=true
+		var source:=journey
+		var depth:=RenderingServer.get_rendering_device().get_frame_delay()+1
+		var count:int=preload("res://scripts/room_loading.gd").MIN_DRAWS if Video.generation.source==view else depth*2
+		canvas.self_modulate=Color.BLACK
+		for i in count:
+			await RenderingServer.frame_post_draw
+			if not connected or not is_inside_tree() or is_queued_for_deletion() or journey!=source:return
+		canvas.self_modulate=Color.WHITE
+		priming_street=false
+	pending=false
 	if not returning:tell(Bindings.hint("WASD    Move        E    Interact        M    Maps        P    Phone        Esc    Menu"),6.)
 	if arrival.get("work"):route_to_work(arrival.work,arrival)
 	elif arrival.get("destination"):route_to(arrival.destination)
@@ -529,6 +547,10 @@ func _exit_tree() -> void:
 
 func leave_street() -> void:
 	release()
+	ride.cancel_fitting()
+	if priming_street:
+		if is_instance_valid(canvas):canvas.self_modulate=Color.WHITE
+		priming_street=false
 	if not connected:return
 	stops.refuel.reset()
 	connected=false
@@ -831,6 +853,7 @@ func _process(dt:float) -> void:
 	if not pending and not reporting and (elapsed>=interval or last_visit!=visiting()):report()
 	if service.next_walk:service.prepare_step()
 	peers.animate(dt)
+	if ride.fitting:ride.prepare_step(self)
 	walkers.step(dt)
 	traffic.tick(dt)
 	if exit_motion:

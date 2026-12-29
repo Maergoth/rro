@@ -1,7 +1,7 @@
 extends SceneTree
 ## Both processes drive the unmodified traffic and walking controllers with
-## HTTP presence from the temporary API. The NPC clock advances in equal
-## ticks so a difference can only come from local vs reported positions.
+## HTTP presence from the temporary API. Compare at 50 ms intervals even
+## when the two players advance with different frame times.
 const Street=preload("res://scripts/city_neighborhood.gd")
 const Venue=preload("res://scripts/city_venue.gd")
 const People=preload("res://scripts/city_walkers.gd")
@@ -25,6 +25,8 @@ var driver:=role=="driver"
 var request_body:={}
 var distance:Array[float]=[]
 var following:Array[float]=[]
+var release_ticks:=0
+var held_report:Array=[]
 
 func _initialize() -> void:
 	if DisplayServer.get_name()!="headless" or dir.is_empty() or role not in ["driver","observer"]:
@@ -69,12 +71,18 @@ func report(stage:String,pose:Dictionary) -> void:
 	assert(packet.players.size()==1)
 	var peer:Dictionary=packet.players[0]
 	assert(peer.mode==("foot" if driver else "car") and (driver or peer.stopped))
-	city.peers.sync(packet.players)
+	# The observer can receive the driver's departure several ticks later.
+	# Keep the previous report in force until the new one actually arrives.
+	if not driver and stage=="clear" and release_ticks:
+		held_report=packet.players
+	else:city.peers.sync(packet.players)
 	assert(city.peers.others.size()==1)
 	await barrier(stage+"-seen")
 
 func run() -> void:
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("city.json")))
+	release_ticks=int(data.get("releaseTicks",0))
+	var varied:bool=data.get("varied",false)
 	var trip:Dictionary=data.trip
 	request_body={"regionId":data.region,"revision":data.revision,"journey":role+"-commute"}
 	root.add_child(city)
@@ -156,19 +164,28 @@ func run() -> void:
 			# Leave the vehicle stopped for the same 1.5 s on the server.
 			await create_timer(1.5).timeout
 			await report("clear",shoulder if driver else foot)
-		city.peers.advance(peer,.05,Time.get_ticks_msec()*.001)
+		if held_report and frame==30+release_ticks:
+			city.peers.sync(held_report)
+			held_report=[]
+			peer=city.peers.others.values()[0]
 		if frame%2==0:flow.serve(job,clock,.1)
 		if not car.has("crew"):break
 		assert(car.crew==job.name)
-		flow.reserve()
-		flow.advance(car,[],.05)
-		flow.advance(tail,[],.05)
+		# The driver runs at 60 Hz. The observer alternates short
+		# and long frames, occasionally losing a whole 50 ms.
+		var frames:int=1 if not varied else 3 if driver else [6,4,5,7,1,8,6][frame%7]
+		var dt:=.05/float(frames)
+		for substep in frames:
+			city.peers.advance(peer,dt,Time.get_ticks_msec()*.001)
+			flow.reserve()
+			flow.advance(car,[],dt)
+			flow.advance(tail,[],dt)
+			flow.time+=dt
 		distance.append(fposmod(car.d-initial,path.length))
 		following.append(fposmod(tail.d-behind,path.length))
-		if frame<30:assert(car.point.distance_to(p)<.01,"Queue crossed the driver")
+		if frame<30 or held_report:assert(car.point.distance_to(p)<.01,"Queue crossed the driver")
 		if frame==29:assert(following.back()>.5 and tail.speed<.01,"Following car did not wait behind the carpool")
 		clock+=.05
-		flow.time+=.05
 	assert(not car.has("crew") and job.delay>.5,"Passenger left before the end of the queue")
 	assert(following.back()>10.,"Following car remained blocked")
 	var last:Vector2=car.point
@@ -181,7 +198,9 @@ func run() -> void:
 		clock+=.1
 	var door:=People.at_time(job,job.arrival+job.delay)
 	assert(not curb and door.point.distance_to(job.path[-1])<.02 and last.distance_to(door.point)<.35)
-	write(role+"-result.json",{"names":names,"worker":job.name,"delay":job.delay,"distance":distance,"following":following})
+	assert(not held_report)
+	write(role+"-result.json",{"names":names,"worker":job.name,"delay":job.delay,"distance":distance,
+		"following":following,"arrival":job.arrival,"speed":path.speed})
 	city.queue_free()
 	await process_frame
 	await process_frame

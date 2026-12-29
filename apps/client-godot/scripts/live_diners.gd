@@ -6,6 +6,7 @@ const TRAINING_GOLD:=Color("ffd184")
 const Paper=preload("res://scripts/dining_paper.gd")
 const Glass=preload("res://scripts/table_glass.gd")
 const Walk=preload("res://scripts/movement.gd")
+const Building=preload("res://scripts/commercial_structure.gd")
 const Idle=preload("res://scripts/standing_idle.gd")
 const Turn=preload("res://scripts/character_turn.gd")
 const MEAL_PHASES:=["server-two-bite-check","server-dessert-check-read","server-split-payment","host-busser-reset-sequence","last-request"]
@@ -34,6 +35,12 @@ var previous:={}
 var aisles:=AStar3D.new()
 var grid_height:=0
 var ramp_points:={}
+# The navigation grid has three half-metre columns. At the outer columns
+# the centre of a cell is only 19 cm from the handrail. Narrow the three
+# paths inside the rail on the approach, keeping both landing edges.
+const OUTER_LANE:=.28
+var flights:Array=[]
+var stair_stops:={}
 var grid_width:=0
 var crumbs:MultiMesh
 var door:=Vector2i.ZERO
@@ -105,7 +112,7 @@ func _id(tile:Vector2i) -> int:
 func _tile(id:int) -> Vector2i:
 	return Vector2i(id%grid_width,floori(float(id)/grid_width))
 
-func _add_flights(cells:PackedByteArray,flights:Array,levels:int) -> Dictionary:
+func _add_flights(cells:PackedByteArray,levels:int) -> Dictionary:
 	var links:={}
 	for flight in flights:
 		var bottom:=int(flight.level)
@@ -121,12 +128,15 @@ func _add_flights(cells:PackedByteArray,flights:Array,levels:int) -> Dictionary:
 			var high:=top+Vector2i(lane,0)
 			if cells[_id(low)]&(16|1) or cells[_id(high)]&(16|4):continue
 			var at:=low
+			stair_stops[_center(low)]=true
+			stair_stops[_center(high)]=true
 			for step in 8:
 				var next:=high
 				if step<7:
 					# Include both exact edges so an actor never cuts a landing.
 					next=_tile(cells.size()+ramp_points.size())
-					ramp_points[next]=Vector3(low.x+.5,bottom*6+step,int(flight.y)+7-step)*.5
+					ramp_points[next]=Vector3(base.x*.5+.75+(lane-1)*OUTER_LANE,bottom*3.+step*.5,(int(flight.y)+7-step)*.5)
+					stair_stops[ramp_points[next]]=true
 				if not links.has(at):links[at]=[]
 				if not links.has(next):links[next]=[]
 				links[at].append(next)
@@ -137,6 +147,8 @@ func _add_flights(cells:PackedByteArray,flights:Array,levels:int) -> Dictionary:
 func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	aisles.clear()
 	ramp_points.clear()
+	stair_stops.clear()
+	flights=[]
 	var collision:Dictionary=layout.get("collision",{})
 	if collision.is_empty():return {}
 	grid_width=int(collision.width)
@@ -146,8 +158,8 @@ func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
 	var upper:Array=collision.get("upper",[])
 	for floor_map:Dictionary in upper:
 		cells.append_array(LotPaths.ground({"collision":floor_map.merged({"width":grid_width,"height":grid_height})}))
-	var flights:Array=collision.get("stairs",layout.get("site",{}).get("stairs",[]))
-	var links:=_add_flights(cells,flights,upper.size()+1)
+	flights=collision.get("stairs",layout.get("site",{}).get("stairs",[]))
+	var links:=_add_flights(cells,upper.size()+1)
 	var queue:Array[Vector2i]=[origin]
 	var back:={origin:origin}
 	aisles.add_point(_id(origin),_center(origin))
@@ -217,6 +229,27 @@ func _nearest(endpoint: Vector3) -> Vector2i:
 					point=_tile(id)
 	Hitches.record(&"nearest_aisle",started)
 	return point
+
+# The server sends the intermediate, half-step footfall even on a turn.
+# Keep its exact elevation and travel along Z, inset only its lateral lane.
+func on_flight(point:Vector3) -> Vector3:
+	if is_zero_approx(fposmod(point.y,Walk.STOREY)):return point
+	for flight:Dictionary in flights:
+		var x:=float(flight.x)*.5+.75
+		var z:=float(flight.y)*.5+2.
+		if absf(point.x-x)<.75 and absf(point.z-z)<1.5 and floori(point.y/Walk.STOREY)==int(flight.level):
+			point.x=clampf(point.x,x-OUTER_LANE,x+OUTER_LANE)
+			break
+	return point
+
+func plant_feet(actor) -> void:
+	var point:Vector3=actor.position
+	for f:Dictionary in flights:
+		var run:=float(f.y)*.5+3.5-point.z
+		if run<-.25 or run>Building.RISE+.25 or absf(point.x-float(f.x)*.5-.75)>.51:continue
+		if absf(point.y-Building.RISE*float(f.level)-clampf(run,0.,Building.RISE))>.001:continue
+		actor.stair_feet(run,Building.RISE,Building.STEP)
+		return
 
 func aisle_path(start:Vector3,end:Vector3) -> Array[Vector3]:
 	var path:Array[Vector3]=[]
@@ -333,9 +366,12 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 		if approach:path=approach+path
 		path.push_front(line_head)
 		path.push_front(street)
-	elif path and Walk.landing_turn(g.actor.position,corner,path[0]):
+	elif path and (Walk.landing_turn(g.actor.position,corner,path[0]) or
+		(stair_stops.has(corner) and not corner.is_equal_approx(g.actor.position) and
+		absf(corner.x-path[0].x)>.25 and absf(g.actor.position.z-corner.z)>.001)):
 		# A host changing course can redirect us just before a landing.
-		# Keep the edge in the walk and in the history used for departure.
+		# Keep both the edge and the flat turn around the post, including
+		# in the history used for departure.
 		path.push_front(corner)
 	g.path=path
 
@@ -1346,6 +1382,29 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		g.paper.ready_to_order=ready
 	_pose(g,smoothstep(0.,.55,g.sit),view.ACTOR_SCALE)
 
+# The host's path describes a destination, not the space between followers.
+# Recheck the next step on the flight and both landing approaches, including
+# after a seat assignment replaces the escort path or a party stands to go.
+func _yield_step(view,g:Dictionary,at:Vector3,next:Vector3) -> bool:
+	var travel:=next-at
+	if travel.is_zero_approx():return false
+	for occupants:Dictionary in [view.coworkers.crew,guests]:
+		for id in occupants:
+			var other:Dictionary=occupants[id]
+			if other.actor==g.actor:continue
+			var p:Vector3=other.actor.position
+			if absf(next.y-p.y)>.8 or Vector2(next.x-p.x,next.z-p.z).length_squared()>.55*.55:continue
+			# Several paths can merge at right angles to the same landing.
+			# A walker who is already separating has the right of way.
+			if p.is_equal_approx(at):
+				if g.identity<str(id):continue
+			elif next.distance_squared_to(p)>=at.distance_squared_to(p):continue
+			# A person waiting for an escort or walking into us must also
+			# be able to move. Keep priority deterministic on a deadlock.
+			if not other.path or (travel.dot(other.path[0]-p)<=0. and g.identity<str(id)):continue
+			return true
+	return false
+
 func animate(view,delta: float,observer:Camera3D=null,warm_wardrobe:=true) -> void:
 	if not guests and not training and not inspector:return
 	social_clock+=delta
@@ -1391,10 +1450,18 @@ func animate(view,delta: float,observer:Camera3D=null,warm_wardrobe:=true) -> vo
 			var before: Vector3=actor.position
 			var heading:=target-before
 			Turn.advance(g,atan2(heading.x,heading.z) if heading.length_squared()>.0001 else actor.rotation.y,delta)
-			actor.position=before.move_toward(target,SPEED*delta)
+			var next:=before.move_toward(target,SPEED*delta)
+			if stair_stops.has(target) and _yield_step(view,g,before,next):
+				if cadence.due(g,delta,false):
+					actor.pose(0,0.,1.,sin(g.clock*2.2))
+					plant_feet(actor)
+					Turn.pose(g)
+				continue
+			actor.position=next
 			g.stride+=before.distance_to(actor.position)/(view.wardrobe.STRIDE*view.ACTOR_SCALE)
 			if cadence.due(g,delta,true):
 				actor.pose(1,g.stride*TAU)
+				if flights:plant_feet(actor)
 				Turn.pose(g)
 				if g.has("host_nod"):
 					var gesture_nod:=_nod(g)
@@ -1410,4 +1477,5 @@ func animate(view,delta: float,observer:Camera3D=null,warm_wardrobe:=true) -> vo
 		elif cadence.due(g,delta,false):
 			Idle.clear(g)
 			actor.pose(0,0.,1.,sin(g.clock*2.2))
+			if flights:plant_feet(actor)
 	_place_visitors(view)

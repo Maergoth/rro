@@ -41,9 +41,11 @@ function floor(level) {
   return {cells,walls};
 }
 const site={floors:[floor(0),floor(1)],stairs:[{x:3,y:4,level:0}],bays:[],outside:[],clear:base.lot.obstacles.map(o=>o.id)};
+const group=process.argv.includes("--group");
+const table=group?"table-four":"table-two";
 const place=(definitionId,x,y,level=0)=>({action:"place",definitionId,x,y,level,rotation:0});
 const objects=[place("range",12,4),place("prep",17,4),place("pass",12,12),place("dish-machine",7,4),
-  place("service-station",17,12),place("mop-bucket",7,12),place("host-stand",13,15),place("table-two",15,8),place("table-two",15,8,1)];
+  place("service-station",17,12),place("mop-bucket",7,12),place("host-stand",13,15),place(table,15,8),place(table,15,8,1)];
 const {layout}=commitLayoutDraft(db,content,account,id,{draftVersion:base.draftVersion,site,objects});
 assert.ok(layout.openingChecklist.ready);
 setMenu(db,id,account.characterId,{mains:["house"],drinks:["soda"],pricing:"value",bulk:false});
@@ -57,7 +59,7 @@ for(const p of [ground,upper])live.join(p.account,shiftId,{kind:"employee",roleI
 const snapshot=()=>live.view(live.snapshot(shiftId),ground.account.characterId);
 const snap=snapshot();
 const host=snap.layout.objects.find(o=>o.definitionId==="host-stand").id;
-const [down,up]=[0,1].map(level=>snap.layout.objects.find(o=>o.definitionId==="table-two"&&(o.level??0)===level).id);
+const [down,up]=[0,1].map(level=>snap.layout.objects.find(o=>o.definitionId===table&&(o.level??0)===level).id);
 const point=snap.layout.interactionPoints[host][0];
 db.prepare("UPDATE shift_presences SET position_x=?, position_y=?,elevation=? WHERE character_id=?").run(point.x,point.y,0,ground.account.characterId);
 live.handleCommand(account,{id:randomUUID(),type:"host.block",shiftId,payload:{tableObjectId:down,blocked:true}});
@@ -83,16 +85,22 @@ walk(10.5,4.5);
 assert.equal(where.elevation,3);
 now=Date.UTC(2027,3,16,16)+300000;
 beat();
+if(group)db.prepare("UPDATE opening_line SET size=4 WHERE shift_id=? AND size=2").run(shiftId);
 live.advancePrep(now);
 const first=snapshot().parties[0];
 assert.equal(first.tableObjectId,up);
-// Hold further arrivals while this pair orders, pays and leaves.
+assert.equal(first.size,group?4:2);
+// Hold further arrivals while this party orders, pays and leaves.
 const command=(type,payload={})=>live.handleCommand(account,{id:randomUUID(),type,shiftId,payload});
 command("shift.door",{locked:true});
 db.prepare("UPDATE parties SET traits_json='[\"quiet\"]' WHERE id=?").run(first.id);
 db.prepare("UPDATE party_orders SET drink_id='soda', guest_voice=json_remove(guest_voice,'$.npcDrinks','$.plan.opening') WHERE party_id=?").run(first.id);
 
-const work=mkdtempSync(resolve(tmpdir(),"rro-upstairs-"));
+const render=process.argv.includes("--rendered");
+const parent=render?resolve("run/world-pass"):tmpdir();
+mkdirSync(parent,{recursive:true});
+const work=mkdtempSync(resolve(parent,"rro-upstairs-"));
+console.log("Profiles",work);
 const root=resolve(process.argv[2]);
 const server=createHttpServer(db,content,live),sockets=attachRealtime(server,db,live);
 const children=new Set();
@@ -100,13 +108,17 @@ let failure;
 function launch(p,role) {
   const profile=resolve(work,role);
   mkdirSync(profile);
-  const engine=resolve(root,p===upper?"rtx-engine/godot.windows.editor.x86_64.exe":"godot.exe");
-  const env={...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,
+  const engine=resolve(root,p===upper&&!render?"rtx-engine/godot.windows.editor.x86_64.exe":"godot.exe");
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith("RRO_"))),
+    APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,XDG_CACHE_HOME:profile,TEMP:profile,TMP:profile,USERPROFILE:profile,HOME:profile,
+    RRO_FLOOR_CAPTURE:render?profile:"",
     RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:p.sessionToken,
     RRO_FLOOR_ACTOR:p.account.characterId,RRO_FLOOR_PEER:upper.account.characterId,RRO_FLOOR_SHIFT:shiftId,
     RRO_FLOOR_ROLE:role,RRO_FLOOR_MARK:resolve(profile,"end"),RRO_FLOOR_PARTY:first.id,
-    RRO_FLOOR_TABLE:up,RRO_FLOOR_OTHER:down};
-  const child=spawn(engine,["--headless","--max-fps","240","--audio-driver","Dummy",
+    RRO_FLOOR_TABLE:up,RRO_FLOOR_OTHER:down,RRO_FLOOR_COUNT:String(first.size)};
+  const options=render?["--position","-25000,-25000","--resolution","1280x720","--disable-vsync",
+    "--rendering-method","forward_plus","--rendering-driver","vulkan"]:["--headless"];
+  const child=spawn(engine,[...options,"--max-fps",render?"60":"240","--audio-driver","Dummy",
     "--path","apps/client-godot","--script",resolve("tools/three/check-upstairs-service.gd")],
     {env,windowsHide:true,timeout:180000});
   children.add(child);
@@ -130,7 +142,7 @@ function launch(p,role) {
   return info;
 }
 async function until(done,reason){
-  const deadline=performance.now()+15000;
+  const deadline=performance.now()+30000;
   while(!done()){
     if(failure)throw failure;
     if(performance.now()>deadline)throw Error(reason());
@@ -179,13 +191,16 @@ try {
     now+=1000;
     beat();
     live.tick();
-    if(i%8)continue;
+    // Stop on the exact packet that first places a loaded server on the
+    // flight. Reconnect before the next step, then again during the meal.
+    const handoff=group && checks.has("tray") && upstairs.role==="balcony";
+    if(i%8 && !handoff)continue;
     await sync(downstairs,upstairs);
-    if(meal && upstairs.role==="balcony"){
+    if(handoff || (meal && upstairs.role===(group?"delivery":"balcony"))){
       // Resume a still-active session. Only after the replacement receives its baseline
       // do we retire the old socket, matching the server's overlapping reconnect path.
       live.join(upper.account,shiftId,{kind:"employee",resume:true});
-      const next=launch(upper,"reconnected");
+      const next=launch(upper,handoff?"delivery":"reconnected");
       await sync(next);
       await finish(upstairs);
       upstairs=next;
@@ -193,7 +208,7 @@ try {
     if(left && now-left>=40000)break;
   }
   console.log("Service checkpoints",Array.from(checks).join(", "));
-  assert.ok(left && meal);
+  assert.ok(left && meal && upstairs.role==="reconnected");
   for(const check of ["escort","tray","host-busser-arrival-dialogue","server-delivery-seat-match","host-busser-reset-sequence"])
     assert.ok(checks.has(check),check);
   for(const task of ["host-busser-arrival-dialogue","server-delivery-seat-match","server-split-payment","host-busser-reset-sequence"])
@@ -209,5 +224,5 @@ try {
   live.stop();
   await new Promise(done=>server.close(done));
   db.close();
-  await rm(work,{recursive:true,force:true,maxRetries:6,retryDelay:250});
+  if(!render)await rm(work,{recursive:true,force:true,maxRetries:6,retryDelay:250});
 }

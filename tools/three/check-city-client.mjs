@@ -1,6 +1,8 @@
 // Temporary API, account, car and house. Never open a player's save.
 // Add --package=path/to/extracted/client and optionally --rtx for a release check.
 // --night shifts only this fixture's service clock to 21:30 local time.
+// --approach=left|right [--wet] drives a Great Lakes Relay turn from a parked bay.
+// --local-lane overlays development scripts on the disposable copy of --package.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
@@ -40,12 +42,14 @@ const stop=process.argv.includes("--flood")?"flood":process.argv.includes("--cli
 const studio=process.argv.includes("--studio");
 const captureDir=process.argv.slice(2).find(x=>x.startsWith("--capture-cabin="))?.slice(16);
 const cabin=process.argv.includes("--capture-cabin")||!!captureDir;
-const ride=process.argv.includes("--ride")||(cabin&&!stop);
+const approach=process.argv.slice(2).find(x=>x.startsWith("--approach="))?.slice(11);
+if(approach)assert.ok(["right","left"].includes(approach));
+const ride=!approach&&(process.argv.includes("--ride")||(cabin&&!stop));
 const stream=process.argv.includes("--stream");
-const root=resolve(captureDir||(cabin?"run/client-city-cabin"+(stop?"-"+stop:""):stream?"run/client-city-stream":ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city"));
+const root=resolve(captureDir||(approach?"run/client-city-lane-"+approach:cabin?"run/client-city-cabin"+(stop?"-"+stop:""):stream?"run/client-city-stream":ride?"run/client-city-ride":studio?"run/client-city-studio":furnish?"run/client-city-furniture":first?"run/client-city-"+first:stop?"run/client-city-"+stop:invite?"run/client-city-invite":work?"run/client-city-work":"run/client-city"));
 mkdirSync(root,{recursive:true});
 const host=process.argv.includes("--host")||work;
-const regionId=host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
+const regionId=approach?"ca-great-lakes":host?"us-gulf-coast":process.argv.slice(2).find(x=>!x.startsWith("--"))??"us-mid-atlantic";
 if(process.argv.includes("--night")){
   // Anchor the server before signup so session, rental and fishing clocks
   // all advance normally with real elapsed time, including across midnight.
@@ -82,7 +86,26 @@ const env={...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
   RRO_TEST_NIGHT:process.argv.includes("--night")?"1":""};
 let entered=false;
 try{
-  if(ride){
+  if(approach){
+    // Begin one block from the turn, in a legal bay on the travelling side.
+    const {nodes,edges}=city.network;
+    const relay=cityServices(db,regionId).find(p=>p.kind==="fuel");
+    assert.equal(relay.address,"642 Dundas Street");
+    const [cx,cz]=relay.entrance,dir=approach==="right"?1:-1;
+    const [a,b]=edges.find(([a,b])=>{
+      const [x,z]=nodes[a],[u,v]=nodes[b];
+      return x<=cx&&cx<=u&&Math.abs(z+(cx-x)*(v-z)/(u-x)-cz)<.01;
+    });
+    const [x,z]=nodes[a],[u,v]=nodes[b],angle=Math.atan2(v-z,u-x);
+    const lead=dir===1?22:52,dx=Math.cos(angle)*dir,dz=Math.sin(angle)*dir;
+    const bay={x:cx-dx*lead-5.85*dz,z:cz-dz*lead+5.85*dx,yaw:Math.atan2(-dx,-dz)};
+    ensureCityPresence(db);
+    saveCar(db).run(id,sku,regionId,city.revision,bay.x,bay.z,bay.yaw);
+    saveReturn(db).run(id,regionId,city.revision,bay.x+1.75*dz,relay.level,bay.z-1.75*dx,bay.yaw-Math.PI*.5);
+    env.RRO_TEST_RIDE="approach";
+    env.RRO_APPROACH=approach;
+    env.RRO_TEST_RAIN=process.argv.includes("--wet")?"yes":"";
+  }else if(ride){
     ensureCityPresence(db);
     const {x,z,yaw}=curb=cityCourt(city.trip)[4];
     env.RRO_TEST_RIDE=other.sessionToken;
@@ -197,11 +220,15 @@ try{
   let target={exe:process.env.GODOT??"godot",project:"apps/client-godot"};
   if(source||cabin){
     workdir=mkdtempSync(resolve(tmpdir(),"rr-"));
-    if(source)target=copyCityProject(source,workdir,process.argv.includes("--rtx")?"rtx-game":"game");
+    if(source){
+      const local=!!approach&&process.argv.includes("--local-lane");
+      if(local)console.log("Checking temporary package copy with development scripts");
+      target=copyCityProject(source,workdir,process.argv.includes("--rtx")?"rtx-game":"game",local);
+    }
     env.APPDATA=env.LOCALAPPDATA=env.XDG_DATA_HOME=workdir;
   }
   const child=spawn(target.exe,[...mode,"--audio-driver","Dummy","--path",target.project,
-    "--script",resolve("tools/three/check-city-client.gd")],{env,timeout:100000,windowsHide:true});
+    "--script",resolve(approach?"tools/three/check-relay-lane.gd":"tools/three/check-city-client.gd")],{env,timeout:100000,windowsHide:true});
   let log="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{
     log+=data;
@@ -210,9 +237,13 @@ try{
   });
   const [code]=await once(child,"close");
   assert.equal(code,0);
-  assert.match(log,stream?/Regional streaming complete/:ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
+  assert.match(log,approach?/Relay lane complete/:stream?/Regional streaming complete/:ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
-  if(ride){
+  if(approach){
+    const parked=readCar(db).get(id,sku,regionId,city.revision);
+    const site=cityServices(db,regionId).find(p=>p.kind==="fuel");
+    assert.ok(Math.abs(Math.abs(parked.x-site.x)-3.7)<1.1&&Math.abs(parked.z-site.z)<1.1);
+  }else if(ride){
     const parked=readCar(db).get(id,sku,regionId,city.revision);
     assert.ok(Math.hypot(parked.x-curb.x,parked.z-curb.z)>.2);
   }else if(studio){

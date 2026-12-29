@@ -191,8 +191,12 @@ func _rack(model:Node3D,fountain:bool) -> Dictionary:
 	batch.transform_format=MultiMesh.TRANSFORM_3D
 	batch.mesh=_platter(size)
 	batch.instance_count=3
+	var trays:=batch.mesh.get_aabb()
 	for i in batch.instance_count:
-		batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(0,.023+.027*i,0)))
+		var offset:=Transform3D(Basis.IDENTITY,Vector3(0,.023+.027*i,0))
+		batch.set_instance_transform(i,offset)
+		var layer:=offset*batch.mesh.get_aabb()
+		trays=trays.merge(layer) if i else layer
 	nest.multimesh=batch
 	rack.add_child(nest)
 	var tag:=Label3D.new()
@@ -204,7 +208,26 @@ func _rack(model:Node3D,fountain:bool) -> Dictionary:
 	rack.add_child(tag)
 	# Include the label as a pick target even on the smaller fountain stack.
 	var bounds:=AABB(Vector3(-radius,-.041,-radius),Vector3(radius*2.,.14,radius+.26))
-	return {"node":rack,"bounds":bounds,"stock":size,"key":0}
+	return {"node":rack,"bounds":bounds,"stock":size,"key":0,"trays":nest,"pile":trays}
+
+# The nested trays render as a MultiMesh above the shelf. Trace their round
+# silhouette separately from the larger rectangular pickup target and sign.
+# The dimensions come from the original layout, without GPU readback.
+func covers_face(origin:Vector3,hit:Vector3) -> bool:
+	for stack:Dictionary in stacks.values():
+		if not is_instance_valid(stack.trays) or not stack.trays.is_visible_in_tree():continue
+		var pile:AABB=stack.pile
+		var start:Vector3=stack.trays.to_local(origin)
+		var end:Vector3=stack.trays.to_local(hit)
+		if pile.intersects_segment(start,end)==null:continue
+		var center:=pile.get_center()
+		start-=center
+		end-=center
+		# Geometry3D cylinders stand along Z, the stack stands along Y.
+		var crossing:=Geometry3D.segment_intersects_cylinder(Vector3(start.x,start.z,start.y),
+			Vector3(end.x,end.z,end.y),pile.size.y,radius_for(stack.stock))
+		if not crossing.is_empty():return true
+	return false
 
 func sync_stacks(view,data:Dictionary,trays:Dictionary) -> void:
 	var parked:={}

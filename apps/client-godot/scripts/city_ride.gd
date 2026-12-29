@@ -10,8 +10,101 @@ var waiting:=false
 var queued:Dictionary={}
 var ack:=0
 const Seat=preload("res://scripts/city_trial_seat.gd")
+const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
+var fitting:Fitting
 var seat:Seat
 var stopped:=false
+
+# Prepare the requested passenger seat during the invitation. All scene
+# work stays on the main thread and out of the street. A quick acceptance
+# takes just the completed work and finishes the seat normally.
+class Fitting:
+	var imports:Outfit
+	var parts:Array[PackedStringArray]=[]
+	var bodies:Array[Node3D]=[]
+	var index:=0
+	var driver:String
+	var prepared:Seat
+	var look:Dictionary
+	var local_look:Dictionary
+	var damage:int
+
+	func _init(city,who:String,other:Dictionary) -> void:
+		driver=who
+		parts.append(Seat.Cockpit.parts_for(Seat.Cockpit.visible_outfit(other,false),false))
+		parts.append(Seat.Cockpit.parts_for(Seat.Cockpit.visible_outfit(city.game.bootstrap.character,true),true))
+		imports=Outfit.new(parts[0]+parts[1])
+		imports.prefetch(city.vehicle_renderer)
+
+	func _notification(what:int) -> void:
+		if what==NOTIFICATION_PREDELETE:
+			for body in bodies:
+				preload("res://scripts/street_players.gd").discard_partial(body)
+				body.free()
+			if prepared:prepared.discard_fitting()
+
+	func matches(g:Dictionary) -> bool:
+		return prepared and is_instance_valid(prepared.car) and is_instance_valid(prepared.exterior_model) \
+			and prepared.car==g.node and prepared.exterior_model==g.model \
+			and damage==int(g.get("damage",0)) and look==g.appearance
+
+	static func seat_for(city,g:Dictionary,fitted:Array) -> Seat:
+		var prep=preload("res://scripts/street_preparation.gd")
+		var spec:Dictionary=prep.select_model(prep.catalogue().items,g.vehicle)
+		var result:=Seat.new()
+		result.fit(city,spec.item,spec.item.variants[spec.index],false,g,fitted)
+		return result
+
+	func stage(city,g:Dictionary) -> void:
+		if index<parts.size():
+			advance(city.vehicle_renderer)
+		elif not prepared:
+			look=g.appearance.duplicate(true)
+			local_look=Seat.Cockpit.visible_outfit(city.game.bootstrap.character,true)
+			damage=int(g.get("damage",0))
+			prepared=seat_for(city,g,take(driver))
+		elif prepared.cockpit.cabin_view.build_step<8:
+			# Mirrors, audio and live instruments need a mounted cockpit.
+			prepared.cockpit.cabin_view.build_next(prepared)
+
+	func advance(renderer) -> void:
+		if index>=parts.size() or not imports.advance(renderer):return
+		# Street tinting consumes the newly loaded car or pedestrian.
+		# Cabin paints belong to the fitted actors, including on cancel.
+		var start:int=renderer.contours.size()
+		if bodies.size()<=index:
+			# Leave the rig unparented until the requested trim is ready.
+			var actor:=Seat.Cockpit.Wardrobe.new()
+			actor.setup(renderer.load_art)
+			renderer.contours.resize(start)
+			bodies.append(actor)
+			return
+		var body=bodies[index]
+		var ids:=parts[index]
+		for i in ids.size():
+			if body.active.has(ids[i]):continue
+			if not body.equip(ids.slice(0,i+1)):index=parts.size()
+			renderer.contours.resize(start)
+			return
+		index+=1
+
+	func take(who:String) -> Array:
+		if who!=driver:return []
+		var fitted:=bodies
+		bodies=[]
+		return fitted
+
+func cancel_fitting() -> void:
+	fitting=null
+
+func prepare_step(city) -> void:
+	var g:Dictionary=city.peers.others.get(fitting.driver,{})
+	if driver_id:return
+	if g.get("mode")!="car" or not g.get("stopped") or not is_instance_valid(g.get("model")) \
+			or city.player.distance_squared_to(g.point)>36. or (fitting.prepared and not fitting.matches(g)):
+		cancel_fitting()
+		return
+	fitting.stage(city,g)
 
 func target(city) -> String:
 	if waiting or request or companion or city.driving() or city.furniture.active() or city.stops.refuel.busy_hands():return ""
@@ -23,11 +116,17 @@ func interact(city) -> bool:
 		else:city.tell("Wait for the driver to stop.")
 		return true
 	if waiting:
+		cancel_fitting()
 		send(city,{"operation":"cancel","request":request})
 		return true
 	var driver:=target(city)
 	if not driver:return false
 	send(city,{"operation":"request","driverId":driver})
+	# Only the two invited outfits need decoding. The scene still fits
+	# the latest driver and passenger at acceptance, even if interrupted.
+	var other:Dictionary=city.peers.others.get(driver,{})
+	if other.has("appearance") and not fitting:
+		fitting=Fitting.new(city,driver,other.appearance)
 	return true
 
 func answer(city,key:int) -> bool:
@@ -55,6 +154,7 @@ func sync(city,data:Dictionary) -> void:
 	applicant=state.get("name","") if request else ""
 	companion=state.get("name","") if state.has("driver") else ""
 	driver_id=state.driverId if state.get("driver",true)==false else ""
+	if fitting and not waiting and not queued and not driver_id:cancel_fitting()
 	if seat and not data.has("rideExit") and (not driver_id or seat.peer.get("id")!=driver_id):
 		seat.leave()
 		seat=null
@@ -106,10 +206,14 @@ func follow(city,dt:float) -> void:
 		seat.leave()
 		seat=null
 	if not seat and is_instance_valid(g.get("model")) and g.has("size") and g.has("appearance"):
-		var prep=preload("res://scripts/street_preparation.gd")
-		var spec:Dictionary=prep.select_model(prep.catalogue().items,g.vehicle)
-		seat=Seat.new()
-		seat.setup(city,spec.item,spec.item.variants[spec.index],false,g)
+		if fitting and fitting.driver==driver_id and fitting.matches(g) \
+				and fitting.local_look==Seat.Cockpit.visible_outfit(city.game.bootstrap.character,true):
+			seat=fitting.prepared
+			fitting.prepared=null
+		else:
+			seat=Fitting.seat_for(city,g,fitting.take(driver_id) if fitting else [])
+		cancel_fitting()
+		seat.board()
 	if seat:
 		seat.update(dt)
 	else:

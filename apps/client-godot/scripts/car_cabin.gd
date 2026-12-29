@@ -9,6 +9,7 @@ const EDGE=Color("394453")
 const STEEL=Color("aabac48c")
 const BLACK=Color("070f17")
 const HINGE_Z=-.65
+const COWL_Z:=-1.15
 const DOOR_CENTER=.598
 const DOOR_WIDTH=1.192
 const SHUT_Z=HINGE_Z+DOOR_CENTER+DOOR_WIDTH*.5
@@ -137,13 +138,18 @@ func bonnet(model:Node3D) -> void:
 	var panel:=MeshInstance3D.new()
 	panel.name="Bonnet"
 	panel.mesh=source.mesh
+	panel.transform=get_parent().transform.affine_inverse()*model.transform*source.transform
 	var coat:ShaderMaterial=model.get_meta("coach_material").duplicate()
-	coat.set_shader_parameter("bonnet",frame.front-source.position.x-.012)
+	# The leading edge of the dash can be farther forward than the
+	# original windscreen. Clip in body coordinates at the rubber seal.
+	var seal:=panel.transform.affine_inverse()*Vector3(0.,0.,COWL_Z+.008)
+	coat.set_shader_parameter("bonnet",maxf(frame.front-source.position.x-.012,seal.x))
 	panel.material_override=coat
-	model.set_meta("hood_material",coat)
+	# An unaccepted invitation can prepare this hood off the street.
+	# Only the installed cockpit should receive damage or tint updates.
+	panel.tree_entered.connect(model.set_meta.bind("hood_material",coat),CONNECT_ONE_SHOT)
 	panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	panel.layers=Mirrors.MAIN_ONLY
-	panel.transform=get_parent().transform.affine_inverse()*model.transform*source.transform
 	add_child(panel)
 
 func bodywork(t,model:Node3D) -> void:
@@ -157,7 +163,8 @@ func bodywork(t,model:Node3D) -> void:
 	t.plate(Vector3(center,.095,.99),2.*half,.085,2.05,INK)
 	t.plate(Vector3(center,.49,.85),2.*half,.87,.18,PAD,.05)
 	t.plate(Vector3(center,.54,-.89),2.*half,.85,.14,INK)
-	t.plate(Vector3(center,.943,-.68),2.*half,.125,.47,PAD,.05)
+	t.plate(Vector3(center,.943,-.68),2.*half,.125,-.68-COWL_Z,PAD,.02)
+	t.plate(Vector3(center,1.009,COWL_Z+.035),2.*half-.054,.014,.039,INK,.006)
 	t.plate(Vector3(center,.751,-.624),2.*half-.03,.36,.33,INK,.072)
 	fascia(t)
 	for side:float in [-1.,1.]:

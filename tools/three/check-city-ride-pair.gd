@@ -5,6 +5,42 @@ var role:=OS.get_environment("PAIR_ROLE")
 var scenario:=OS.get_environment("PAIR_CASE")
 var shared:=OS.get_environment("PAIR_DIR")
 var driver_id:=OS.get_environment("PAIR_DRIVER")
+var masked_cut:Array[Vector3]=[]
+
+func _initialize() -> void:
+	super._initialize()
+	if capture_path:observe_start()
+
+func observe_start() -> void:
+	while not is_instance_valid(game.city):await process_frame
+	var city=game.city
+	var begun:=Time.get_ticks_msec()
+	var previous:=begun
+	while is_instance_valid(city) and city.pending:
+		assert(city.blocked() and not city.captured and not city.driver_seat and not city.ride.seat)
+		if city.connected:
+			key(KEY_E)
+			assert(not city.ride.queued and not city.driving())
+		await process_frame
+		var now:=Time.get_ticks_msec()
+		if now-previous>100:step("street loading frame %d ms"%(now-previous))
+		previous=now
+	step("startup elapsed %d ms"%(previous-begun))
+
+func record_cut(city) -> void:
+	if not city.recovery_near:return
+	assert(city.restoring_street and city.canvas.self_modulate==Color.BLACK)
+	assert(city.camera.near>=16.)
+	masked_cut.append(city.camera.position)
+
+func check_cut(city) -> void:
+	if not capture_path or int(city.view.scaling_3d_mode)!=city.Video.dlss_mode:return
+	RenderingServer.frame_pre_draw.disconnect(record_cut)
+	assert(masked_cut.size()==2,str(masked_cut))
+	var distance:=masked_cut[0].distance_to(masked_cut[1])
+	assert(distance>100. and masked_cut[1].distance_to(city.camera.position)<1.)
+	assert(is_equal_approx(city.camera.near,.035))
+	step("DLSS cut %.1f m, both endpoints masked"%distance)
 
 func step(label:String) -> void:
 	print(role," ",scenario," ",label," @ ",Time.get_ticks_msec()," ms")
@@ -16,6 +52,31 @@ func signal_peer(label:String) -> void:
 func wait_for(label:String) -> void:
 	while not FileAccess.file_exists(shared.path_join(label)):await process_frame
 
+# The socket can receive an invitation while the street is still drawing.
+# Attribute the long frame to the view actually submitted, before the
+# next process_frame can deliver replies and change the occupied seat.
+func first_cabin(city) -> void:
+	var hitches=preload("res://scripts/frame_hitches.gd")
+	var frames:=0
+	var start:=Time.get_ticks_usec()
+	var built:=hitches._pipelines()
+	while is_instance_valid(city) and city.connected and not city.is_queued_for_deletion():
+		await RenderingServer.frame_pre_draw
+		var begin:=Time.get_ticks_usec()
+		var seated:=is_instance_valid(city.driver_seat) or is_instance_valid(city.ride.seat)
+		await RenderingServer.frame_post_draw
+		var drawn:=Time.get_ticks_usec()
+		await process_frame
+		var done:=Time.get_ticks_usec()
+		var now:=hitches._pipelines()
+		frames+=1
+		if frames==1 or seated or done-start>100000:
+			step("%s frame %d before/draw/after ms %.2f/%.2f/%.2f pipelines +%d"%[
+				"cockpit" if seated else "street",frames,(begin-start)*.001,(drawn-begin)*.001,(done-drawn)*.001,now-built])
+		if seated:return
+		built=now
+		start=done
+
 func check_ride(city) -> void:
 	if capture_path:
 		root.unfocusable=true
@@ -23,9 +84,17 @@ func check_ride(city) -> void:
 		assert(root.unfocusable and root.position.x<-10000)
 	else:assert(DisplayServer.get_name()=="headless")
 	assert(city.connected,city.notice.text)
+	if OS.get_environment("PAIR_GRIP"):
+		assert(not city.priming_street and city.canvas.self_modulate==Color.WHITE)
+		assert(not city.ride.fitting and not city.ride.seat and not city.driving())
+	var recovers:=scenario=="flood" or scenario=="curb-flood" and role=="driver"
+	if recovers and capture_path and OS.get_environment("PAIR_GRIP") and int(city.view.scaling_3d_mode)==city.Video.dlss_mode:
+		RenderingServer.frame_pre_draw.connect(record_cut.bind(city))
 	var pickup:Vector2=city.player
 	var own:Vector2=city.car.center
 	step("connected")
+	if capture_path and scenario in ["park","dashboard","flood"] and not OS.get_environment("PAIR_RECONNECT"):
+		first_cabin(city)
 	if OS.get_environment("PAIR_RECONNECT"):
 		assert(not city.driving() and not city.ride.driver_id and not city.ride.seat)
 		await saved(city)
@@ -169,6 +238,7 @@ func recovery(city) -> void:
 		var at:=Time.get_ticks_msec()
 		var targets:PackedStringArray=city.recovery_view.duplicate()
 		while city.recovery_until:await process_frame
+		check_cut(city)
 		var missing:=0
 		for id:String in targets:
 			if not city.district.active.has(id):missing+=1
@@ -245,14 +315,28 @@ func passenger(city,pickup:Vector2,own:Vector2) -> void:
 	step("requesting")
 	city.interact()
 	assert(city.ride.queued)
+	if OS.get_environment("PAIR_GRIP"):assert(city.ride.fitting and not city.ride.seat)
 	var invited:=false
+	var prepared:WeakRef
+	var fitted_steps:=0
 	while not city.ride.seat:
 		await process_frame
+		if OS.get_environment("PAIR_GRIP") and city.ride.fitting and city.ride.fitting.prepared:
+			var preview=city.ride.fitting.prepared
+			assert(not preview.cockpit.is_inside_tree() and not preview.lamps.is_inside_tree())
+			assert(preview.exterior_model.is_visible_in_tree() and not preview.cockpit.cabin_view.mirrors)
+			prepared=weakref(preview)
+			fitted_steps=preview.cockpit.cabin_view.build_step
+			assert(fitted_steps<=8)
 		if not invited and city.ride.waiting:
 			invited=true
 			step("waiting for driver")
 		assert(not invited or city.ride.waiting or city.ride.driver_id,city.notice.text)
 	assert(city.ride.driver_id==driver_id and not city.driving())
+	if OS.get_environment("PAIR_GRIP"):assert(not city.ride.fitting)
+	if prepared:
+		assert(prepared.get_ref()==city.ride.seat and city.ride.seat.cockpit.cabin_view.mirrors)
+		step("mounted %d prepared cabin stages"%fitted_steps)
 	assert(not city.ride.seat.exterior_model.visible and city.ride.seat.cockpit.from_right)
 	var eye:Vector3=city.ride.seat.car.to_local(city.camera.global_position)
 	assert(eye.x>.21 and eye.y>1.,str(eye))
@@ -298,6 +382,9 @@ func passenger(city,pickup:Vector2,own:Vector2) -> void:
 		assert(city.player.distance_to(pickup)<.1 and city.notice.text.contains("disconnected"))
 	elif scenario=="flood":
 		assert(city.notice.text.contains("Relay") and not city.district.ground.water_at(city.player))
+		if OS.get_environment("PAIR_GRIP"):
+			while city.restoring_street:await process_frame
+			check_cut(city)
 		await cabin_frame(city,"recovery",24)
 	else:
 		assert(city.exit_motion)

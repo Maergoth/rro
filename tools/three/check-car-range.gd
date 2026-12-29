@@ -22,7 +22,11 @@ func check_doorway(b:Street,sku:String) -> void:
 	check(not b.exterior_model.visible and b.cockpit.visible,"One active cabin "+sku)
 	var cutoff:float=b.exterior_model.get_meta("hood_material").get_shader_parameter("bonnet")
 	var hood:MeshInstance3D=cab.get_node("Bonnet")
-	check(cutoff>0. and (hood.transform*(Vector3.RIGHT*cutoff)).z<-.5,"Hood excludes doorway "+sku)
+	var edge:Vector3=hood.transform*(Vector3.RIGHT*cutoff)
+	check(cutoff>0. and edge.z<=cab.COWL_Z+.01,"Bonnet clears the dash "+sku)
+	for side:float in [-1.,0.,1.]:
+		var seam:=Vector3(cab.center+cab.half*.94*side,1.034,cab.COWL_Z+.03)
+		check(crosses(fixed,seam,seam-Vector3.UP*.024),"Seal across windscreen "+sku)
 	for i in 2:
 		var door:Node3D=cab.doors[i]
 		var skin:PackedVector3Array=door.get_node("DoorTrim").mesh.get_faces()
