@@ -4,6 +4,8 @@ Start with the [browsable item directory](../artwork/directory.html) for 465 ent
 
 Source filenames refer to the [core pack](../packages/game-data/core/), [server](../apps/server/src/) or [Godot scripts](../apps/client-godot/scripts/). The [manifest](../packages/game-data/manifest.json) selects packs. Section numbers refer to the [game design document](GAME_DESIGN_DOCUMENT.md).
 
+**Reading the audit.** The `artProductionQueue` value in [Godot validation](../tools/validate-godot-project.mjs) counts the catalog, including completed artwork. This revision lists 234 furniture records and 45 role items. Use the two `remaining` fields for missing bindings. Both were zero in the headless check. For surface response, moving parts and installed review, see the [world plan](WORLD_VISUAL_PLAN.md) and [handoff](NEXT_PATCH.md#december-31-restart-handoff).
+
 ## 1. Counting rules and current bindings
 
 - `furniture.json` has 16 definitions, `furniture-production.json` adds 210 and [seasonal furniture](../packages/game-data/seasonal/summer-street-fair/furniture.json) adds 3. The 229 objects comprise 40 Dining, 39 Service, 50 Kitchen, 39 Utility, 27 Decor, 20 Storage and 14 Office.

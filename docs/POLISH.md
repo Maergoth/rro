@@ -2,9 +2,9 @@
 
 ## Alpha 2 follow-up
 
-See the [change log](ALPHA_2_CHANGES.md) for the full furniture pack, light switches, rental rules and shift rewards. Two player reports still need attention.
+See the [change log](ALPHA_2_CHANGES.md) for the full furniture pack, light switches, rental rules and shift rewards. Two player reports still need installed checks. They keep `npm run check:alpha` open even though the 35 tracked scenarios passed. For later work see the [restart handoff](NEXT_PATCH.md#december-31-restart-handoff).
 
-- [ ] Verify that the Vulkan + DLSS choice stays available across restarts on the affected installation. The repeated DLSS-G enable and disable loop is a separate report and neither tester could reproduce it.
+- [ ] On the affected NVIDIA PC, check that DLSS stays available under Display and the saved preset survives two launches. Windows selects Vulkan automatically. The repeated DLSS-G enable and disable loop is a separate report and neither tester could reproduce it.
 - [ ] Compare walking against mouse look in live service. The [motion capture](design/PLAYTEST-DEC20.md#graphics-and-launch-checks) measured residual temporal softness even at similar frame times.
 
 ## December 20 status
@@ -176,7 +176,7 @@ The ten originals are kept locally in `run/playtests/2026-12-19/`. The numbers f
 - [x] Form parties at home. Offer a passenger seat with consent or travel independently.
 - [x] Purchase, place and play pool, darts and pinball at home and in restaurants. Check watcher entry, interrupted joins, disconnects and takeover.
 - [x] Let diners get up, come back, call a server, eat in portions and burn their mouth on hot drinks. Keep the one-hour limit.
-- [x] Give Escape a shared game menu, with separate confirmation before leaving. Keep the desktop pointer free during automated checks.
+- [x] Escape closes the active view first. In ordinary play it opens the phone. **Utilities** holds Options, Support and the two exit choices. Confirm before leaving. Keep automated checks headless.
 
 ### Follow-up results
 

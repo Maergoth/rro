@@ -201,6 +201,9 @@ func available(slug:String) -> bool:
 
 func back() -> void:
 	if host.busy:return
+	if is_instance_valid(tools) and tools.article!="":
+		tools._return()
+		return
 	if current=="tow" and is_instance_valid(body) and body.back():return
 	if current in APPS and host.apps.back():return
 	if current=="home":host.close()

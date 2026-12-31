@@ -4,11 +4,15 @@
 
 Players can reopen their launcher to update and play. Hold **Shift** while opening it for settings and **Full file scan**. Both apps fetch the newest complete Windows release. Hosts control when to restart a running world through the server panel.
 
-**[Playtest checklist](docs/POLISH.md#december-20-status)** · [Release results](docs/design/PLAYTEST-DEC20.md) · [Server measurements](docs/performance/DEC20-SOAK.md) · [Windows update guide](docs/WINDOWS_RELEASES.md) · [Linux x64 setup](docs/LINUX.md)
+**[Start playing](docs/GAME_README.md)** · [Controls](#controls) · [Shift guide](docs/ACTIVITIES.md) · [Career, travel and property](docs/CAREER.md) · [Playing bartender](docs/design/BARTENDER.md)
 
-**Alpha 2 (0.2)** has passed all 35 [acceptance checks](docs/ALPHA_BACKLOG.md) on `develop`. The [feature list](docs/ALPHA_FEATURES.md) covers multiplayer service, seven jobs, progression and housing. See the [roadmap](docs/ALPHA_ROADMAP.md) for test results and reproduction steps. Run `npm run check:alpha` to check the tracker. The [release gate](docs/V1_RELEASE_GATE.md) identifies what has shipped. Read [world recovery](docs/WORLD_RECOVERY.md) before updating the host.
+**[Next update and restart checks](docs/NEXT_PATCH.md#december-31-restart-handoff)** · [Host guide](docs/SERVER_README.md) · [Windows updates](docs/WINDOWS_RELEASES.md) · [Linux x64 setup](docs/LINUX.md)
 
-**[Current handoff](docs/design/SHIFT_HANDOFF.md)** · [Gameplay review and next steps](docs/design/SYSTEMS_REVIEW.md) · [Harbor Light performance](docs/performance/README.md) · [Playing bartender](docs/design/BARTENDER.md)
+This page describes the source checkout. The Windows downloads follow published releases. Check [what changed after 46.1](docs/NEXT_PATCH.md) before looking for a new feature in an installed copy. Some screenshots show earlier controls.
+
+**Alpha 2 (0.2)** has passed all 35 [acceptance checks](docs/ALPHA_BACKLOG.md) on `develop`. The [feature list](docs/ALPHA_FEATURES.md) covers multiplayer service, seven jobs, progression and housing. See the [roadmap](docs/ALPHA_ROADMAP.md) for test results and reproduction steps. `npm run check:alpha` also checks [two open installed-client reports](docs/POLISH.md#alpha-2-follow-up). The [release gate](docs/V1_RELEASE_GATE.md) identifies what has shipped. Read [world recovery](docs/WORLD_RECOVERY.md) before updating the host.
+
+For project history, see the [December 20 playtest](docs/design/PLAYTEST-DEC20.md), [server measurements](docs/performance/DEC20-SOAK.md) and [earlier shift handoff](docs/design/SHIFT_HANDOFF.md). Current work is tracked in [the world handoff](docs/WORLD_PASS_HANDOFF.md) and [performance notes](docs/performance/README.md).
 
 **[Alpha work plan and acceptance tests](docs/design/ALPHA-SERVICE.md)** · Follow one table from entry through delivery, clearing, washing and settlement. The plan includes checkpoints for every role and distinguishes proposed tests from verified features.
 
@@ -36,13 +40,13 @@ Run `node tools/menu/serve.mjs` and open [the local menu book](http://127.0.0.1:
 
 ## Choose a destination
 
-After saving a new character, choose a vehicle at Motor Row, then a home on the map. Select family housing, rent, buy or build on a lot. Shop through the newspaper, a computer or a purchased phone. Returning characters resume from their saved location when it is accessible. Their parked vehicle has its own saved position.
+After saving a new character, choose a vehicle at Motor Row, then choose family housing, rent, buy or build on a lot. You start with a Brick 5 phone. Look up listings in **Apps → Store → Homes** off duty and inspect the address at its sale sign. Returning characters resume from their saved location when it is accessible. Their parked vehicle has its own saved position.
 
 Walk up to your vehicle and press **E**. Drive freely or press **M** to pick a destination. A built-in navigation display also supports **F** for Auto. Press **F** again, steer or brake to take over. Face another player’s stopped car and press **E** to ask for a ride. The driver answers with **Y** or **N**. On foot, use **Utilities → Tow** on your phone to send your car to the nearest Relay or to your home. The tow moves the car and leaves you where you are.
 
 **On develop after 46.1** you can face a pedestrian and press **E** to wave. If you spot a cat or dog, step close, look down and press **E** when the pet prompt appears. Watch for crosswalks, signals and stop signs when driving. Hitting a pedestrian costs Mental Health.
 
-The street shows nearby players in your block and its eight neighbors. A change to your home invitations or keys refreshes the map and destination list with the next successful street update. Choose a role and clock in at work. After a meal or shift, walk outside to the parked vehicle.
+The regional street shares player positions within 160 metres. Use an address and apartment number to meet a friend. A change to your home invitations or keys refreshes the map and destination list with the next successful street update. Choose a role and clock in at work. After a meal or shift, walk outside to the parked vehicle.
 
 At home, click a furnishing to use it. With edit permission, **B** enters build mode, **V** switches between overhead and first person and **Save** returns to play. Home placement supports half-grid positions. Budget for walls and floor costs. Moving keeps items that do not fit in storage.
 
@@ -82,7 +86,7 @@ Check each course’s own order time and the [separate clock for cooling](docs/A
 - **Owner or Manager** | Open [Shift plan](artwork/review/career-stock-shift-plan.png). Check the projected closing cash. Hover over Service costs to see the furniture cleaning charge. Set the last seating two or five minutes before close, or leave admissions open. The [Owner report](docs/playtests/OWNER.md) compares each choice.
 - **Server or Host** | Check **Sections** on the company computer or look up the assigned server at the host stand. Anyone can greet a party. The greeter earns the tip. Each $1 in tips earns one reward point in the first hour. Later hours use average tips per hour.
 - **Dishwasher** | Clearing a table moves real dishes to the sink. [Quick rack](artwork/review/career-dish-rack.png) handles tableware. [Scrub](artwork/review/career-dish-pan.png) also clears cooked-on pans. Compare the cost of staying with hiring relief.
-- **Any worker** | Select [Sanitation](artwork/review/career-inspector.png) or click a mark on the floor to preview a wipe. Bussing clears the tabletop. [Chairs](artwork/review/career-chairs.png) accumulate crumbs over multiple parties. A guest who notices can complain. An inspection failure halves appeal for 24 hours or until a clean inspection with guests present. The closing bill removes 80% of remaining dirt.
+- **Any worker** | Look for a visible mark on a dirty surface. Approach it and preview a wipe. Bussing clears the tabletop. [Chairs](artwork/review/career-chairs.png) accumulate crumbs over multiple parties. A guest who notices can complain. An inspection failure halves appeal for 24 hours or until a clean inspection with guests present. Closing cleanup removes 80% of ordinary surface dirt. Restroom dirt and dispenser levels carry over to the next shift.
 - **Special visitors** | [Friends wear a badge](artwork/review/career-visitors.png), tip 30% and leave no mess. Food critics dine anonymously. The crew learns which table they visited when the review posts. Open [Room check](artwork/review/career-guest-report.png) for recent reviews and your chance of a friend visit. Each extraordinarily happy diner raises it by 0.1 percentage points, starting at 1%.
 
 [Five- and six-worker playtests](docs/playtests/CREW.md) · [Eight cleaning surfaces](artwork/review/career-sanitation-areas.png) · [Sanitation and private guest expectations](docs/CAREER.md#keep-the-room-clean)
@@ -99,11 +103,11 @@ Published Windows client packages include both the standard Godot runtime and th
 
 Account signup requires only a username, email and password. Passwords are salted and hashed with scrypt on the server. The client stores only its session token in its session configuration. On a fresh account **Play** opens the creator, where the player chooses their character name. On return, [Your characters](artwork/review/career-characters.png) lets you select a worker or create another. Each account starts with $5,000. The first character is free. Each additional character costs $1,000 at checkout. All your characters share one wallet. Every worker can spend its full balance, including money earned by your other characters. Skills, equipment, cars and jobs stay with the individual.
 
-**Escape** closes the top menu, book or activity first. During normal play it opens **Resume**, **Options**, **Main menu** and **Quit to desktop**. The world clock keeps running. Confirm before leaving. On shift, use **Tab** for the shift controls. In the creator, **Back to title** asks before discarding a draft.
+**Escape** backs out of an active panel first. During ordinary play, press **Esc** or **P** to bring up the phone. Open **Utilities → Options** to adjust settings or **Utilities → Support** for help. **Main menu** and **Desktop** ask you to confirm before leaving. The world clock keeps running. In the creator, **Back to title** asks before discarding a draft.
 
 - **Display** controls window mode, resolution, frame cap, VSync, rendered FPS and supported upscaling and frame generation modes.
 - [Quality](artwork/review/career-surfaces.png) offers Performance, Balanced, High and Ultra, plus Ultra RT on supported hardware. Use the first-person preview arrows to inspect the table, floor, coffee bar and brick wall. **Surface detail** changes the materials independently of render scale. Compare [Original](artwork/review/first-person-original.png) and [Parallax](artwork/review/first-person-parallax.png) at identical camera and light settings. See [preset settings and rendering limits](docs/CAREER.md#graphics-and-display).
-- [Appearance](artwork/review/career-cel.png) controls ink width, cel shading and rim light. Changing quality keeps your look. Each tab has its own reset.
+- **Appearance** uses high contrast. Choose ink width and rim lighting independently of the quality preset. Each tab has its own reset.
 - [Sound](artwork/review/career-sound.png) has separate music and effects levels. **F8** toggles game audio.
 
 **Desktop diagnostics.** The source launcher writes to `run/logs/desktop.log` and keeps one previous file, each up to 2 MiB. For a failed action, match its request ID to the server entry. The client records the operation and status without the request body. Godot also keeps its normal logs under `%APPDATA%\Godot\app_userdata\Rush & Revenue Online\logs`. Set `RRO_DEBUG=1` to enable the optional F12 development console.
@@ -142,7 +146,7 @@ Account signup requires only a username, email and password. Passwords are salte
 
 **Plan the shift.** Open the [interactive shift budget](docs/economy.html) in a browser. Compare a quiet café, five friends and a dinner rush. Adjust staffing, guests, tips, debt and commute to see what the restaurant keeps and what one worker takes home. The [economy plan](docs/ECONOMY.md) separates live rules from experiments. During service, check **Shift plan** for payroll. Workers see their own pay and tips in the shift report.
 
-**Play through the server tick.** Look with the mouse and walk with WASD. Hold Shift to move faster. From empty, Physical Health recovers in two minutes standing still or five minutes walking normally. The client already knows the walls, furniture and openings. Current clients use 50 ms action windows, a 150 ms allowance for transit and up to four movement settlements per second. The world clock still ticks once per second. The [action bar](artwork/review/career-network.png) shows pending work. You can play the next step while the server verifies your claim. Two players can split two tickets in one batch. The earliest valid click on each ticket wins. Exact ties use arrival order. Once settled, a result stands.
+**Play through the server tick.** Look with the mouse and walk with WASD. Hold Shift to move faster. For Physical Health, press **H** at first aid. Take a mental break in the walk-in or on the service pad. Health carries between shifts. See [recovery and crew coverage](docs/CAREER.md#prepare-for-service). The client already knows the walls, furniture and openings. Current clients use 50 ms action windows, a 150 ms allowance for transit and up to four movement settlements per second. The world clock still ticks once per second. The [action bar](artwork/review/career-network.png) shows pending work. You can play the next step while the server verifies your claim. Two players can split two tickets in one batch. The earliest valid click on each ticket wins. Exact ties use arrival order. Once settled, a result stands.
 
 **Cover a coworker.** The work determines the effort. A host spends little energy seating guests and can step away to refill dispensers. Cleaning the restroom draws on both health pools and leaves your hands dirty. Stamina and Dexterity help. Wash before handling food. Talking to tables draws on mental health and a loaded tray takes physical effort. Slowing down in a crowded aisle helps keep the order intact.
 
@@ -200,7 +204,7 @@ Changes only affect new tables. Take the orders for all ready seats in the same 
 
 **Read the room.** Learn **Read the Table** to spot a table earlier. Each worker sees their own cues, and [anyone who notices can cover](artwork/review/career-sense.png). At the grill, compare the [browning food](artwork/review/career-pan-start.png) with the plated sample. **Pan Sense** and **Doneness Read** can alert you to each pan. **Ticket Watch** warns the Chef about approaching deadlines. See [how perception works](docs/ACTIVITIES.md#notice-a-table-and-take-a-repeat-order).
 
-**Check in person.** Approach the working side of a table or station and press **E** or click. If you miss, a faint floor marker briefly shows where to stand. A wall blocks the interaction. Check a table to [catch a missed request](artwork/review/career-check.png) or check the grill for ticket times and burner assignments. Use **C** for your character and **Esc** for the Shift menu and cursor. Press **N** on any screen to record orders and seat splits for the [POS](docs/CAREER.md#notes-and-pos). Hover over the globes there to read their labels. Choose **Settings** to adjust display, quality, appearance or sound while service continues. **Done** or **Esc** returns to mouse look.
+**Check in person.** Approach the working side of a table or station and press **E** or click. If you miss, a faint floor marker briefly shows where to stand. A wall blocks the interaction. Check a table to [catch a missed request](artwork/review/career-check.png) or check the grill for ticket times and burner assignments. Use **C** for your character, **I** for inventory and **Tab** for shift controls. Press **N** on duty outside text fields to record orders and seat splits for the [POS](docs/CAREER.md#notes-and-pos). Hover over the globes there to read their labels.
 
 **Share the stove.** One cook can work a grill at a time. Each pan keeps cooking when you switch orders or step away. A teammate can take over an unattended pan. A [six-burner range](artwork/review/career-pan-shared.png) holds six pans. Another range adds capacity and [broken equipment](artwork/review/career-pan-disabled.png) takes it away.
 
@@ -252,9 +256,9 @@ A $25 onion steak duo commits $20 in supplies. Serve it on time, average at leas
 ## Open and build a restaurant
 
 - Choose a marked listing on your home district map. **Explore properties** compares City, Suburbs and Rural sites. Choose vacant land, a shell or a furnished property. Inspect the obstacles, personal deposit, upkeep, opening treasury and debt before opting in.
-- Only the owner can build. Open [**My restaurant**](artwork/review/career-studio-overview.png) and use **Build & furnish** beside the isometric property. On vacant land click **Build first room**. Search across categories, then click or drag a piece into place. Select an installed item to move, turn, repair or sell it. Use the **−90°** and **+90°** buttons to turn a preview and **Esc** to cancel.
-- [Drag a mint edge](artwork/review/career-studio-east.png) east or south. Check the price and new area, then release to build. Leave both sides of the automatic door clear. Choose **Floors** to [paint a rectangle](artwork/review/career-studio-floor.png), or **Walls** to drag a row of partitions. Click an edge with a door, window or arch selected to place that opening.
-- Click a [parking bay](artwork/review/career-studio-parking.png) to mark it **Standard** ($48) or **Accessible** ($85). A parked vehicle blocks removal. See [the studio controls and checks](docs/CAREER.md#design-the-restaurant).
+- As the owner, press **B** on your lot or open **My restaurant → Build & furnish**. Look around to find the public street and choose your entrance. Use **Floors** to lay separate buildings and patios on the same deed. Draw partitions with **Walls** and click an edge to place a door, window or arch.
+- Use **Lot tools** for stairs and parking. Keep both landings clear. Place tables and equipment on any of the four connected levels and leave a path from the public entrance. See [shared construction tools](docs/CITY_PROPERTY.md#shared-construction-tools).
+- Review the combined quote, then press **Ctrl+S**. The restaurant pays for the plan when the server accepts it. A rejected plan stays open for corrections. **Discard** asks before dropping changes. See [studio controls and checks](docs/CAREER.md#design-the-restaurant).
 - Before the first shift the owner can buy signs, display pieces, fleet vehicles and cleaning equipment instantly in **My restaurant → Opening supplies**. From the first shift on, the clocked-in owner or Manager uses **Computer**. Items arrive in storage after an hour. Select **Set active** to use one. Upkeep starts at purchase. **Kitchen stock** handles ingredients and **Closet** lends job tools.
 
 ![Three generated properties in the Suburbs](artwork/review/career-market.png)
@@ -463,17 +467,15 @@ If an archive is named `RRO-Godot-Client-Source-…`, it is intentionally a deve
 
 | Context | Input |
 |---|---|
-| Live work | Approach a visible task and interact to preview it. Choose an earned ability before starting. Anyone can cover a station. |
-| Restaurant movement | WASD or arrow keys |
-| Zoom | Mouse wheel |
-| Camera pan | Middle-button drag |
-| Select/place/paint | Left click or left drag |
-| Move furniture | Pointer tool, drag the placed object |
-| Rotate | Right click or `R` |
-| Task play | Follow the on-screen prompt. Esc or Return ticket releases unfinished work. |
-| Exit | Return to the host stand and hold **F** to clock out. This ends your shift and stops further charges for your time. |
+| On foot | **WASD** to walk, mouse to look, **E** or click to interact. Aim at a nearby person, sign or object to see the action. |
+| Phone and help | **P** or **Esc** during ordinary play. **Utilities → Support** opens help. **Esc** backs out of the current panel first. |
+| Travel | **E** to board or get out safely. **M** opens the road map. In cars with navigation, select a destination and press **F** for Auto. Steer or brake to take over. |
+| On shift | **Tab** for shift controls, **C** for character, **I** for inventory, **N** for private notes. Follow the station prompt while handling an item. |
+| Clock out | Face the host stand and hold **F**. |
+| Dining | **M** for the menu, **R** to call your server, **F** to stand or return to your seat. |
+| Building | **B** on a property you can edit. Drag to paint, Shift-click to fill an enclosed room, **Ctrl+Z** to undo and **Ctrl+S** to save. |
 
-The native client does not expose a browser context menu and cannot drag the whole application page. Pan, paint, placement, drag, and rotation are scoped to the restaurant canvas.
+See [the first-session guide](docs/GAME_README.md#first-session-path) for the route from character creation to your first shift.
 
 ## Developer quick start
 
@@ -501,7 +503,8 @@ Useful commands:
 | `npm run generate:data` | Rebuild the source catalogs, including 99 activity rows, 11 of which describe historical Owner work. The playable registry has 88. |
 | `npm run generate:art` | Rebuild the 229-furniture/45-item artwork queue with stable output paths, prompt briefs and live coverage status |
 | `npm run generate:backlog` | Rebuild the feature and test lists from `planning/alpha-backlog.json` |
-| `npm run check:alpha` | Check both lists and report active items still awaiting verification |
+| `node tools/generate-alpha-backlog.mjs --check` | Verify that both generated lists match the source records |
+| `npm run check:alpha` | Also require all records to be verified and all playtest boxes in `docs/POLISH.md` checked |
 | `npm run validate:data` | Assert content references, timing, rotation, and exact 20% world seeding |
 | `npm run validate:godot` | Parse/type-analyze every GDScript; enforce modular assets, core sprites, honest art coverage, and no baked backgrounds |
 | `npm run typecheck` | Strict-check the TypeScript server |

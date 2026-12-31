@@ -3,10 +3,15 @@ extends MultiMeshInstance3D
 ## All coordinates are district-local, including during a window visit.
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const SEGMENTS:=18
+const TOOL_PARTS:=15
+const PIVOT:=Vector3(.084,0.,.066)
+const OPEN_ANGLE:=1.88
+const CONTACTS:=[Vector2(0,.019),Vector2(-.019,.006),Vector2(.019,.006),Vector2(-.012,-.016),Vector2(.012,-.016)]
 # Preconvert once. The moving line uses the same rubber for all 18 links.
 static var rubber:=Color("1a2835"+Tag.RUBBER).srgb_to_linear()
 static var steel:=Color("bdcbd2"+Tag.BRUSHED).srgb_to_linear()
 static var dark:=Color("4e6274"+Tag.BRUSHED).srgb_to_linear()
+static var brass:=Color("edb755"+Tag.BRUSHED).srgb_to_linear()
 var accent:Color:
 	set(pigment):
 		accent=pigment
@@ -26,6 +31,9 @@ var squeezing:=false
 var pose:Transform3D
 var has_port:=false
 var socket_open:=false
+var unlatched:=false
+var flap_angle:=0.
+var hinge:Tween
 var returning:Tween
 var held_by:=""
 
@@ -48,7 +56,7 @@ func setup(surface:ShaderMaterial,x:float,z:float,flank:float,ev:bool) -> void:
 	multimesh.transform_format=MultiMesh.TRANSFORM_3D
 	multimesh.mesh=barrel
 	multimesh.use_colors=true
-	multimesh.instance_count=SEGMENTS+32
+	multimesh.instance_count=SEGMENTS+TOOL_PARTS+15
 	material_override=surface
 	layers|=preload("res://scripts/street_radiance.gd").LAYER
 	visibility_range_end=54.
@@ -95,16 +103,61 @@ func band(at:Transform3D,z:float,depth:float,width:float,tone:Color) -> void:
 	part(at,Vector3(0,0,z),Vector3(0,0,z+depth),width,tone)
 
 func port(show_port:bool,at:=Transform3D.IDENTITY,opened:=false) -> void:
-	if has_port==show_port and (not show_port or socket.is_equal_approx(at) and socket_open==opened):return
+	var lift:=show_port and (opened or held_by!="")
+	if has_port==show_port and (not show_port or socket.is_equal_approx(at) and socket_open==opened and lift==unlatched):return
+	var mounting:=not has_port
 	has_port=show_port
 	socket_open=opened
 	socket=at
+	# For an observer socket_open tracks docking, while held_by includes
+	# the walk from the pump. The driver sees the flap open on pickup.
+	unlatched=lift
+	var angle:=OPEN_ANGLE if lift else 0.
+	if hinge:hinge.kill()
+	hinge=null
+	if not show_port or not is_inside_tree() or (mounting and opened):
+		flap_angle=angle
+	elif not is_equal_approx(angle,flap_angle):
+		hinge=create_tween()
+		hinge.tween_method(swing,flap_angle,angle,.22).set_trans(Tween.TRANS_SINE)
+		hinge.tween_callback(func():hinge=null)
 	move(pose,squeezing)
+
+func swing(angle:float) -> void:
+	flap_angle=angle
+	move(pose,squeezing)
+
+func inlet() -> void:
+	band(socket,-.19,.192,.18,dark)
+	band(socket,.002,.012,.165,grip)
+	band(socket,.014,.015,.134,rubber)
+	band(socket,.028,.012,.097 if electric else .079,steel)
+	band(socket,.04,.006,.074 if electric else .057,rubber)
+	if flap_angle>0.:
+		if electric:
+			for pin:Vector2 in CONTACTS:
+				band(socket.translated_local(Vector3(pin.x,pin.y,0.)),.046,.008,.008,brass)
+		else:
+			band(socket,.046,.005,.043,steel)
+			band(socket,.051,.002,.032,rubber)
+	# A fixed knuckle on the jamb. The rubber seal turns with the lid.
+	part(socket,PIVOT-Vector3.UP*.038,PIVOT+Vector3.UP*.038,.016,steel)
+	part(socket,PIVOT,Vector3(.072,0.,.016),.016,dark)
+	var flap:=socket*Transform3D(Basis(Vector3.UP,flap_angle),PIVOT)
+	flap=flap.translated_local(Vector3(-PIVOT.x,0.,0.))
+	band(flap,-.002,.014,.162,dark)
+	band(flap,-.006,.004,.119,rubber)
+	band(flap,.012,.004,.123,grip)
 
 func move(at:Transform3D,pressed:=false) -> void:
 	cursor=0
 	pose=at
 	squeezing=pressed
+	# A quick click or a late report can dock before the swing finishes.
+	if hinge and socket_open and at.is_equal_approx(socket):
+		hinge.kill()
+		hinge=null
+		flap_angle=OPEN_ANGLE
 	# The nose slides into the cup. The trigger pivots toward the grip.
 	band(at,0.,.128,.062 if electric else .029,rubber if electric else steel)
 	band(at,.068,.027,.082 if electric else .052,steel)
@@ -118,6 +171,10 @@ func move(at:Transform3D,pressed:=false) -> void:
 	part(at,Vector3(0,-.031,.219),Vector3(0,-.142,.232 if pressed else .185),.023,steel)
 	part(at,Vector3(0,-.19,.284),Vector3(0,-.233,.312),.071,dark)
 	part(at,Vector3(0,-.233,.312),Vector3(0,-.261,.331),.061,rubber)
+	for i in 3:
+		var mid:=Vector3(0,-.233,.312).lerp(Vector3(0,-.261,.331),.16+.34*i)
+		var axis:=Vector3(0.,-.002,.0014)
+		part(at,mid-axis,mid+axis,.074-.004*i,rubber)
 	var end:=at*Vector3(0,-.261,.331)
 	var slack:=clampf(1.-outlet.distance_to(end)/6.,0.,1.)
 	var edge:=-1. if electric else 1.
@@ -138,13 +195,5 @@ func move(at:Transform3D,pressed:=false) -> void:
 		point.y=maxf(.24,point.y)
 		part(Transform3D.IDENTITY,last,point,.052 if electric else .039,rubber)
 		last=point
-	if has_port:
-		band(socket,-.19,.192,.18,dark)
-		band(socket,.002,.012,.165,grip)
-		band(socket,.014,.015,.134,rubber)
-		if socket_open:
-			band(socket,.028,.014,.093,steel)
-			band(socket,.041,.005,.07,rubber)
-			band(socket.translated_local(Vector3(.154,0,0)),.022,.025,.139,dark)
-		else:band(socket,.027,.015,.108,dark)
+	if has_port:inlet()
 	multimesh.visible_instance_count=cursor

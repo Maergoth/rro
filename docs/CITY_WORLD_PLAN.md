@@ -10,7 +10,7 @@ Walk to an address or find it in Homes. On the street, look at the sale sign and
 
 Use M to set a route and P to reopen the phone. Follow job directions to the restaurant. Enter through the front door and use the host stand. Live diners, parked cars and nearby players come from the server. The surrounding [traffic](CITY_TRAFFIC.md) and pedestrians follow local street routes. Their individual journeys are still independent of the shift simulation. See [the Portland trip](CITY_GEOGRAPHY.md#portland-trip) for a route from an apartment to the river and a hillside manor.
 
-The [regional survey](CITY_GEOGRAPHY.md) has 742,424 ordinary addresses, 78 large estates and 688 outer plots. The three furnished manors and three vacant estates per region each occupy 500 × 500 m. One walk-up houses one to three households above its shared ground landing. The 130 initial restaurant approaches lead from public parking to the same doors that serve live shifts. Ownership and personal parking use the survey revision and region identity. Opening one region cannot claim a site in another.
+The [regional survey](CITY_GEOGRAPHY.md) has 742,424 ordinary addresses, 78 large estates and 688 outer plots. The three furnished manors and three vacant estates per region each occupy 500 × 500 m. Apartment buildings use one unit per floor above a shared ground landing, with up to 19 units in a 20-storey tower. The 130 initial restaurant approaches lead from public parking to the same doors that serve live shifts. Ownership and personal parking use the survey revision and region identity. Opening one region cannot claim a site in another.
 
 ### Rebuild the server map
 
@@ -30,14 +30,14 @@ The [district generator](../apps/server/src/district-lots.ts) still supplies sou
 
 The surveyed regions use one playable metre per world unit. Keep the 0.5 m building grid. Store lengths in integer half-metres, elevations in centimetres, and derive deed area from the actual polygon. The market, map, building editor, parking solver and on-foot measurements must agree. Give streets, sidewalks, water and public paths their own space before subdividing buildable land.
 
-| Street character | Usable parcel sizes in metres | Current placement |
+| Street character | Examples in metres from the survey | Placement |
 | --- | --- | --- |
-| Dense frontage | 14 × 70, 20 × 70 | Apartments with shared entrances and occasional vacant land |
-| Detached homes | 35 × 70 | Houses, planted front walks and yards |
+| Dense frontage | 12–12.5 m across, often 14–16 m deep | Compact terraces, paved entries, walk-ups and towers up to 20 storeys including the lobby |
+| Detached homes | 14–18 m and 22 m frontages | Houses, planted front walks and wider yards with space for a garage |
 | Sparse frontage | 70 × 70 | Detached homes, larger yards and clearings |
 | Outer belt | 100 × 150, 250 × 250, 400 × 400, 500 × 500 | Vacant plots facing public roads between inlets |
 
-Cap ordinary lots at 100 × 100 m. Match density to the walking network, job clusters and transit access. Leave contiguous fronts around active streets, with occasional purchasable gaps. Vary the widths and orientation inside each block. Use small shared squares and planted courtyards where a remnant would have no street or path access.
+**Planning targets.** Ordinary survey lots currently extend up to 70 m per side. Match density to the walking network, job clusters and transit access. Leave contiguous fronts around active streets, with occasional purchasable gaps. Vary the widths and orientation inside each block. Use small shared squares and planted courtyards where a remnant would have no street or path access.
 
 Reserve roughly three vacant and three prebuilt **500 × 500 m** estates per city in the first generation. These six plots need 1.5 km² of buildable land before roads and buffers. Spread them among the outer routes. Generate additional smaller vacant plots in a connected belt between ordinary development and the outer waterline. Protect existing harbors, lakes, rivers, piers, bridges and fishing access. At a tight coast, widen the belt inland. Keep a public shoreline path and periodic road access around private boundaries. For inland hubs use a river, reservoir or designed perimeter shore where appropriate. Mark invented land and water as authored game geography in the source manifest.
 

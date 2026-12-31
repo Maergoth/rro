@@ -30,7 +30,7 @@ For a [private API client](../apps/server/src/account-export.ts), send an authen
 
 ## Graphics and display
 
-Open **Options** on the title screen, **Graphics** in the creator or **Settings → Graphics & display** from home. Use the Quality preview arrows to compare the same four first-person views. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
+Open **Options** on the title screen, **Graphics** in the creator or **Utilities → Options** on the phone. Use the Quality preview arrows to compare the same four first-person views. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
 
 | Preset | Render scale | MSAA | Lighting | Shadows | Surface detail | Reflections | Characters |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ The mouse lets you look around independently while driving or cycling. Use the f
 | Sit on a public bench | Face either seat from the front and press **E**. Press **E** again or start walking to stand up. |
 | Return | **Esc** closes the map or goes back one choice. |
 
-Walk through the front door to step outside. You can also face the door and click or press **F**. To end a shift, walk up to the host stand, face it and hold **F**. Releasing the key or looking away cancels clock-out. Press **E** for normal host work. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
+Walk through the front door to step outside. You can also face the door and click or press **F**. To end a shift, walk up to the host stand, face it and hold **F**. Releasing the key or looking away cancels clock-out. Press **E** for normal host work. You can also choose **Head outside** on the shift report. The regional street shares positions within 160 meters. Leaving the area removes you from the nearby view. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
 
 **Alt+Tab** releases steering and throttle. A manually driven vehicle coasts to a stop and can still hit obstacles or enter water. Stop somewhere safe before switching away. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
 
@@ -170,7 +170,7 @@ Look at a control until the dot appears and click. Each front door has a silver 
 
 To ride with a friend, approach their stopped car on foot, face the car and press **E** or click. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for the car to stop, then press **E** or click your door handle.
 
-Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars, click the cradle to mount your phone or tablet, or follow the written directions above the windshield. Speed and temperature start in local units. The center key changes between Celsius and Fahrenheit when driving freely. On a route it switches between automatic and manual driving in cars with a factory tablet. Mounting a phone for directions leaves you in manual control. The headlight switch cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
+Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars, click the cradle to mount your phone or tablet, or follow the written directions above the windshield. Speed and temperature follow the region. Look between the dials for fuel or charge. On a route with built-in navigation, the center control or **F** switches between Auto and manual driving. Mounting a phone for directions leaves you in manual control. The headlight switch cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
 
 All twelve models use their garage list prices to select equipment and materials. Discounts leave the factory trim intact. On the Volta’s digital dash, blue bars to the right show power demand and green bars to the left show regenerative braking. Sports cars listed at $6,500 or more have a digital rev strip. Other combustion cars use needle gauges. Engine speed, gear and motor load are estimated locally from your motion.
 
@@ -197,17 +197,17 @@ Collisions can dent the bodywork. The repair restores the bodywork and clears da
 
 **Live with parents** costs nothing up front. You contribute 2% of your own shift income and your parents handle the decorating. Moving into another home ends the contribution.
 
-**House hunting later.** Open **Homes** on the phone. Compare the nearest listings by size or filter them by property type. Use **Maps** for other addresses. A region is one continuous stretch of streets, homes and open land. You can walk or drive from an apartment block to a country estate without switching modes.
+**House hunting later.** Off duty, open **Apps → Store → Homes** on the phone. Compare the nearest listings by size or filter them by property type. Use **Maps** for other addresses. A region is one continuous stretch of streets, homes and open land. You can walk or drive from an apartment block to a country estate without switching modes.
 
 **Visit before buying.** Follow directions to the **For Sale** sign. Step out of the vehicle, inspect the sign and select **Tour home**. Walk through the front door to see the actual rooms. A tour leaves the property available to other buyers. Return to the sign on foot to rent or buy. The server checks the address, availability and price again before you pay.
 
-**Apartments.** If several units are open, use **Next available** to choose one. Climb the shared stairs and check the number on the landing. Unit 201 is one flight above the lobby. Each of the three upper landings can have a different resident. Keys, rent, furniture and edits belong to the unit. Giving someone a key leaves the other doors locked.
+**Apartments.** If several units are open, use **Next available** to choose one. Climb the shared stairs and check the number on the landing. Unit 201 is one flight above the lobby. Buildings range from two to twenty stories including the lobby. Each upstairs landing serves a separate home. Keys, rent, furniture and edits belong to the unit. Giving someone a key leaves the other doors locked.
 
 **Build on your land.** Press **B** on your own plot to start where you’re standing. Empty land starts bare. You can also open a detached house or manor for expansion. Place floors, walls and entrances on the half-meter grid anywhere within the deed. A house, a separate workshop and a garage can share the same land. The sidewalk stays public. Apartment residents can edit their unit from inside.
 
 | Property | Land available |
 | --- | --- |
-| Ordinary frontage | 14, 20, 35 or 70 m wide and 70 m deep |
+| Ordinary frontage | Dimensions vary by address. Each side ranges from 12 to 70 m in the current survey. Inspect the deed before planning a building. |
 | Manor or large vacant estate | 500 × 500 m |
 | Outer plots | Up to 500 × 500 m |
 
@@ -221,11 +221,12 @@ Use **Fit** to see the full property. The current builder supports one designate
 
 Every character starts with a phone. The free **Brick 5** has the essentials, including Maps, shopping and communications. Paid devices add games and weather. Buy an upgrade from **Devices** on the home computer or in the newspaper by your front door. Replacing a device keeps your contacts and photos.
 
-Press **Esc** or **P** in ordinary play. Close a ticket or other active panel first. Your shift clock keeps running. Drag or click the curved arrows at bottom right to switch between portrait and landscape. Back leaves the current app and the center bar returns home. Search looks through apps and the District Wiki. The home screen also has music controls, unread mail and messages, an alarm, Social, Maps and a forecast on supported phones.
+Press **Esc** or **P** in ordinary play. Close a ticket or other active panel first. Your shift clock keeps running. Drag or click the curved arrows at bottom right to switch between portrait and landscape. Back steps out of the current view. The center bar returns to the home screen. Search looks through apps and the District Wiki. The home screen also has music controls, unread mail and messages, an alarm, Social, Maps and a forecast on supported phones.
 
 - **Comms** groups Contacts, Call, Mail, Messages, Friends and Friend Finder. Listing yourself in Finder is optional. Accept a call to start voice chat. **F9** toggles mute and **F10** ends the call.
 - **Food** shows nearby restaurants. Click the heart to pin a logo, hover to see its name and select the logo to navigate there.
 - **Apps** includes Photos, Camera, Calculator, Notepad, Store and the District Wiki. **Utilities** includes Tow, Options, Support, Main menu and Desktop.
+- **Support** lets you copy your version, system, district and phone model for a report. In the update after 46.1, try **tow home** or **check ID** in the search box. **Back** returns to the same results. Clear the search to see **Map credits** and open the source links.
 
 - **Friends** lists other online phone owners and your contacts. Send a request. Once accepted, either of you can send private messages up to 200 characters long. The latest 80 messages per conversation persist across shifts. Removing or blocking someone clears the conversation for both people and ends photo sharing. [Shift chat](#meet-the-crew) has its own history.
 - **Camera** takes 1280 × 720 photos. Drag in the preview to aim, choose a zoom and take the picture. Saved photos start private. Share a picture or a message in **Social** with Friends or Everyone. The feed also shows limited-time store offers.
@@ -445,16 +446,16 @@ Use **First person** in Restaurant studio for [placement at eye level](#find-and
 
 The district values each NPC restaurant’s actual furnishings and finishes before the first visit. An older NPC room with the original layout can update between shifts. The update preserves furniture wear and IDs. Player buildings and custom floors keep their layouts.
 
-The owner opens **My restaurant**. A friend on Manager duty can handle service while the owner cooks. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
+The owner opens **My restaurant** or presses **B** on the property. A friend on Manager duty can handle service while the owner cooks. Construction rights and loan controls stay with the owner. Releasing a placement changes the draft. Check its quote before saving. The restaurant pays when the server accepts the plan.
 
-1. On vacant land use **Build first room** to choose a size. The smallest is 4 × 4 m, or 64 half-metre cells at $18 each. Select a red obstacle to see the clearance price. Click the quoted option to pay.
-2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. You can build all the way to the sidewalk. Remove any marked bays, furniture or obstacles in the way first. Check added area and cost before releasing. Keep both approaches to the automatic connecting door clear.
-3. **Focus restaurant** brings the interior closer. Use the wheel to zoom, middle-drag to pan, **Q / E** to rotate, and **Home** or **Fit** to reframe the property. **Anchors** toggles the attachment markers. Zoom out to see passing cars, city pedestrians or grazing cattle. The mint dashed boundary marks the buildable parcel. Scenery outside it is decorative.
+1. Find the street and choose the public entrance. On a surveyed lot, use **Floors** to mark a room or a separate building anywhere inside the deed. You can leave a yard between buildings and pave a route from the street.
+2. Use **Lot tools** for stairs and parking. Upper floors need support and a clear stair landing at each end. The studio supports four levels. Guests and staff can reach tables and equipment upstairs when the path is clear.
+3. Use the wheel to zoom, middle-drag to pan and **Home** or **Fit** to reframe the property. Press **Ctrl+Z** to undo and **Ctrl+Y** to redo.
 4. Choose **Floors** and drag a rectangle. Choose **Walls** and draw along a grid line. An opening tool places one door, arch or window per click. Only changed tiles and wall segments count toward the price. Painting across a protected doorway fails as one transaction.
 5. Search **Build & furnish** by name, category or tier. Click an item, use **Turn −90°** or **Turn +90°** to adjust its orientation and click a location. You can also drag a card onto the floor. The footprint turns red on a conflict. Click an installed piece for move, turn, repair when needed, or sale at the quoted refund. The kitchen count reflects working equipment. Choose **Patio** for outside items. Click for styles, or drag to place the base style.
-6. Click a parking space and choose **Standard** for $48 or **Accessible** for $85. Changing the designation costs the new marking price. **Remove bay** frees the land without a refund and clears any older fittings together. Move the vehicle home first if the space is occupied.
+6. Choose **Standard** or **Accessible** for parking. **Q / E** turns the bay preview. Keep the driveway and pedestrian route clear. Move a parked vehicle before changing its space.
 
-**Acceptance check.** Start with a 24 × 16 building. Drag east by 1.5 m. The preview adds 48 cells, or 12 m², for $864. Release and check for the new connection. Drag south across a marked bay. Verify the blocked preview, unchanged treasury and original footprint. Run `node tools/three/try-restaurant.mjs --test --design --render` in a staged source checkout for this check and catalog placement.
+7. Press **Ctrl+S** to submit the plan. An occupied station, a changed layout, insufficient funds or a blocked path can stop the save. Correct the draft and try again. Use **Discard** and confirm to reload the saved layout. See [shared construction tools](CITY_PROPERTY.md#shared-construction-tools) for room fills, wall paint and checks.
 
 ## Play or return a ticket
 
@@ -992,7 +993,7 @@ The six pairs below are active abilities. Bartender skills apply passively. Use 
 
 **Restrooms.** Aim at the soap pump to check soap, paper towels and toilet paper. Press **E** to replace what’s missing. Aim at the lower cabinet for cleaning or the tap to wash your hands. The next shift inherits the supplies and cleanliness left by the last crew.
 
-**Read the floor.** Look around for spills, dirty surfaces and broken equipment. Marks appear within 2.5 metres when the mess is in view. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt still on each surface. The remainder carries over. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
+**Read the floor.** Look around for spills, dirty surfaces and broken equipment. Marks appear within 2.5 metres when the mess is in view. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt on ordinary surfaces. The remainder carries over. The restroom basin and supplies stay as the crew left them. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
 
 **Tables and chairs.** Clearing the meal removes the tableware and crumbs from the top. Resetting the table makes it available again. [Seats](../artwork/review/career-chairs.png) accumulate dirt separately by table. An occupied table is unavailable for wiping. A wipe in progress holds the table until completed or released. Choosing to seat another party first risks a complaint.
 

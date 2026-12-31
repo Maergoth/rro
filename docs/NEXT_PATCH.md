@@ -8,7 +8,7 @@ The [46.1 Windows build](https://github.com/Maergoth/rro/actions/runs/5288669949
 * Diners use marked restaurant spaces, then the public court, then available street bays. The server checks both sides before placing a new personal car, delivering a tow or responding to Bring car. It skips driveways, crossings and the inside of divided roads. The client draws bay outlines and a P marking.
 * Mapped turns close enough to trap a driver share right of way. Tight two-arm bends also admit one direction at a time. Traffic joins outside the turn, with room for a queue before a marked crossing.
 * A built-in navigation display offers Maps, Auto and manual takeover. The cabin uses the regional units and an integrated fuel or charge display. The motor and road mix follow the occupied car. Losing focus releases the pedals and lets the vehicle coast.
-* See [server controls](SERVER_README.md#players-logs-and-saves) for Bring car and phone recovery. Map data credits are available from the main game menu.
+* See [server controls](SERVER_README.md#players-logs-and-saves) for Bring car and phone recovery. In the update after 46.1, open **Utilities → Support → Map credits** on the phone for the map sources.
 
 ## Other player paths
 
@@ -58,6 +58,10 @@ The [46.1 Windows build](https://github.com/Maergoth/rro/actions/runs/5288669949
 
 These changes are on the development line after 46.1. The checks below used isolated local profiles. The running world was left alone. The previous installed results above describe 46.1, so they do not establish that the new shaders or interactions work in a player package.
 
+**Release boundary.** Verify the candidate commit against both the development and integration checks. A pass on `test` or a headless Windows rehearsal leaves the published pair and the running world unchanged. The [host guide](SERVER_README.md#health-and-diagnosis) explains how to check the world build after a separately authorized update. Keep the [recovery guide](WORLD_RECOVERY.md) with the host.
+
+**Two checks require an installed client.** The [Alpha 2 tracker](ALPHA_BACKLOG.md) still verifies 35 of 35 scenarios. The strict `npm run check:alpha` also checks [two open reports](POLISH.md#alpha-2-follow-up) and exits with status 1. Check whether DLSS survives two launches on the affected PC and compare moving past a counter with turning to look at it in a live shift.
+
 | Check | Evidence from the development tree |
 | --- | --- |
 | Server build and targeted tests | `npm run build:server` succeeded. All 80 tests passed across city presence, weather, sanitation, update retention, crew rides, guest parking, phone, city services and the release boundary. An accepted 9 m/s impact cost 7 Mental Health once. Replaying it and reopening the database preserved the single debit. |
@@ -87,7 +91,11 @@ Two local observers checked 315 routes in six areas. They agreed on all six anim
 
 **First encounter cost.** Generating an animal's shape synchronously took 4.61–6.53 ms in a cold headless run. The street now builds the arrays on a worker and installs the finished parts in short steps. Two runs measured longest main-thread assembly steps of 0.36–0.62 ms across the six types and under 0.07 ms for the returning tabby. The interruption check removed the walker during preparation and left no animal attached. This excludes GPU uploads, shader compilation and rendered frame time.
 
-**Guides.** The phone covers petting, driving, jobs, service, dining and Salt Crypt. The Windows guides link to the 46.1 launchers. The standalone ZIPs now resolve supporting guides against the release revision. The guide test checked both ZIP entry points and local section jumps. A scan of README and docs found no missing paths among 2,102 local links. A separate scan including AGENTS found matching headings for 324 section links.
+**Phone and guides.** On the phone, open **Utilities → Support**. Try searching **emergency charge**, turn the phone and press **Back**. The result list should keep your place. Clear the search for **Map credits** or **Copy support details**. The isolated `check-shared-ride.mjs --tow` run covered those controls, four source links, a miss, returning to a scrolled list, rotating an article, rejecting a stale quote, towing and home charging. It did not open an external browser. The [player guide](GAME_README.md#find-help-while-playing) and [career guide](CAREER.md#use-your-phone) follow the same route.
+
+**Relay.** The cover pivots at the edge of the inlet and the EV contacts differ from the fuel throat. The handle, strain relief and cover share the existing batch. The headless `check-relay.gd` and `check-refuel-grip.gd` runs passed with a largest measured palm gap of 14.6 mm or less. Two local clients passed `check-shared-ride.mjs --services` for fuel and charging, including the observer seeing the cover open before docking. Check the cover, grip, reflections and hose at arm’s length on the installed builds.
+
+**Documentation and regression checks.** Godot validation found zero analyzer errors or warnings across 487 scripts. Data validation passed. All 103 targeted Node tests passed across release boundaries, launcher handoff, CI selection, phone, sanitation, vehicle energy, city presence, services, housing and urban density. Local paths and section links were checked across all 100 tracked Markdown files. These checks cannot establish rendered quality, playback, external website availability or installed performance.
 
 **Before release** run the integration and package checks on the intended revision. Check the Windows launcher, Vulkan startup and first approach to a pet in the packaged game. Inspect the coat against a bright sky and in shade, listen during a stroke, step away and approach again. At Takada and Haruno check first-turn crowd loading, signals, puddles drying, curb detail, cold passenger boarding and a rapid stair reversal.
 

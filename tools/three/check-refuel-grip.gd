@@ -13,7 +13,7 @@ class Trace:
 	var driver:Vector2
 	var distance:=INF
 	func part(_at:Transform3D,a:Vector3,b:Vector3,_width:float,_tone:Color) -> void:
-		if cursor>=12 and cursor<12+SEGMENTS:
+		if cursor>=TOOL_PARTS and cursor<TOOL_PARTS+SEGMENTS:
 			var foot:=Geometry2D.get_closest_point_to_segment(driver,Vector2(a.x,a.z),Vector2(b.x,b.z))
 			distance=minf(distance,foot.distance_to(driver))
 		cursor+=1

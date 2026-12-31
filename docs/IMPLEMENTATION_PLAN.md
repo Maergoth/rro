@@ -1,5 +1,7 @@
 # Rush & Revenue Online implementation plan
 
+For current play, see [the player guide](GAME_README.md), [the world handoff](WORLD_PASS_HANDOFF.md) and [pending release checks](NEXT_PATCH.md#december-31-restart-handoff). The recovery plan below is retained for its task IDs.
+
 **Alpha 2 (0.2)** includes the [focused feature list](ALPHA_FEATURES.md), [acceptance checks](ALPHA_BACKLOG.md), the [playtest checklist](POLISH.md) and [release checks](V1_RELEASE_GATE.md). [Published results](design/PLAYTEST-DEC20.md) cover the December 20 Windows packages. Follow the [operations handoff](OPERATIONS.md) when upgrading.
 
 ## December 12 recovery plan

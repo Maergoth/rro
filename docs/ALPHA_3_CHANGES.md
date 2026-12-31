@@ -2,6 +2,8 @@
 
 Game version `0.3.0-alpha.3` uses the existing `rro.v1` network and save family. The two Windows launchers display the separate build and attempt number. Match the host and client before testing. The previous [Alpha 2 tracker](ALPHA_BACKLOG.md) remains the historical scope of its 35 checks.
 
+For the [46.1 packages and subsequent changes](NEXT_PATCH.md), see the [restart checklist](NEXT_PATCH.md#december-31-restart-handoff). The tests below refer to 44.1. Its online status does not identify the build running today.
+
 ## Shared world verification · December 28, 2026
 
 The [Windows release](https://github.com/Maergoth/rro/releases/tag/playtest-52363936005-1) and [production checks](https://github.com/Maergoth/rro/actions/runs/52363936018) passed for `58b7ea5`. The [packaging run](https://github.com/Maergoth/rro/actions/runs/52363936005) verified the client and server as `0.3.0-alpha.3+build.44.1`.
@@ -10,7 +12,7 @@ The operator's dashboard capture showed **Online**, **World 44.1** and **Launche
 
 All 1,644 local tests passed. The Windows rehearsal retained the character and logs through a failed startup, fallback and successful update. The packaged two-player ride passed on one machine, including the driver, passenger and exit sequence. Joining from two separate installed clients remains open.
 
-## What to try tonight
+## Reproduce the 44.1 playtest routes
 
 1. At **17 Shiro Way in Tokyo**, walk in from the pavement, run upstairs, reverse halfway and descend. The shared stairs should always be there. Only nearby private rooms need to load. Test a second player coming the other way and reconnect from an upstairs landing.
 2. At **151 Danneel Street in New Orleans**, walk from the desk chair to the kitchen and bath. Look under the bed and rug for blue patches on the floor. Check that appliances face the room and the desk faces its seat. Fit a door near a corner and a T junction, undo it, then save, reload and walk through both ways. Check a previously edited home as well as the stock layouts. See [home plans](HOME_PLANS.md).

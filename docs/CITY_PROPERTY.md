@@ -39,7 +39,7 @@ The saved floor contains only finished tiles on large plots. From 1,024 paved ti
 
 Private deeds include the first 56 × 56 m in the base price. The current estimate adds 35,000 to the reference purchase price and 450 to monthly reference rent per additional equivalent square, prorated by area. Apartment tenants share the land and incur no extra area charge.
 
-The region's cost index and a local land factor apply to new quotes. The factor ranges from 0.75 on open ground to 1.40 among dense apartment blocks. It samples the surrounding 320 m in each direction and weights nearby streets most heavily. A detached house counts once, a walk-up counts its one to three households and vacant land counts zero. It uses the survey so a neighbour logging out or selling cannot change a pending quote. Check affordability against player earnings before release.
+The region's cost index and a local land factor apply to new quotes. The factor ranges from 0.75 on open ground to 1.40 among dense apartment blocks. It samples the surrounding 320 m in each direction and weights nearby streets most heavily. A detached house counts once, an apartment building counts the homes above its lobby and vacant land counts zero. It uses the survey so a neighbour logging out or selling cannot change a pending quote. Check affordability against player earnings before release.
 
 ## Shared construction tools
 

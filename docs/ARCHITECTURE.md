@@ -1,6 +1,6 @@
 # Runtime architecture
 
-**Package version** [`0.3.0-alpha.3`](ALPHA_3_CHANGES.md) · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
+**Package version** [`0.3.0-alpha.3`](ALPHA_3_CHANGES.md) · [46.1 and changes under test](NEXT_PATCH.md) · [Windows packaging](WINDOWS_RELEASES.md) · [Release gates](V1_RELEASE_GATE.md)
 
 **Career overrides** are defined in [the current implementation guide](CAREER.md). The desktop launcher starts the same game with a persistent local profile or connects to the configured shared world. See the guide for the crew, training, calendar and ability APIs.
 **Wire contract:** `rro.v1`  
@@ -64,7 +64,7 @@ Public endpoints are intentionally small:
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET | `/health` | Protocol, schema, content hash, and uptime |
+| GET | `/health` | Protocol, schema, content hash and uptime. After 46.1, `build` reports the running Windows package stamp or `null` when unavailable. |
 | POST | `/v1/auth/signup` | Create the account and first draft using username, email and password. The creator asks for a character name. |
 | POST | `/v1/auth/login` | Create a bearer session |
 | GET | `/v1/content/manifest` | Content compatibility metadata |
@@ -174,15 +174,15 @@ An occupied home has [client-driven sync](../apps/client-godot/scripts/home_sess
 
 ### Destinations, streets and landscaping
 
-[Travel](../apps/client-godot/scripts/travel.gd) delays clock-in and dining until arrival. Automatic travel follows the street route and parks the vehicle. Manual travel allows walking and driving. Both modes leave visitors and owners on foot outside a house. Door interaction is required to enter and consume an invitation. A front-door exit releases the interior client and its subscriptions. The restaurant's usual server rules still apply to other players and timed shifts.
+The normal player route uses the [regional survey](CITY_GEOGRAPHY.md). The [HTTP server](../apps/server/src/http-server.ts) exposes `GET /v1/city/map` so an indoor phone can read the map, listings and services without moving the character or starting a trip. `POST /v1/city` starts a journey, updates presence or leaves. The initial response includes the surveyed region. Updates include regional time and weather, commercial sites, nearby restaurant activity and changes to residences.
 
-* [Addresses](../apps/server/src/district-lots.ts) map the market's coordinates to a 3,000 × 2,240 m district on 20 m lots. Reserving all business cells in order keeps locations stable through closures and openings. Residential sites use opaque IDs, a unique lot and an area. Unauthorized players can see a house from outside without receiving its owner ID or name.
-* [Commute](../apps/server/src/commute.ts) serves `POST /v1/commute` for start, nearby chunks and parking. Background buildings are persisted on first exploration as lot, style and story count. Real buildings take precedence. The client receives a district snapshot plus at most nine 160 m chunks per request. It builds nearby blocks progressively and releases distant ones. Traffic, pedestrians, rendering and driving run locally. The server rechecks access on entry.
-* **Properties.** Shopping requests add compact parcel, shape and listing records to the same chunks. Only nearby client signs and their hit tests exist in the scene. The quote and final housing transaction recheck dry land, eligibility, address, footprint and price. The server resolves concurrent purchases. A sold parcel disappears from subsequent offers.
-* **Home thresholds.** The street and the current home's ground floor share one Godot World3D. The nearest accessible floor streams within 30 m on foot. Passing the door switches controls and cameras. Permissions, editing rights and visitors remain server-side. First-person windows can request nearby street actors through the existing home sync at most once per second. The server uses the home's saved lot as the center. Local traffic outside visible windows runs at up to 20 Hz.
-* [Street presence](../apps/server/src/street-presence.ts) uses smaller 40 m blocks. It shares visible players in the current block and its eight neighbors. Entries expire after five seconds. Presence can also refresh access to homes. The saved return point is separate from temporary presence and the parked vehicle.
+* [City addresses](../apps/server/src/city-world.ts) use region and survey identity. The road network, property frontages and apartment capacity come from the generated sites. A cell used for streaming or measuring density does not determine a property boundary. See [how the land factor is computed](CITY_PROPERTY.md).
+* [City presence](../apps/server/src/city-presence.ts) checks movement and the vehicle footprint. The public range is 160 m and a position expires after eight seconds. A character's street return and the vehicle's last legal stop are separate. The client animates gauges, people and local traffic. The server checks parking, access and shared outcomes.
+* **Properties.** An on-foot presence near the sign enables the sale interaction. A tour grants temporary entry. Buying or renting still requires the server to recheck availability and the quote. The [property guide](CITY_PROPERTY.md) covers unit keys, visitor access and the builder.
+* **Home thresholds.** Approach, entry and return use the same street coordinates. The server controls which private contents and editing permissions are available. A public view through a window never grants a key.
+* **Earlier district path.** [District lots](../apps/server/src/district-lots.ts), the [commute endpoint](../apps/server/src/commute.ts) and [street presence](../apps/server/src/street-presence.ts) still exist for district operations. Their 20 m lots and 40 m presence blocks describe that code path. Use the city endpoint and atlas for regional sightlines and placement.
 * [Shared rides](../apps/server/src/shared-ride.ts) validate the driver, passenger and vehicle. A nearby pedestrian can request a ride from a stopped driver. The driver alone sends motion. The passenger can operate their own door and glass, radio and climate controls. Clients interpolate motion and draw their own instruments.
-* Curb parking and a resident's own garage are checked server-side and saved per character and selected vehicle. Free drive resumes saved parking in the region. A trip from a distant address brings the vehicle to a nearby curb. This feature does not change the commute XP calculation.
+* **Recovery.** On foot, the phone offers a tow to Relay or home when eligible. The driver stays put. See [parking, shared rides and flood recovery](CITY_TRAFFIC.md) and [host controls](SERVER_README.md#players-logs-and-saves).
 * [Exterior](../apps/server/src/exterior.ts) uses GET and POST on `/v1/exterior` with property kind and ID. Each design has a separate revision, roof and colors. Home lots contain one to four adjoining 14 × 14 squares and allow 24 ornaments per square. Restaurant yards allow 24 ornaments across a 12 × 5 grid. The address list carries only home finishes. Nearby street snapshots include compressed paving runs and decorations keyed to the garden revision. The server validates the owner or tenant, positions, uniqueness, entrances, driveway, colors and rotation. A rental conversion preserves the site. Exterior decoration and restaurant service patio equipment have independent limits.
 * [Finish definitions](../apps/server/src/finishes.ts) feed construction and housing. Run `node tools/three/finish-catalog.mjs` to regenerate the Godot catalog after changes. The renderer reuses meshes per finish and batches tiles. [NPC dining palettes](../apps/client-godot/scripts/venue_finishes.gd) choose coordinated materials when building a scene. This keeps saved plans, floor functions, appraisals and player edits intact.
 
@@ -200,14 +200,14 @@ For offline replays generate fixtures with `node tools/three/home-fixtures.mjs`.
 
 ## Modular builder
 
-The restaurant is persisted as simulation primitives, not a background image:
+The server stores the restaurant as editable building components.
 
 - floor cells include surface and room tag;
 - wall-edge records represent walls, doors, and arches;
 - object instances reference stable furniture IDs, coordinates, footprint, condition/wear, and one of four rotations;
 - the server validates plot bounds, overlap, affordability, ownership, resale and repair;
 - a pure bounded aggregator turns the current mixed-condition inventory into rating, happiness, cleaning/reliability, role/service and operating-economy effects with duplicate tapering;
-- add-ons increase the editable parcel within hard limits.
+- for surveyed sites, the [shared builder](CITY_PROPERTY.md#shared-construction-tools) works throughout the deed. It supports separate buildings, four connected levels, parking and patios. A draft can group structural and furnishing changes into one server-checked quote.
 
 The Godot canvas provides explicit pointer, floor, wall/opening, object, drag, and rotation modes. The active scope covers placement, collision, prices, limits and persistence. Utility routing and permit simulation are outside this milestone.
 

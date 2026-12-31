@@ -1,6 +1,6 @@
 # Crew, property and supplier handoff
 
-**Shared Windows playtest** · [Install or update](WINDOWS_RELEASES.md) · [Run and back up the server](SERVER_README.md) · [Completed checks and open work](POLISH.md) · [December 20 results](design/PLAYTEST-DEC20.md)
+**Shared Windows playtest** · [Install or update](WINDOWS_RELEASES.md) · [Run and back up the server](SERVER_README.md) · [Next update and pending checks](NEXT_PATCH.md#december-31-restart-handoff) · [December 20 results](design/PLAYTEST-DEC20.md)
 
 The launcher connects players to the registered host. Before comparing results, check the installed package on both ends. Publishing a release leaves a running server on its old version until the host restarts. The instructions for `Play.cmd` below are for development. Keep automated checks headless. Commands that use `--capture`, `--render` or a display require an explicit request for a rendered test.
 
@@ -8,13 +8,17 @@ Start with the [implementation guide](GAME_DESIGN_DOCUMENT.md). The [system cont
 
 ## Check commute performance
 
+For current travel, use [city presence](../apps/server/src/city-presence.ts), [street and parking rules](CITY_TRAFFIC.md) and [the world handoff](WORLD_PASS_HANDOFF.md). Test a stop using a surveyed address. The visibility radius is 160 m and positions expire after eight seconds. On a restore, check the character's street return and saved vehicle independently.
+
+**District fixtures.** The following dealership and public parking checks exercise the earlier commute path. They do not establish placement in a surveyed region.
+
 Each region reserves five dealership blocks in `district_dealers`. The original Motor Row stays at its saved address. Four more sites use clear blocks spread across the district. New homes and generated scenery exclude all four plots at each branch. `node tools/three/stage.mjs` splits the supplier turntables into individual trims. Near the lot, one client worker decodes the display cars nearest first. The game thread mounts at most one background result per frame. Check `show_car` in the street log for this cost. The street builds a working cabin when a player sits inside. The directory reuses garage data for 30 seconds. Checkout uses the normal garage transaction to check the price, charge once, select the vehicle and record its curb position at the selected branch.
 
 Run `godot --headless --path apps/client-godot --script ../../tools/three/check-dealer.gd` to check the 72 displays, cycling to the shop, collision, pending checkout, rejected quotes, and returning after the dealership has unloaded. The live commute check below uses a temporary account to buy a car, pick it up and continue to work. The server cases in `tests/commute.test.mjs` cover address persistence and checkout.
 
 Each dealer, clinic, Relay station and fishing pier reserves a nearby visitor lot in `district_parking`. Assignment skips residential deeds and gardens, future business blocks and existing facilities. Keep these records with the district when restoring a backup. The server preserves existing bay numbers and checks the position and heading when a driver exits. Run the headless `check-public-parking.gd` for entrances, reservations, towing and streaming. Use `check-home-facade.gd` for driveway clearance and `node tools/three/check-shared-ride.mjs --services` for two drivers at a working station.
 
-Vehicle presentation stays on the client. The garage catalog provides trim and list price through `node tools/three/stage.mjs`. The client derives gauges from its motion, updates the GPS on movement and shares a rear viewport between mirrors and the reversing display. [Nearby players](../apps/server/src/street-presence.ts) appear in the same 40 m block and its eight neighbors. A [shared ride](../apps/server/src/shared-ride.ts) exchanges motion and cabin controls between occupants. The passenger can use their phone, map, audio, climate, door and window. The driver controls movement and parking. The host records the parked vehicle separately from the character's last location.
+Vehicle presentation stays on the client. The garage catalog provides trim and list price through `node tools/three/stage.mjs`. The client derives gauges from its motion, updates the GPS on movement and shares a rear viewport between mirrors and the reversing display. [Players in the district fixture](../apps/server/src/street-presence.ts) appear in the same 40 m block and its eight neighbors. A [shared ride](../apps/server/src/shared-ride.ts) exchanges motion and cabin controls between occupants. The passenger can use their phone, map, audio, climate, door and window. The driver controls movement and parking. The host records the parked vehicle separately from the character's last location.
 
 Use `node tools/three/check-shared-ride.mjs` for a crew trip and `node tools/three/check-shared-ride.mjs --directory` for the nearby driver request and phone. Both default to headless mode. For a disposable street rejoin and home arrival, run `node tools/three/check-commute-live.mjs --profile-street --neighbors`. Compare with the [4K rendering and passenger timing results](performance/MULTITHREADING.md#street-loading-on-december-20).
 

@@ -49,6 +49,7 @@ func check_finishes(block) -> void:
 	fixture.free()
 	for ev in [false,true]:
 		var probe:=HoseSample.new()
+		root.add_child(probe)
 		probe.setup(block._paint,0.,0.,1.,ev)
 		for pigment in ["ffda81","40606c"]:
 			probe.colors.clear()
@@ -59,6 +60,23 @@ func check_finishes(block) -> void:
 			check(roundi(probe.colors[1].a*255.)==210 and roundi(probe.colors[9].a*255.)==210,"Coupling or trigger lost brushed finish")
 			for n in probe.SEGMENTS:
 				check(roundi(probe.colors[-n-1].a*255.)==211,"Moving hose lost rubber finish")
+		check(probe.cursor==probe.TOOL_PARTS+probe.SEGMENTS,"Handle offsets must match the hose clearance test")
+		var socket:=Transform3D(Basis(Vector3.UP,-PI*.5),Vector3(3.,.84,-.3))
+		probe.port(true,socket,false)
+		check(not probe.unlatched and probe.flap_angle==0.,"Parked inlet should be covered")
+		probe.held_by="nearby"
+		probe.port(true,socket,false)
+		probe.hinge.custom_step(.11)
+		check(not probe.socket_open and probe.flap_angle>0. and probe.flap_angle<probe.OPEN_ANGLE,"Cover lifts while the observer still sees a carried lead")
+		probe.port(true,socket,true)
+		probe.colors.clear()
+		probe.move(socket,true)
+		check(not probe.hinge and probe.flap_angle==probe.OPEN_ANGLE,"Early docking must clear the cover")
+		check(probe.cursor<=probe.multimesh.instance_count and probe.cursor==probe.multimesh.visible_instance_count,"Fittings fit one batch")
+		check(probe.colors.count(probe.brass)==(5 if ev else 0),"Five contacts only on EV socket")
+		probe.held_by=""
+		probe.port(false)
+		check(not probe.unlatched and probe.flap_angle==0. and probe.cursor==probe.TOOL_PARTS+probe.SEGMENTS,"No parts left on released car")
 		probe.free()
 
 func run() -> void:

@@ -1,5 +1,7 @@
 # December 20 handoff
 
+This handoff records the December 20 release. For the current source and the next installed checks, see the [restart handoff](../NEXT_PATCH.md#december-31-restart-handoff) and [world plan](../WORLD_VISUAL_PLAN.md).
+
 [Playtest checklist](../POLISH.md#december-20-status) · [Windows release and evidence](PLAYTEST-DEC20.md) · [Performance measurements](../performance/DEC20-SOAK.md) · [Server updates](../WINDOWS_RELEASES.md)
 
 All 35 [Alpha 2 checks](../ALPHA_BACKLOG.md) passed on `develop`. Start integration with the [multiplayer dinner rush](../ALPHA_DINING.md), then follow the [remaining rehearsals](../ALPHA_ROADMAP.md#verification-on-develop) and [restore procedure](../WORLD_RECOVERY.md). Leave the Internet trial deferred. Keep automated checks headless with disposable accounts and local databases. Use existing captures unless a rendered test is explicitly requested.

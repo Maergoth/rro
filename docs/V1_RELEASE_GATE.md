@@ -2,9 +2,11 @@
 
 **[Alpha 3 playtest](ALPHA_3_CHANGES.md) · `0.3.0-alpha.3` · `rro.v1`**
 
+The [46.1 release and pending verification](NEXT_PATCH.md) and [Windows operations guide](WINDOWS_RELEASES.md) separate a published package from the build the host is running. A green `test` revision has no automatic path to a live world.
+
 The [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) passed its [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433). It bundles two Godot runtimes. The separately exported native client and full two-machine acceptance session below remain distinct gates for version 1.0. The latest [Linux check](LINUX.md) in this workflow was headless CI.
 
-**Alpha 2 passed all 35 [acceptance checks](ALPHA_BACKLOG.md) on `develop`.** The [rehearsal notes](ALPHA_ROADMAP.md#verification-on-develop) describe the scenarios and test limits. Run `npm run check:alpha` to validate the tracker. Integration goes through `test`. Only `master` publishes a new pair of Windows packages. The [published playtest results](design/PLAYTEST-DEC20.md) cover the earlier release.
+**Alpha 2 passed all 35 [acceptance checks](ALPHA_BACKLOG.md) on `develop`.** The [rehearsal notes](ALPHA_ROADMAP.md#verification-on-develop) describe the scenarios and test limits. Run `node tools/generate-alpha-backlog.mjs --check` for tracker consistency. The stricter `npm run check:alpha` includes [open manual reports](POLISH.md#alpha-2-follow-up). Integration goes through `test`. Only `master` publishes a new pair of Windows packages. The [published playtest results](design/PLAYTEST-DEC20.md) cover the earlier release.
 
 ## Current evidence
 

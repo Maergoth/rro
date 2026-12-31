@@ -10,6 +10,8 @@ Start at 6 Takada Station Avenue, walk to 18 Haruno Crossing Way, then reverse t
 
 Build the server first, then run `node tools/three/check-street-life.mjs` with Godot available. This uses the current server atlas, including paved parcels missing from older planning exports. It checks geometry, motion, route schedules and traffic rules headlessly. It cannot establish how the first turn feels, how fur catches light, how the mix sounds or how another PC sees a reaction. Earlier GPU captures in this file predate these changes.
 
+The [restart handoff](NEXT_PATCH.md#december-31-restart-handoff) distinguishes isolated results from installed checks. For the Relay stop, lift both kinds of handle while a second player watches the vehicle. Check that the cover opens before the connector arrives, the correct socket is visible and the cover returns when service ends. Keep the cabin gauges, hose, grip and clip checks on the installed route.
+
 ## Vulkan desktop and Tokyo frame pacing
 
 Windows and Linux play use Forward+ on Vulkan. Play selects the runtime automatically. Existing renderer preferences are ignored and removed on the next display save. Keep the quality presets and device feature checks independent of startup. The [standard engine](https://github.com/godotengine/godot/blob/4.4.1-stable/drivers/vulkan/rendering_context_driver_vulkan.cpp#L615-L627) and [NVIDIA build](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/drivers/vulkan/rendering_context_driver_vulkan.cpp#L646-L660) request Vulkan 1.2 with a legacy path for a 1.0 loader. The 5090 reported driver support for 1.4.357. A minimum supported GPU still needs a real hardware test.
@@ -96,20 +98,11 @@ Routine checks are headless. Keep the matched captures separate from installed-c
 
 ## Earlier checkpoint on develop
 
-**Starting revision** — `72a9490` on `develop`. These changes are in the working tree. They have not been promoted to test or master. No new package was published. The generated [Relay concept](../planning/art-references/relay-target.png) and [original player capture](../planning/art-references/relay-before.png) are planning references only.
-
-**Subsequent work** — The [Relay implementation record](performance/RELAY.md) supersedes the station, parking, lighting and measurement findings below. The approved local comparisons include the actual [in-engine sidewalk frame](../planning/art-references/relay-in-engine.png). Keep routine checks headless. Use the [world plan](WORLD_VISUAL_PLAN.md) for outstanding reviews.
+Work starting at `72a9490` was recorded before the regional survey. The inventory below captures that point in development. Its “Still open” column is historical. Use the [current visual plan](WORLD_VISUAL_PLAN.md) and [restart checklist](NEXT_PATCH.md#december-31-restart-handoff) to choose work now.
 
 ## First issues to resolve
 
-These are historical observations from before the Relay work. Recheck current code before acting on them.
-
-1. **A pump stop can still start a tow.** In [commute.ts](../apps/server/src/commute.ts) a stopped car near a pump can bypass the road-position rejection but then pass through [inTravelLane](../apps/server/src/street-parking.ts). The latter uses distance to the nearest grid axis and heading even away from a road. Reproduce at a station centered on local coordinates (20, 10) with a car at (16.3, 10) facing 0 or π. The car is within the station, yet the current heading test can flag it. The general restriction on parking off the street also remains. Validate the rotated footprint against real road segments, curb extensions, intersections, obstructions, vehicles and water. Preserve the exact parked pose on valid ground. Start a ten-minute deadline only on a through lane. A retried request must preserve its original deadline. Clear it when the car departs.
-2. **Parking and pump reach disagree at the edges.** The current special stop exception uses ±1.25 m laterally and ±3.1 m along the island. The dispenser check allows ±2.15 m laterally. The client checks actual port reach up to 5.45 m, and the server allows 5.8 m with approximate dimensions. Replace the stop exception with the ordinary legal-ground rule. Test the tolerance near the hose limit, the longest and shortest bodies, every orientation, full tank, low cash and repeated release. A player can park legally yet be too far to fill. Explain that at the handle.
-3. **The new Relay lighting hook is unfinished.** [Block setup](../apps/client-godot/scripts/commute_block.gd) now assigns a station origin to `relay`. [The street shader](../apps/client-godot/scripts/commute_surface.gdshader) still needs the matching uniform and the station-specific canopy, market and fixture contribution. A successful script parse cannot verify a shader binding. Confirm bindings, weather updates, street-to-room transforms, surface quality and material reuse on the duplicated block material.
-4. **Storefront visibility and shared surface identity need an actual pass.** The market currently uses a tinted box for each window. Alpha also encodes surface identifiers in the opaque district shader. A color with alpha is insufficient to see through to the stocked room. Replace that pane with a dedicated glass path, retain collision, and inspect from inside and outside. The five new pump finish codes are a first pass. Other station parts still share defaults. The garage assembly currently has one common roughness and metal response for its sections.
-5. **Freeform lot conversion needs end-to-end proof.** Test the existing-house conversion, internal wall openings, street preview, garage movement, custom roof and multi-floor visibility together. Earlier checks ran before the latest changes to grounds and block materials. Preserve the owner’s furniture, existing inventory, visitor coordinates, beds, permissions and money. A public view must reveal only outside geometry. Check a one-use invitation after it expires. Confirm that a detached or inset room looks the same from the yard and the doorstep and that its lights stay inside the envelope.
-6. **Visual and cost evidence is outstanding.** No matched in-engine image exists for the selected target. A black directional light supplies the proposed visibility pass. Confirm that the actual renderer evaluates shadow attenuation, including in Compatibility mode, before tuning contrast. Test outdoor AO, daytime sun, cloud, night, exposure at a threshold, reflections and frame times. No performance improvement or parity has been established for this set of changes.
+The original six issues concerned pump towing, dispenser reach, station lighting, glass, lot conversion and matched captures. The [Relay implementation record](performance/RELAY.md) replaces the old reach limits and unfinished shader notes. It includes the [sidewalk capture](../planning/art-references/relay-in-engine.png). For freeform homes and restaurants, see the [property checks](CITY_PROPERTY.md). Earlier captures do not verify the installed update.
 
 ## Local change inventory
 
@@ -144,7 +137,7 @@ These are selected results from intermediate working copies. They do not establi
 
 ## Targeted validation after implementation resumes
 
-Use an isolated profile, fresh fixtures and disposable data. Prefer a focused test set selected by the files that changed. The check names below are an index for future work. Run no game process as part of the planning checkpoint.
+Use disposable data, headless checks and a fresh local profile. Rebuild the server and validate the Godot project first. These are test entry points. Record the selected scenario, revision and actual result separately.
 
 | Affected surface | Relevant server checks under `tests` | Relevant headless checks under `tools/three` |
 | --- | --- | --- |
@@ -154,15 +147,4 @@ Use an isolated profile, fresh fixtures and disposable data. Prefer a focused te
 | Shift and reconnect | `street-dining-room.test.mjs`, `server-errors.test.mjs` | `check-commute-live.mjs --walk-in`, `check-shift-exit.gd`, `check-staff-care.gd` |
 | Phone RPG | `arcade.test.mjs` | `check-phone-arcade.gd` and matched server replay traces |
 
-Before testing a combined revision, rebuild server output and validate the Godot project. Add missing cases for the six issues above. An existing test name is not evidence of coverage. Record exact build, inputs and results for each rerun. Keep [the performance review](WORLD_VISUAL_PLAN.md#presets-and-performance) separate from logic checks.
-
-## Suggested change grouping
-
-1. Keep shared clock, transport recovery, exit and safe logging together with their client/server tests.
-2. Keep parking, customer occupancy, station reach, authority, gauges and GPS routes together through the two-player stop test.
-3. Keep freeform home conversion, garage sizing, visibility permissions, exterior and saved plan changes together.
-4. Validate the restaurant threshold against the resulting street and property behavior.
-5. Review street lighting, materials and Relay artwork against the selected target, then reuse the approved techniques elsewhere.
-6. Keep Salt Crypt and its matching server replay rules in their own review. Avoid coupling its release decision to the visual benchmark.
-
-These are review boundaries. Several files are shared, so split by behavior and dependencies rather than staging entire directories. Preserve unrelated work. The next requested release follows the existing develop → test → master process.
+For a regional street, include `node tools/three/check-street-life.mjs`. The old commute fixtures cover a separate district path. Use `node tools/three/check-shared-ride.mjs --services` for the local two-client gas and EV exercise and `--tow` for recovery and phone help. A headless run cannot verify appearance, playback or two physical PCs.

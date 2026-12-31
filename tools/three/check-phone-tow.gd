@@ -15,6 +15,45 @@ func bounds(app) -> void:
 		local.position-=app.global_position
 		check(sheet.encloses(local),"Tow control stays in the phone "+b.name)
 
+func help_pages(panel) -> void:
+	await tile("Support")
+	var help=panel.launcher.tools
+	await tap("Map credits")
+	check(help.article=="Map credits","Open map data sources from Support")
+	var links=help.content.find_children("*","LinkButton",true,false)
+	check(links.size()==4 and links[2].uri=="https://www.openstreetmap.org/copyright","Reachable map source links")
+	await dock("Back")
+	check(not help.article and button("Copy support details")!=null,"Back returns to support topics")
+	await process_frame
+	help.list.ensure_control_visible(button("Restaurant building"))
+	await process_frame
+	var position:int=help.list.scroll_vertical
+	check(position>0,"Long help list scrolls to building directions")
+	await tap("Restaurant building")
+	check(help.article=="Restaurant building","Open a topic below the first screen")
+	await tap("‹")
+	await process_frame
+	await process_frame
+	check(help.list.scroll_vertical==position,"Results button restores the topic position")
+	help.filter.text="version"
+	help.filter.text_changed.emit(help.filter.text)
+	check(button("Copy support details")!=null,"Support diagnostics are searchable")
+	help.filter.text="nothing has this phrase"
+	help.filter.text_changed.emit(help.filter.text)
+	check(not help.items.get_child_count() and panel.notice.text.begins_with("Nothing found"),"A failed search explains how to recover")
+	help.filter.text="charge emergency"
+	help.filter.text_changed.emit(help.filter.text)
+	await process_frame
+	await tap("Gas, charging")
+	check(help.article=="Gas, charging and emergency service","Find help by words in any order")
+	await rotate_grip()
+	check(help.content.size.x<=help.reader.size.x and help.article!="","Article reflows on rotation")
+	await dock("Back")
+	check(panel.tab=="support" and help.filter.text=="charge emergency" and button("Gas, charging")!=null,"Keep the search when leaving an article")
+	await rotate_grip()
+	await dock("Back")
+	check(panel.tab=="utilities","Leave help for the same folder")
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -37,6 +76,7 @@ func run() -> void:
 		return
 	var panel=game.directory_view
 	await tile("Utilities")
+	await help_pages(panel)
 	await tile("Tow")
 	var app=panel.launcher.body
 	if not await until(func():return not app.pending,"load quote"):

@@ -8,7 +8,7 @@
 
 To open the launcher without starting the game, hold **Shift** while opening it or choose **Rush & Revenue Online Settings** in the Start menu. You can turn off **Launch automatically on open** or run **Full file scan** to repair missing or damaged files. The scan needs an internet connection and leaves you in the launcher.
 
-Windows requires Vulkan. The launcher selects the regular or NVIDIA runtime automatically. If Vulkan fails to start, check the driver message and update your graphics driver. On supported systems DLSS starts at Quality unless a saved choice takes precedence. Open **Options** at the title or **Settings → Graphics & display** in the game. See [graphics settings](CAREER.md#graphics-and-display), [Windows releases](WINDOWS_RELEASES.md) or [Linux setup](LINUX.md).
+Windows requires Vulkan. The launcher selects the regular or NVIDIA runtime automatically. If Vulkan fails to start, check the driver message and update your graphics driver. On supported systems DLSS starts at Quality unless a saved choice takes precedence. Open **Options** at the title or **Utilities → Options** on your phone in the game. See [graphics settings](CAREER.md#graphics-and-display), [Windows releases](WINDOWS_RELEASES.md) or [Linux setup](LINUX.md).
 
 ## Know which package you have
 
@@ -24,7 +24,7 @@ Windows requires Vulkan. The launcher selects the regular or NVIDIA runtime auto
 
 1. **Create a character.** Choose an appearance and name. Compare seven jobs and their three specializations. Dotted outlines suggest two stats and a skill. Allocate five points above the starting stat values of five, then select one starting passive. **Create & play** saves your build. The first character is free. Each additional character costs $1,000 from the shared account. All characters share the original $5,000.
 2. **Visit Motor Row.** Inspect six offers in person. Try the controls from inside, take a test drive or take the free used bike. Compare cash and loan payments before confirming. The Canto - Pip costs $400 up front and $43.75 per full month at the introductory cash price. The Bracken - Jetty costs $500 and $28.15 a month. The bike costs 15 Physical Health at clock-in. See [vehicle terms](CAREER.md#shop-for-a-car).
-3. **Choose a home from your vehicle.** Live with parents for 2% of shift income, rent, buy or build. Select **Shop homes** to see **FOR SALE** signs while you travel. Walk up to a sign and press **E** to review that address. For your own place, choose Standard, Wide, Deep, L-shaped or Full block and check the price before moving. Your first address sets your work region. The newspaper is on the ground outside the front door. Use it or a home computer to look up jobs and buy gear, groceries or a phone. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
+3. **Choose a home.** You can live with parents for 2% of shift income, rent, buy or build. Use **Shop homes** to find sale signs. Get out and press **E** at a sign to inspect that address. If **Tour home** is offered, walk inside and check the unit number before you decide. Touring leaves the listing open. Return to the sign to review the price and confirm. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
 4. **Get to work.** Board your parked vehicle and select **Look for job** to route to a restaurant. Walk to the host stand, press **E** and choose **Work here** to see openings and apply. Choose **Be seated** to dine instead. Once employed, choose work as your destination. Choose manual driving or automatic travel. Walk inside and press **E** to pick a duty and clock in.
 5. **Learn a station.** During prep or service, walk up to an empty dining table with your hands free. Press **E** to sit and **T** for **Training**. Keep the table while trying more drills. Close the drill and press **E** to stand and free the table. The first successful exercise per shift refills your rested XP to 1,000.
 6. **Work a shift.** Walk up to a table or station, aim at it and press **E** or click. The [activity guide](ACTIVITIES.md) explains each task. When finished, face the host stand and hold **F** to clock out and see your performance and reviews. Go outside on foot to find your parked vehicle.
@@ -33,7 +33,7 @@ Returning players resume an active shift or visit first. Otherwise the game chec
 
 ## Controls
 
-Open **Options → Graphics → Edit UI** to scale the interface or move and resize individual panels. Select **Shift** to adjust the layout for your role. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) covers snapping, shortcuts and filters. Use **I → Fishing** in the shared Inventory to review your gear.
+On the phone, open **Utilities → Options → Graphics → Edit UI** to scale the interface or move and resize individual panels. Select **Shift** to adjust the layout for your role. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) covers snapping, shortcuts and filters. Use **I → Fishing** in the shared Inventory to review your gear.
 
 In the character list, **My data → Choose folder & save** exports [your account records](CAREER.md#export-your-account-data) to a private JSON file. It contains your email and purchase history. Keep it separate from files you share.
 
@@ -44,21 +44,27 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 | Board a vehicle | **E** or click on foot. To get out, stop clear of the travel lanes and crossings, leave room for the door and press **E**. |
 | Navigate | **M** for the map. With a phone or tablet, right-click a street to set a destination. In a car with built-in navigation, **F** toggles Auto on a route. At a house, approach a door and press **E** to enter. |
 | Request a ride | Aim at another driver’s stopped car and press **E** or click. The driver accepts with **Y** or declines with **N**. |
-| Greet a passerby | Face a pedestrian and press **E** to wave. To pet a cat or dog, step close and look down for the **E** prompt. Step away to stop. |
-| Use a phone | **P** when you own one. Put it away to return to play. |
-| On duty | **E** or click to interact, **C** to see your character, **N** for your private notepad, **Tab** for shift controls. |
+| Greet a passerby (after 46.1) | Face a pedestrian and press **E** to wave. To pet a cat or dog, step close and look down for the **E** prompt. Step away to stop. |
+| Use a phone | **P** or **Esc** during ordinary play. Everyone starts with a Brick 5. |
+| On duty | **E** or click to interact, **C** to see your character, **I** for inventory, **N** outside a text field for your private notepad, **Tab** for shift controls. |
 | As a diner | **M** for the menu when available, **R** to call the server, **F** to stand or return to your seat. |
 | Build at home | **B** enters Build mode with permission. **V** switches camera. Rotate furniture with **−90°**, **+90°** or the wheel. **Ctrl + click** reviews a sale, **X** stores a piece and **Save** returns to play. |
-| Back out | **Esc** closes the active panel first. With no panel open it brings up the game menu. |
+| Back out | **Esc** closes the active panel first. On the phone, open **Utilities** for Options, Main menu or Desktop. |
+
+## Find help while playing
+
+Open **Utilities → Support** for articles and **Copy support details**. The copy button puts your version, system, district and phone model on the clipboard. Paste them into a report with the address and what you did just before the problem. You can also browse articles in **Apps → District Wiki**.
+
+In the update after 46.1, search for words in any order, such as **home tow**. Open an article and use **Back** to return to your results. For map sources, clear the search and select **Map credits** in Support.
 
 ## What the current V1 client supports
 
 - [Travel and rides](CAREER.md#choose-a-destination) with nearby players, parked vehicles, passenger controls and live access changes.
 - [Home visits](CAREER.md#invite-friends) with single visits, keys and optional permission to rearrange furniture. Group up in the same home and ride together or go separately.
-- A phone with friend requests, private messages, a friends-only photo feed and seven arcade games. Kite Post, Glass Kiln, Pearl Tide and Salt Crypt have run-specific upgrades and serverwide leaderboards. The original three games are under **Classics**. The clock keeps running during a shift.
+- A phone with friend requests, private messages and photos you can keep private or share with Friends or Everyone. Upgraded phones add seven games. Kite Post, Glass Kiln, Pearl Tide and Salt Crypt have run-specific upgrades and serverwide leaderboards. The original three games are under **Classics**. The clock keeps running during a shift.
 - [Dining out](CAREER.md#at-a-restaurant-as-a-guest) with up to two player diners per shift. Invite a second diner before ordering. Wait for the server’s arrival to order each course. Click served food and drinks to eat and sip. Each player pays for their own order. Select **Pay & leave** at any time to review your check, then **Leave restaurant**. Standing up alone leaves your table open.
 - [Eight-ball, nine-ball, darts and pinball](design/PARLOR.md) with shared results and optional agreed wagers.
-- Restaurant jobs, transferable skills, gear, home and business ownership, construction, payroll, supplies and NPC coverage. See the [playtest report](design/PLAYTEST-DEC20.md) for tested behavior and limits.
+- Restaurant jobs, transferable skills, gear, home and business ownership, construction, payroll, supplies and NPC coverage. See the [latest playtest notes](NEXT_PATCH.md) for tested behavior and limits.
 
 ## Work and minigames
 
@@ -82,7 +88,9 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 
 ## Restaurant design studio
 
-Owners can start on a vacant lot or buy a furnished business. Drag an edge to expand an existing building, paint floors and place walls and openings from overhead. For eye-level placement, switch to first person, select an item and aim. Green means the preview fits. Red signals a conflict. Rotate with **R** or the wheel and click to place. Each successful restaurant edit saves immediately and affects the treasury.
+Press **B** on your commercial lot or open the studio from **My restaurant**. Lay floor tiles anywhere inside the deed, including separate buildings. Draw walls and place openings. Use **Lot tools** to add parking and stairs. Tables and equipment can go on any of four levels with support and a clear route to the street. Keep both ends of each staircase clear.
+
+Use **Ctrl+Z** to undo. Check the quote and press **Ctrl+S** to submit the plan. Wait for confirmation before leaving. A rejected plan stays open so you can move a blocked piece or reduce the cost. **Discard** drops the draft after confirmation. See [shared construction tools](CITY_PROPERTY.md#shared-construction-tools).
 
 Choose furniture for seating, prep, service, comfort and reliability. Check the working equipment count and repair worn items. A working bar well creates a Bartender position. See [restaurant construction](CAREER.md#design-the-restaurant) for clearance and prices.
 

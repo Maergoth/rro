@@ -76,7 +76,7 @@ The trial includes gathering scene geometry, copying the previous mask, selectin
 
 ### Meshes and textures measured from the package
 
-The published 38.1 index matched all 1,291 locally staged runtime data files. The [headless format audit](../../tools/three/audit-runtime-formats.gd) returned the same results using Godot 4.4.1 and the pinned 4.8 development runtime. The [Windows launcher](../../tools/three/share-update.ps1#L818) selects Forward+ for Vulkan and RTX, with OpenGL compatibility available. The default in the project file alone misses this distinction.
+The published 38.1 index matched all 1,291 locally staged runtime data files. The [headless format audit](../../tools/three/audit-runtime-formats.gd) returned the same results using Godot 4.4.1 and the pinned 4.8 development runtime. That package comparison is historical. The [current Windows launcher](../../tools/three/share-update.ps1) requires Vulkan and selects the regular or NVIDIA runtime. Check the launch arguments as well as project settings.
 
 | Imported mesh surfaces | Surface references | Vertex references |
 | --- | ---: | ---: |
@@ -132,7 +132,7 @@ Checked items have a working implementation at the scope described in the [resul
 
 ### How to judge the pass
 
-Repeat the same cold and warm routes on the same hardware, capture resolution and settings. Include a busy shift, first station use, entering and leaving a large home, moving furniture, a waterfront drive, a dense intersection and a turn with mirrors visible. Record median, p95, p99, worst frame and counts above 16.67 and 33.33 ms across **all** frames. Track CPU, GPU, draws, allocations, peak and steady memory, loading time, late simulation ticks and input latency separately. Check that caches plateau after repeat visits. Compare matched images on OpenGL, Vulkan Ultra and Ultra RT before accepting any visual change. Never extrapolate a frame rate from the headless tests.
+Repeat the same cold and warm routes on the same hardware, capture resolution and settings. Include a busy shift, first station use, entering and leaving a large home, moving furniture, a waterfront drive, a dense intersection and a turn with mirrors visible. Record median, p95, p99, worst frame and counts above 16.67 and 33.33 ms across **all** frames. Track CPU, GPU, draws, allocations, peak and steady memory, loading time, late simulation ticks and input latency separately. Check that caches plateau after repeat visits. Compare matched images on the standard Vulkan build, the NVIDIA build at the same preset and supported Ultra RT settings before accepting any visual change. Never extrapolate a frame rate from the headless tests.
 
 ## Reproducing the checks
 

@@ -28,7 +28,7 @@ Run `node tools/three/build-city-addresses.mjs` after regenerating the atlas, th
 
 A second pass fits smaller lots into usable gaps and adds east- and west-facing homes on north–south streets. It reserves each walk and driveway out to the road, including the open triangles at bends. There are 346,420 homes with east- or west-facing doors. Their base plans are cottages and terraces. The density pass can also build apartments on these plots. A quarter turn places their doors and paths on the correct side of the parcel. Commercial streets and the most built-up streets get the first claims on free space. The remaining streets have a stable shuffled order so the last part of a survey stays represented. Tokyo reaches the limit of 84,999 ordinary addresses.
 
-Dense streets use 12 to 12.5 m fronts and 14 to 16 m depth, with a mix of cottages, two-storey houses and two- to four-storey walk-ups. Detached front doors sit about 3.5 m inside a compact yard. Walk-ups leave room for a common stair. Less dense blocks include fronts of 14 to 18 m and 22 m yards with garages. Regions also retain 8,048 large 70 m yards. A sparse stretch of fields or a park can remain open between occupied streets.
+**Input survey before shaping.** Dense streets use 12 to 12.5 m fronts and 14 to 16 m depth, with a mix of cottages, two-storey houses and two- to four-storey walk-ups. Detached front doors sit about 3.5 m inside a compact yard. Walk-ups leave room for a common stair. Less dense blocks include fronts of 14 to 18 m and 22 m yards with garages. Regions also retain 8,048 large 70 m yards. A sparse stretch of fields or a park can remain open between occupied streets.
 
 Each pad stays flat at its own elevation. Away from foundations the terrain interpolates between grade-limited elevation samples. The 3% rise limit between samples and 4.5% peak on one eased axis apply to the underlying field. The local blend at a foundation can be steeper. Feet and wheels follow the mesh triangles.
 
@@ -36,7 +36,9 @@ Each pad stays flat at its own elevation. Away from foundations the terrain inte
 
 The survey has 742,424 ordinary addresses. Of these, 611,728 are detached houses, 121,323 are walk-ups and 9,373 are open plots. These counts describe the input survey before the density pass. An existing occupied walk-up keeps its former four storeys and unit numbers. The survey retains the original 178,835 street entrances and address IDs. Each resized parcel fits within its previous boundary. The 766 estate and coastal parcels keep their original boundaries and numbers. Their order uses the original restaurant reference point so that a change of starting address cannot relocate a manor.
 
-Read frontage along the street-facing edge. On a north–south street that edge runs along the world Z axis. For east–west roads it runs along X. Relief measures the range of the underlying elevation samples in metres. See [estates and street access](CITY_WORLD_PLAN.md#parcel-and-slope-feasibility) for land beyond these ordinary lots.
+For comparison, counting the generated sites for survey `district-1-48be5cd719e91b2f` across all 13 regions gives 160,757 apartment buildings and 597,643 individual apartment addresses above their lobbies. This is capacity, independent of current occupancy. A lobby plus one residential floor above it and a lobby plus 19 upper floors each count as one building.
+
+The table below describes the input survey. Read frontage along the street-facing edge. On a north–south street that edge runs along the world Z axis. For east–west roads it runs along X. Relief measures the range of the underlying elevation samples in metres. See [estates and street access](CITY_WORLD_PLAN.md#parcel-and-slope-feasibility) for land beyond these ordinary lots.
 
 | Region | 12–12.5 m | 14–18 m | 22 m | 70 m | Vacant | House | Walk-up | Relief |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -89,7 +91,7 @@ Look for utility cables, service boxes, pipes, grates and hydrants along the str
 
 ## Phone Maps and driving directions
 
-Open Maps with **M** on the street. Search for a business or an address, tap a marker or right-click a dry spot to drop a pin. The phone previews the route before it starts. Indoor Maps can save the same destination for when you step outside. While driving, the corner map turns with the car and the scroll wheel changes its scale. Open Maps again to end the route. Directions continue on foot when you get out. A listing takes you to its roadside sign for a tour or purchase.
+Open Maps with **M** on the street. Search for a business or an address, tap a marker or right-click a dry spot to drop a pin. The phone previews the route before it starts. Indoor Maps can save the same destination for when you step outside. While driving, the corner map turns with the car and the scroll wheel changes its scale. Open Maps again to end the route. Directions continue on foot when you get out. A listing takes you to its roadside sign for a tour or purchase. For map credits in the next update, open **Utilities → Support → Map credits** on your phone. The [source notices](../THIRD_PARTY_NOTICES.md) identify the data and the survey snapshot.
 
 The [route graph](../apps/client-godot/scripts/city_route_graph.gd) connects the surveyed junctions and bends. Each trip temporarily adds the two projected positions to their respective road segments so a short trip can start and finish halfway along a block. A bridge connects to another road only at a shared node. The shortest path measures metres along a two-way graph. It does not account for traffic delays, one-way rules or turn restrictions. A private approach continues from the lot's assigned frontage, even if another road passes closer to the house.
 

@@ -198,7 +198,7 @@ func visit(electric:bool) -> void:
 	if not refuel.active:return
 	await share(trip,viewer)
 	var remote=roster[driver_id].get("handle")
-	check(is_instance_valid(remote) and remote.held_by==driver_id and not remote.socket_open and remote.electric==electric and remote.lane==handle.lane,"Second driver sees correct handle lifted")
+	check(is_instance_valid(remote) and remote.held_by==driver_id and remote.unlatched and not remote.socket_open and remote.electric==electric and remote.lane==handle.lane,"Second driver sees the correct handle lifted and the cover open before docking")
 	if not is_instance_valid(remote):return
 	aim_handle(b,handle.socket.origin)
 	primary(b)

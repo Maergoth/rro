@@ -1,6 +1,6 @@
 # Rush & Revenue Online: Production Audit and Roadmap
 
-> **Historical audit.** The counts and sequencing below describe the August recovery snapshot. For current play, check the [December 20 results](design/PLAYTEST-DEC20.md), [open findings](POLISH.md#december-20-status) and [V1 gate](V1_RELEASE_GATE.md).
+> **Historical audit.** The counts and sequencing below describe the August recovery snapshot. For current play, use the [player guide](GAME_README.md) and [next update notes](NEXT_PATCH.md). Earlier records include the [December 20 results](design/PLAYTEST-DEC20.md), [open findings](POLISH.md#december-20-status) and [V1 gate](V1_RELEASE_GATE.md).
 
 **Audit date:** 2026-08-02
 
