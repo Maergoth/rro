@@ -77,7 +77,8 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
                         raise RuntimeError('Packaged server failed its health check')
                     time.sleep(.25)
             assert health['ok'] and health['protocol'] == 'rro.v1', health
-            print('Packaged server healthy:', health['contentHash'])
+            assert health['build'] == release['version'].split('+build.')[-1], health
+            print('Packaged server healthy:', health['build'], health['contentHash'])
 
             client_log = root / 'client.log'
             result = subprocess.run([str(client / 'godot.exe'), '--headless', '--path', str(client / 'game'),

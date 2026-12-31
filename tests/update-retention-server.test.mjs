@@ -8,6 +8,23 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { worldBuild } from "../dist/server/config.js";
+
+test("the health check reports only a valid world build from the package stamp",t=>{
+  const scratch=mkdtempSync(join(tmpdir(),"rro-build-"));
+  t.after(()=>rmSync(scratch,{recursive:true,force:true}));
+  const stamp=pathToFileURL(join(scratch,"rro-release.json"));
+  assert.equal(worldBuild(stamp),null);
+  writeFileSync(stamp,'{"version":');
+  assert.equal(worldBuild(stamp),null);
+  for(const version of [null,["0.3.0+build.1.1"],"46.1","0.3.0+build.1.1 trailing"]){
+    writeFileSync(stamp,JSON.stringify({version}));
+    assert.equal(worldBuild(stamp),null);
+  }
+  writeFileSync(stamp,JSON.stringify({tag:"internal",version:"0.3.0-alpha.3+build.46.1"}));
+  assert.equal(worldBuild(stamp),"46.1");
+});
 
 // Exercise the production updater and server. Only GitHub's response and file
 // transfer are local substitutes. No release directory or live world is used.
@@ -122,6 +139,7 @@ test("Windows server carries a real world and log history across a failed startu
       cpSync("packages/game-data",join(source,"packages/game-data"),{recursive:true});
       writeFileSync(join(source,"config.json"),JSON.stringify(settings));
       writeFileSync(join(source,"package.json"),'{"type":"module"}');
+      writeFileSync(join(source,"rro-release.json"),JSON.stringify({tag:"playtest-123-2",version:"0.3.0-alpha.3+build.123.2"}));
       const archive=spawnSync("tar.exe",["-a","-cf",zip,"-C",source,"."],{windowsHide:true,timeout:90000});
       assert.equal(archive.status,0,String(archive.stderr));
     }
@@ -152,6 +170,8 @@ test("Windows server carries a real world and log history across a failed startu
         assert.ok(existsSync(tokenPath),output);
         const health=await (await fetch(origin+"/health",{headers:{connection:"close"},signal:AbortSignal.timeout(5000)})).json();
         assert.equal(health.protocol,"rro.v1",output);
+        const stamp=JSON.parse(readFileSync(file(id,"rro-release.json"),"utf8"));
+        assert.equal(health.build,stamp.version.split("+build.")[1],output);
         const password="fixture-world";
         const response=login?await call("/v1/auth/login",{login:"fixture",password}):
           await call("/v1/auth/signup",{username:"fixture",email:"fixture@example.invalid",password});

@@ -1,6 +1,7 @@
 extends "res://scripts/world_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
+signal eye_changed(first:bool)
 signal guest_parking_changed(spaces:Array)
 const Hitches:=preload("res://scripts/frame_hitches.gd")
 # Floor only. The creator's 150% heads, outfits and bone attachments stay
@@ -143,6 +144,7 @@ func _update_eye_fixtures() -> void:
 func eye_level(on:bool) -> void:
 	if eye_view==on:return
 	eye_view=on
+	eye_changed.emit(on)
 	_update_eye_fixtures()
 	scenery.preview_activity(not on)
 	if on:
@@ -173,6 +175,16 @@ static func available() -> bool:
 
 func player_camera() -> bool:
 	return playable
+
+func configure_sampling() -> void:
+	if not plan_in_street or eye_view:
+		super.configure_sampling()
+		return
+	# The plan needs an alpha channel to show the street through empty
+	# pixels. Temporal upscalers resolve an opaque player view.
+	surface.scaling_3d_mode=Viewport.SCALING_3D_MODE_BILINEAR
+	surface.scaling_3d_scale=1.
+	surface.msaa_3d=Video.antialiasing()
 
 func _camera_visibility() -> void:
 	super._camera_visibility()
@@ -965,7 +977,7 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 		return
 	frontage_hash=signature
 	if street_room and not commercial:return # Starter street parking lives in the district.
-	if not street_room:scenery.rebuild(self,site,Vector2(site_width,site_depth))
+	if not street_room and not plan_in_street:scenery.rebuild(self,site,Vector2(site_width,site_depth))
 	for previous in lot.get_children():previous.free()
 	parked.clear()
 	mounts.clear()

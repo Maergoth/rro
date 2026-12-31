@@ -1,11 +1,15 @@
 extends RefCounted
-## Borrow the loaded street's scenario. Keep the draft in local metres so
-## rotation, picking, undo and saving never depend on a world coordinate.
+## The plan and the street share a projection but keep separate depth
+## buffers. Only the walkthrough should let a neighbour occlude the draft.
 const Venue=preload("res://scripts/city_venue.gd")
 var scene
 var street_view:SubViewport
 var update_mode:int
 var previous:World3D
+var street_camera:Camera3D
+var overview:Camera3D
+var backdrop:TextureRect
+var last_update:=0
 var hidden:Array[Node3D]=[]
 var anchor:Transform3D
 var local_player:Vector3
@@ -31,11 +35,63 @@ func attach(city,editor,frame:Transform3D,street:Vector2,title:String,storey:flo
 	label=title
 	street_view=city.view
 	update_mode=street_view.render_target_update_mode
-	street_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	previous=scene.viewport_3d.find_world_3d()
-	scene.viewport_3d.own_world_3d=false
-	scene.viewport_3d.world_3d=city.district.get_world_3d()
-	suppress(city.district.sun)
+	street_camera=street_view.get_camera_3d()
+	# Reuse the hidden street's target, district and lights. Do not duplicate
+	# the neighbourhood or resize the player's full-screen buffer on entry.
+	overview=Camera3D.new()
+	overview.environment=city.district.exterior
+	overview.keep_aspect=Camera3D.KEEP_WIDTH
+	overview.cull_mask=scene.lens.cull_mask
+	street_view.add_child(overview)
+	backdrop=TextureRect.new()
+	backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	backdrop.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.show_behind_parent=true
+	backdrop.texture=street_view.get_texture()
+	scene.add_child(backdrop)
+	scene.eye_changed.connect(perspective)
+	# Garden framing and the studio toolbar can both change the lens after
+	# camera_changed. Copy its final projection before the two views draw.
+	RenderingServer.frame_pre_draw.connect(sync_plan)
+	perspective(scene.eye_view)
+
+func perspective(first:bool) -> void:
+	backdrop.visible=not first
+	scene.viewport_3d.transparent_bg=not first
+	street_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	if first:
+		street_camera.make_current()
+		scene.viewport_3d.own_world_3d=false
+		scene.viewport_3d.world_3d=street_view.find_world_3d()
+	else:
+		if scene.viewport_3d.find_world_3d()!=previous:scene.viewport_3d.world_3d=previous
+		overview.make_current()
+		last_update=0
+		sync_plan()
+	scene.refresh_quality()
+
+func sync_plan() -> void:
+	if not is_instance_valid(backdrop) or not backdrop.is_visible_in_tree() or not is_instance_valid(overview):return
+	var lens:Camera3D=scene.lens
+	if lens.projection!=Camera3D.PROJECTION_ORTHOGONAL or scene.size.x<1 or scene.size.y<1:return
+	# Cover the plan with a centred crop. Match the actual rounded render
+	# targets before stretching both layers to the UI rectangle.
+	var draft:=Vector2(scene.viewport_3d.size).max(Vector2.ONE)
+	var street:=Vector2(street_view.size).max(Vector2.ONE)
+	var scale:=street.aspect()/draft.aspect()
+	backdrop.size=scene.size*Vector2(maxf(1.,scale),maxf(1.,1./scale))
+	backdrop.position=(scene.size-backdrop.size)*.5
+	var width:=lens.size*maxf(1.,scale)
+	var now:=Time.get_ticks_msec()
+	# Track camera input every frame. Between edits keep walkers and traffic
+	# moving without rendering a second full city at the display refresh rate.
+	if last_update and now-last_update<33 and overview.global_transform==lens.global_transform \
+			and is_equal_approx(overview.size,width) and overview.far==lens.far:return
+	overview.global_transform=lens.global_transform
+	overview.set_orthogonal(width,lens.near,lens.far)
+	street_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	last_update=now
 
 func home(city,editor,draft) -> void:
 	var lot:Dictionary=city.owned
@@ -55,13 +111,13 @@ func home(city,editor,draft) -> void:
 			if is_instance_valid(floor_view):suppress(floor_view.room)
 	attach(city,editor,frame,Venue.point(lot.entrance),lot.get("address","Street"),preload("res://scripts/home_facade.gd").STOREY)
 
-func restaurant(city,editor,title:String) -> void:
+func restaurant(city,editor,title:String,span:Vector2) -> void:
 	var district=city.district
 	for walk:Dictionary in district.project.walks:
 		if walk.restaurantId!=city.studio_site:continue
 		var normal:=Venue.point(walk.access.doorNormal)
 		var doorstep:Vector2=Venue.point(walk.access.path[-1])-normal*Venue.DOOR_INSET
-		var frame:=Venue.mount(Vector2(editor.map_size.x*.5,editor.map_size.y),normal,doorstep,Rect2())
+		var frame:=Venue.mount(Vector2(span.x*.5,span.y),normal,doorstep,Rect2())
 		frame.origin.y=city.service.sites[city.studio_site].level+.045
 		if district.trip.restaurantId==city.studio_site:
 			if is_instance_valid(district.dining):
@@ -77,13 +133,19 @@ func set_level(level:int) -> void:
 	scene.refresh_camera()
 
 func release() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(sync_plan):RenderingServer.frame_pre_draw.disconnect(sync_plan)
 	for node in hidden:
 		if is_instance_valid(node):node.show()
 	hidden.clear()
+	if is_instance_valid(street_camera) and street_camera.is_inside_tree():street_camera.make_current()
+	if is_instance_valid(overview):overview.queue_free()
+	if is_instance_valid(backdrop):backdrop.queue_free()
 	if is_instance_valid(street_view):street_view.render_target_update_mode=update_mode
 	if is_instance_valid(scene) and is_instance_valid(scene.viewport_3d):
+		scene.eye_changed.disconnect(perspective)
 		scene.plan_in_street=false
-		scene.viewport_3d.world_3d=previous
+		scene.viewport_3d.transparent_bg=false
+		if scene.eye_view:scene.viewport_3d.world_3d=previous
 	previous=null
 	scene=null
 

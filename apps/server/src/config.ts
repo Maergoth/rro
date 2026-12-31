@@ -2,6 +2,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ServerConfig } from "./types.js";
 
+// The launcher can update while the world continues to run its previous
+// package. Identify the server's own stamp, independently of the save path.
+export function worldBuild(stamp = new URL("../rro-release.json", import.meta.url)): string | null {
+  try {
+    const version = JSON.parse(readFileSync(stamp, "utf8")).version;
+    if (typeof version !== "string") return null;
+    return /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?\+build\.(\d+\.\d+)$/i.exec(version)?.[1] ?? null;
+  } catch {
+    // Source checkouts and older packages have no release stamp.
+    return null;
+  }
+}
+
 const defaults: ServerConfig = {
   host: "127.0.0.1",
   port: 8788,

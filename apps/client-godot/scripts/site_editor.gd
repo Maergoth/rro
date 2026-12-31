@@ -191,10 +191,10 @@ func rebuild_projection() -> void:
 		var start:=Vector2(w.x,w.y)+Vector2(int(w.edge=="east"),int(w.edge=="south"))
 		if (axis==Vector2.RIGHT and start.y>0 and start.y<plan.height) or (axis==Vector2.DOWN and start.x>0 and start.x<plan.width):
 			dividers.append([start,start+axis,w.openingType in ["door","service-door","arch"]])
+	if ground_city and not surroundings.scene:
+		surroundings.restaurant(ground_city,iso,venue_name,Vector2(plan.width,plan.height)*.5)
 	iso.update_snapshot({"layout":plan,"restaurant":{"name":venue_name,"frontage":plan.frontage}})
-	if ground_city:
-		if not surroundings.scene:surroundings.restaurant(ground_city,iso,venue_name)
-		surroundings.set_level(draft.level)
+	if ground_city:surroundings.set_level(draft.level)
 	if iso.eye_view:walk.rebuild(self)
 	frame()
 	queue_redraw()
@@ -551,7 +551,7 @@ func silhouette(node: Node3D,span: Vector3,color: Color) -> void:
 			for c in [-.5,.5]:
 				var local:=span*Vector3(a,b,c)
 				if b==0.:local.y=float(node.get_meta("hanging_bottom",0.))-float(node.get_meta("base_height",0.))
-				points.append(at(node.to_global(local)))
+				points.append(at(iso.room.to_local(node.to_global(local))))
 	var hull:=Geometry2D.convex_hull(points)
 	if hull.size()>3:
 		hull.resize(hull.size()-1)
@@ -1263,7 +1263,7 @@ func _draw() -> void:
 		if drag.sku in BAR_PARTS:
 			var labels:=["Mix","Pickup"] if drag.sku=="bar-well" else ["Serve","Guests"]
 			for side in [1,-1]:
-				var p:=at(ghost.to_global(Vector3(0,.03,.82*side)))
+				var p:=at(iso.room.to_local(ghost.to_global(Vector3(0,.03,.82*side))))
 				var color:=MINT if side==1 else GOLD
 				box(Rect2(p-Vector2(35,13),Vector2(70,26)),INK,7,color)
 				text_at(p,labels[0 if side==1 else 1],14,color,68.)

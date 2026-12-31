@@ -1,4 +1,5 @@
 import {employerClosure,employmentDetails} from "./npc-jobs.js";
+import { worldBuild } from "./config.js";
 import {hiringStatus,quitJob,withdrawApplications} from "./job-market.js";
 import {houseDispensers} from "./bar-access.js";
 import { generatePlots } from "./plots.js";
@@ -228,6 +229,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
   const parlor=new Parlor(db,registry.startingCashCents);
+  const build = worldBuild();
   const localPlayers=new LocalPlayers(db,live);
   const notices=new WorldNotices(live,localControl?.shutdown);
   return createServer(async (req, res) => {
@@ -238,7 +240,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       const url = new URL(req.url ?? "/", "http://local.rro");
       const method = req.method ?? "GET";
       live.updateCalendar();
-      if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, protocol: registry.manifest.protocol, schemaVersion: registry.manifest.schemaVersion, contentHash: registry.manifest.contentHash, uptimeSeconds: Math.floor(process.uptime()) });
+      if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, build, protocol: registry.manifest.protocol, schemaVersion: registry.manifest.schemaVersion, contentHash: registry.manifest.contentHash, uptimeSeconds: Math.floor(process.uptime()) });
       if (url.pathname.startsWith("/v1/local-admin/")) {
         const remote = String(req.socket.remoteAddress ?? "");
         const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";

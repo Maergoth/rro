@@ -32,22 +32,68 @@ class Client:
 		if not sound.get_parent():add_child(sound)
 		theme=make_theme()
 
-# Guests can occupy the curb directly opposite the host. Choose a free
-# crossing along that curb. Every step still uses player and moving-car collision.
-func check_builder(city,view,surroundings) -> void:
-	assert(view.viewport_3d.find_world_3d()==city.district.get_world_3d())
-	assert(city.view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+func check_builder(city,editor,view) -> void:
+	var surroundings=editor.surroundings
+	var plan:World3D=view.viewport_3d.find_world_3d()
+	var street:World3D=city.district.get_world_3d()
+	assert(plan!=street and view.viewport_3d.transparent_bg)
+	assert(view.scenery.get_child_count()==0,"A second neighbourhood overlaps the street.")
+	assert(surroundings.backdrop.show_behind_parent and surroundings.backdrop.get_parent()==view)
+	assert(surroundings.backdrop.mouse_filter==Control.MOUSE_FILTER_IGNORE)
+	assert(surroundings.backdrop.texture==city.view.get_texture())
 	var local:Vector3=surroundings.local_player
 	var point:Vector3=view.room.to_global(local)
 	assert(Vector2(point.x,point.z).distance_to(city.player)<.01)
 	var angle:float=view.angle
-	for rotation in [0.,PI*.5]:
+	var pan:Vector3=view.pan
+	var zoom:float=view.zoom
+	var level:int=editor.draft.level
+	var extent:Vector2=view.map_size.max(Vector2(view.site_width,view.site_depth))
+	var peak:=0.
+	for rotation in [0.,PI*.5,PI,PI*1.5]:
 		view.angle=angle+rotation
+		view.pan=pan+Vector3(1.5,0.,-1.)
+		view.zoom=zoom*.87
+		surroundings.set_level(level+1 if rotation>=PI else level)
 		view.refresh_camera()
-		assert(view.on_floor(view.project_to_floor(local)).distance_to(local)<.02)
+		surroundings.sync_plan()
+		var camera:Camera3D=city.view.get_camera_3d()
+		assert(camera==surroundings.overview and camera.projection==Camera3D.PROJECTION_ORTHOGONAL)
+		var viewport:=Vector2(city.view.size)
+		var background:TextureRect=surroundings.backdrop
+		assert(background.get_rect().encloses(Rect2(Vector2.ZERO,view.size)))
+		# Compare the actual cropped street with the editor's input mapping,
+		# including the front corners behind the Harbor Light towers.
+		for p in [local,Vector3.ZERO,Vector3(extent.x,0,0),Vector3(0,0,extent.y),Vector3(extent.x,0,extent.y)]:
+			var screen:Vector2=view.project_to_floor(p)
+			assert(view.on_floor(screen).distance_to(p)<.02)
+			var uv:=camera.unproject_position(view.room.to_global(p))/viewport
+			var error:float=screen.distance_to(background.position+uv*background.size)
+			assert(error<.25,"Street and plan differ by %f px"%error)
+			peak=maxf(peak,error)
+		if editor==game.current_site:
+			editor.rebuild_pins()
+			for pin in editor.pins:
+				if pin.slot!="space":continue
+				var hit:Dictionary=editor.hit_at(pin.point)
+				assert(hit.get("slot")=="space" and hit.ref==pin.ref)
 	view.angle=angle
-	view.refresh_camera()
+	view.pan=pan
+	view.zoom=zoom
+	surroundings.set_level(level)
+	editor.toggle_view()
+	assert(view.eye_view and not view.viewport_3d.transparent_bg and not surroundings.backdrop.visible)
+	assert(city.view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+	assert(view.viewport_3d.find_world_3d()==street and city.view.get_camera_3d()==city.camera)
+	assert(view.viewport_3d.get_camera_3d()==view.lens)
+	editor.toggle_view()
+	surroundings.sync_plan()
+	assert(not view.eye_view and view.viewport_3d.find_world_3d()==plan and surroundings.backdrop.visible)
+	assert(view.on_floor(view.project_to_floor(local)).distance_to(local)<.02)
+	print("Builder projection maximum error ",peak," px")
 
+# Guests can occupy the curb directly opposite the host. Choose a free
+# crossing along that curb. Every step still uses player and moving-car collision.
 func crossing_offset(city,door:Vector2) -> Vector2:
 	var front:Vector2=city.district.front
 	for d in 25:
@@ -615,7 +661,16 @@ func check_studio(city,id:String) -> void:
 	var editor=game.current_site
 	while editor.pending:await process_frame
 	assert(editor.plan and editor.tiles[address]==tile.surfaceId)
-	check_builder(city,editor.iso,editor.surroundings)
+	check_builder(city,editor,editor.iso)
+	assert(editor.plan.parking.size()>0)
+	var before:Transform3D=editor.iso.room.transform
+	editor.pick_tool("add-storey","")
+	assert(editor.draft.level>0 and not editor.plan.parking)
+	assert(is_equal_approx(editor.iso.room.position.y,before.origin.y+editor.draft.level*editor.surroundings.rise))
+	editor.surroundings.sync_plan()
+	assert(city.view.get_camera_3d().global_transform.is_equal_approx(editor.iso.lens.global_transform))
+	editor.history(false)
+	assert(not editor.draft.dirty() and editor.iso.room.transform.is_equal_approx(before))
 	editor.apply_edit("floor",{"surfaceId":"ink-checker","area":{"x":address.x,"y":address.y,"width":1,"height":1}})
 	assert(editor.draft.dirty() and editor.tiles[address]=="ink-checker")
 	game.navigate_back()
@@ -626,6 +681,7 @@ func check_studio(city,id:String) -> void:
 	game.navigate_back()
 	while city.studio_site or city.service.refresh_id:await process_frame
 	assert(game.city==city and city.visible and city.district==survey and city.camera==camera)
+	assert(city.view.get_camera_3d()==camera and city.view.render_target_update_mode==SubViewport.UPDATE_WHEN_VISIBLE)
 	assert(city.player==position_before and city.journey==journey and not city.busy)
 	assert(survey.dining!=old_room and survey.trip.restaurantId==id)
 	assert(survey.trip.room.layout.cells.any(func(c):return Vector2i(c.x,c.y)==address and c.surfaceId=="ink-checker"))
@@ -1497,13 +1553,14 @@ func run() -> void:
 	while city.pending:await process_frame
 	var editor=city.builder
 	assert(editor and editor.building and editor.draft.state.home.parcel.lot==lot.lot)
-	check_builder(city,editor.view,editor.surroundings)
+	check_builder(city,editor,editor.view)
 	editor.draft.repaint(Rect2i(0,0,1,1),"ink-checker")
 	editor.refresh()
 	editor.save()
 	while is_instance_valid(city.builder) and city.builder.pending:await process_frame
 	assert(not is_instance_valid(city.builder),"Save should return to the same street.")
 	assert(city.district==street and city.canvas.visible)
+	assert(city.view.get_camera_3d()==city.camera and city.view.render_target_update_mode==SubViewport.UPDATE_WHEN_VISIBLE)
 	while city.reporting:await process_frame
 	print("Bought and edited ",lot.address)
 	key(KEY_ESCAPE)

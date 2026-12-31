@@ -110,7 +110,9 @@ Check local health on the configured port. The default address is
 http://127.0.0.1:8788/health
 ```
 
-A healthy response contains `ok: true`, protocol `rro.v1`, schema version, content hash and uptime. For the standalone ZIP, use this startup checklist.
+A healthy response contains `ok: true`, protocol `rro.v1`, schema version, content hash and uptime. Windows packages built after 46.1 also return the running world's `build` number. The server reads it once from its own release stamp at startup. Source runs and unreadable stamps report `null`. Earlier releases omit this field. A content hash can stay the same across different builds.
+
+For the standalone ZIP, use this startup checklist.
 
 1. Confirm the ZIP was fully extracted.
 2. Check for `runtime\node.exe`, `app\server\index.js`, `packages\game-data` and `config\server.v1.json`.

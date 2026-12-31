@@ -941,7 +941,7 @@ func perspective(first:bool) -> void:
 		_clear_landing()
 		leave_stairs()
 	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first,false,through_stairs)
-	if first and not live_address and not scenery.get_child_count():
+	if first and not live_address and not plan_in_street and not scenery.get_child_count():
 		load_supplies()
 		scenery.rebuild(self,{"id":draft.state.home.listingId},map_size)
 		scenery.illuminate(weather)

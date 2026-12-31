@@ -69,7 +69,7 @@ func _covered(origin:Vector3,view,speaker:Node3D=null) -> bool:
 		if actor==speaker:continue
 		if actor!=target and _blocks(actor,origin,TORSO):return true
 		if _blocks(actor,origin,ARMS):return true
-	if view.serving_trays.covers_face(origin,hit):return true
+	if view.serving_trays.covers_face(origin,hit,view):return true
 	# Keep tables below seated faces clear. Use individual mesh bounds so a
 	# chair, moved table or worktop follows its actual rendered transform.
 	if room_key!=view.map_hash or models!=view.placed.size():

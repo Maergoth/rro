@@ -1534,6 +1534,44 @@ func run() -> void:
 func aim_face(actor,from:Vector2,local:=Vector3(0.,1.615,.12)) -> void:
 	aim({"point":hud.face_name.head_pose(actor)*local},from)
 
+func check_passing_tray(actor,who:String,from:Vector2,carrier:Dictionary,stock:String) -> void:
+	var view=room.iso
+	aim_face(actor,from)
+	var hint=hud.face_name
+	assert(hint.visible and hint.text==who)
+	assert(Rect2(Vector2.ZERO,hud.size).encloses(hint.get_global_rect()))
+	var middle:Vector3=view.lens.global_position.lerp(hint.hit,.5)
+	var pixel:Vector2=view.size*.5
+	var previous=carrier.get("serving")
+	var tray:MeshInstance3D=view.serving_trays.make_load(view.dressing,{},{
+		"traySize":stock,"drinkOnly":true,"drinks":[{"id":"water"}]})
+	carrier.serving=tray
+	# Move the actual meshes across a stationary sight line. Clear space
+	# beside the glass and an item behind the diner must not hide a name.
+	tray.global_position=middle+Vector3.LEFT*.4
+	hint.track(room,pixel)
+	assert(hint.visible and hint.text==who)
+	tray.global_position=middle-tray.get_aabb().get_center()
+	hint.track(room,pixel)
+	assert(not hint.visible,"Name visible through a carried tray")
+	tray.position.x+=.8
+	hint.track(room,pixel)
+	assert(hint.visible and hint.text==who)
+	var glass:MeshInstance3D=tray.get_child(0)
+	tray.global_position=middle-glass.transform*glass.get_aabb().get_center()
+	hint.track(room,pixel)
+	assert(not hint.visible,"Name visible through a carried glass")
+	glass.hide()
+	hint.track(room,pixel)
+	assert(hint.visible and hint.text==who)
+	glass.show()
+	tray.global_position=hint.hit+view.lens.global_basis.z*-.5
+	hint.track(room,pixel)
+	assert(hint.visible and hint.text==who)
+	if previous:carrier.serving=previous
+	else:carrier.erase("serving")
+	tray.free()
+
 func check_faces(data:Dictionary) -> void:
 	# Freeze only the world animation for repeatable head turns and occlusion.
 	var view=room.iso
@@ -1644,7 +1682,10 @@ func check_faces(data:Dictionary) -> void:
 			root.size=area
 			for i in 3:await process_frame
 			assert(hud.size==Vector2(area))
-			aim_face(diner,from)
+			diner.hide()
+			check_passing_tray(staff,slot.npc.name,from,view.coworkers.crew[slot.id],"large")
+			diner.show()
+			check_passing_tray(diner,named.display_name,from,view.actors[room.local_id],"small")
 			assert(hud.face_name.visible and hud.face_name.text==named.display_name)
 			assert(hud.face_name.get_theme_font_size("font_size")== (16 if area.x==800 else 32))
 			assert(Rect2(Vector2.ZERO,hud.size).encloses(hud.face_name.get_global_rect()))
@@ -1653,7 +1694,7 @@ func check_faces(data:Dictionary) -> void:
 		root.size=previous
 		for i in 3:await process_frame
 		aim_face(diner,from)
-		print("Verified guest names and restroom controls at 800 × 450 and 3840 × 2160.")
+		print("Verified guest and crew names behind moving trays and restroom controls at 800 × 450 and 3840 × 2160.")
 	if DisplayServer.get_name()!="headless":await capture("customer-face")
 	# A player at the same position should be identified by the public name
 	# the shift already exposes, whichever seat or role they have.

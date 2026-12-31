@@ -210,23 +210,40 @@ func _rack(model:Node3D,fountain:bool) -> Dictionary:
 	var bounds:=AABB(Vector3(-radius,-.041,-radius),Vector3(radius*2.,.14,radius+.26))
 	return {"node":rack,"bounds":bounds,"stock":size,"key":0,"trays":nest,"pile":trays}
 
-# The nested trays render as a MultiMesh above the shelf. Trace their round
-# silhouette separately from the larger rectangular pickup target and sign.
-# The dimensions come from the original layout, without GPU readback.
-func covers_face(origin:Vector3,hit:Vector3) -> bool:
+# The stack, tray and individual dishes have separate round silhouettes.
+# Test in each object's own space so a moving or scaled load leaves the
+# empty corners and gaps between glasses clear.
+static func _round_hit(node:Node3D,bounds:AABB,origin:Vector3,hit:Vector3) -> bool:
+	var local:=node.global_transform.affine_inverse()
+	var start:=local*origin
+	var end:=local*hit
+	if not bounds.has_volume() or bounds.intersects_segment(start,end)==null:return false
+	var center:=bounds.get_center()
+	start=(start-center)/bounds.size
+	end=(end-center)/bounds.size
+	# Geometry3D cylinders stand along Z. The dishes stand along Y.
+	return not Geometry3D.segment_intersects_cylinder(Vector3(start.x,start.z,start.y),
+		Vector3(end.x,end.z,end.y),1.,.5).is_empty()
+
+static func _load_hit(tray:MeshInstance3D,origin:Vector3,hit:Vector3) -> bool:
+	if not tray.is_visible_in_tree() or not tray.has_meta("size"):return false
+	# A hand-held glass has the same contents but no platter underneath.
+	if tray.mesh and _round_hit(tray,tray.get_aabb(),origin,hit):return true
+	for item in tray.get_children():
+		if item is MeshInstance3D and item.visible and item.mesh and _round_hit(item,item.get_aabb(),origin,hit):return true
+	return false
+
+func covers_face(origin:Vector3,hit:Vector3,view) -> bool:
+	# An outstretched tray can cross the ray while the carrier's whole body
+	# is to one side. Use the live load even after a handoff or reparent.
+	for workers:Dictionary in [view.coworkers.crew,view.actors]:
+		for id in workers:
+			var tray=workers[id].get("serving")
+			if is_instance_valid(tray) and _load_hit(tray,origin,hit):return true
 	for stack:Dictionary in stacks.values():
+		if is_instance_valid(stack.get("loaded")) and _load_hit(stack.loaded,origin,hit):return true
 		if not is_instance_valid(stack.trays) or not stack.trays.is_visible_in_tree():continue
-		var pile:AABB=stack.pile
-		var start:Vector3=stack.trays.to_local(origin)
-		var end:Vector3=stack.trays.to_local(hit)
-		if pile.intersects_segment(start,end)==null:continue
-		var center:=pile.get_center()
-		start-=center
-		end-=center
-		# Geometry3D cylinders stand along Z, the stack stands along Y.
-		var crossing:=Geometry3D.segment_intersects_cylinder(Vector3(start.x,start.z,start.y),
-			Vector3(end.x,end.z,end.y),pile.size.y,radius_for(stack.stock))
-		if not crossing.is_empty():return true
+		if _round_hit(stack.trays,stack.pile,origin,hit):return true
 	return false
 
 func sync_stacks(view,data:Dictionary,trays:Dictionary) -> void:
