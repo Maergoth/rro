@@ -1,6 +1,6 @@
 import {businessLots,seed} from "./district-lots.js";
 import {businessWalk,getCity} from "./city-world.js";
-import {cityCarGround,streetParking} from "./city-ground.js";
+import {blocksFrontage,cityCarGround,occupiedCurbs,streetParking} from "./city-ground.js";
 import {cityDrivers} from "./city-presence.js";
 import {ensureCityPresence,nearbyCars} from "./city-presence-store.js";
 import {prepareOnce} from "./statements.js";
@@ -14,7 +14,7 @@ type Space={x:number,z:number,yaw:number};
 type Car=Space&{vehicle:string;bayIndex?:number};
 type Stop=Car&{id:string,paintSeed:number};
 type Visit={cell:number,restaurant_id:string,id:string,size:number};
-type Allocation={at:number,stops:Map<string,{venue:string,pose:Stop}>,privateStamp?:string};
+type Allocation={at:number,stops:Map<string,{venue:string,pose:Stop;curb?:boolean}>,privateStamp?:string};
 const views=new WeakMap<Database,Map<string,Allocation>>();
 const models=["puddlejumper-city-car","riviera-open-speedster","boardwalk-surf-wagon",
   "switchback-rally-hatch","highpass-trail-suv","comet-electric-fastback","stardust-finned-cruiser"];
@@ -70,21 +70,14 @@ export function privateSpaces(db:Database,walk:Walk,id:string){
   return result;
 }
 
-function options(walk:Walk,key:number,region:string,own:ReturnType<typeof privateSpaces>){
-  const {path}=walk.access,[x,z]=path.at(-1)!;
-  const bays=cityCourt(walk),spots:Car[]=[];
+function* options(walk:Walk,key:number,own:ReturnType<typeof privateSpaces>,curbs:()=>Space[]):Generator<Car&{curb?:boolean}>{
   const trim="-0"+((key>>>12)%6);
-  const side=/^(gb|jp)-/.test(region)?-1:1;
-  const curb=()=>{
-    for(const space of streetParking(getCity(region),{x,z},side,42))
-      spots.push({...space,vehicle:models[(key>>>7)%2]+trim});
-  };
-  for(let i=0;i<own.length;i++)spots.push({...own[(key+i)%own.length]!,vehicle:models[(key>>>5)%models.length]+trim});
-  const first=(key>>>9)%3===0;
-  if(first)curb();
-  for(let i=0;i<6;i++)spots.push({...bays[(key+i)%6]!,vehicle:models[(key>>>5)%models.length]+trim});
-  if(!first)curb();
-  return spots;
+  const vehicle=models[(key>>>5)%models.length]+trim;
+  for(let i=0;i<own.length;i++)yield {...own[(key+i)%own.length]!,vehicle};
+  // Don't search the street unless the restaurant and public lot are full.
+  const bays=cityCourt(walk);
+  for(let i=0;i<bays.length;i++)yield {...bays[(key+i)%bays.length]!,vehicle};
+  for(const space of curbs())yield {...space,curb:true,vehicle:models[(key>>>7)%2]+trim};
 }
 
 function allocation(db:Database,region:string,now:number,refresh=false){
@@ -97,7 +90,19 @@ function allocation(db:Database,region:string,now:number,refresh=false){
   const stops:Allocation["stops"]=new Map();
   if(visits.length){
     ensureCityPresence(db);
-    const city=getCity(region);
+    const city=getCity(region),byVenue=new Map<number,Space[]>();
+    let fronts:ReturnType<typeof occupiedCurbs>|undefined;
+    function curbSpaces(walk:Walk){
+      const cell=walk.venue.cell;
+      let spaces=byVenue.get(cell);
+      if(!spaces){
+        const [x,z]=walk.access.path.at(-1)!;
+        spaces=streetParking(city,{x,z},side,65,true,fronts??=occupiedCurbs(db,city));
+        byVenue.set(cell,spaces);
+      }
+      return spaces;
+    }
+    const side=/^(gb|jp)-/.test(region)?-1:1;
     const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)!.capacity);
     const lots=businessLots(region,capacity);
     // Keep existing occupants in their spaces when a neighbouring table
@@ -120,6 +125,8 @@ function allocation(db:Database,region:string,now:number,refresh=false){
       if(!stop||stop.venue!==v.restaurant_id)continue;
       if(stop.pose.bayIndex!==undefined&&!reserved.get(v.restaurant_id)?.some(b=>
         b.bayIndex===stop.pose.bayIndex&&b.x===stop.pose.x&&b.z===stop.pose.z&&b.yaw===stop.pose.yaw))continue;
+      // A new tenancy invalidates only curb spaces on that frontage.
+      if(stop.curb&&blocksFrontage(fronts??=occupiedCurbs(db,city),stop.pose.x,stop.pose.z,side*Math.cos(stop.pose.yaw),-side*Math.sin(stop.pose.yaw)))continue;
       const body=vehicleAt(stop.pose,stop.pose.vehicle);
       if(occupied.some(car=>overlaps(car,body)))continue;
       occupied.push(body);
@@ -132,13 +139,13 @@ function allocation(db:Database,region:string,now:number,refresh=false){
       const lot=lots[v.cell];
       if(stops.has(v.id)||lot===undefined)continue;
       const walk=businessWalk(region,v.cell,lot),key=seed(v.id);
-      for(const spot of options(walk,key,region,reserved.get(v.restaurant_id)??[])){
+      for(const {curb,...spot} of options(walk,key,reserved.get(v.restaurant_id)??[],()=>curbSpaces(walk))){
         const body=vehicleAt(spot,spot.vehicle);
         if(occupied.some(car=>overlaps(car,body)))continue;
         try{cityCarGround(city,body,true);}
         catch(error){if(error instanceof ApiError)continue;throw error;}
         occupied.push(body);
-        stops.set(v.id,{venue:v.restaurant_id,pose:{...spot,id:"diner/"+key+"/park",paintSeed:1+(key>>>8)%65535}});
+        stops.set(v.id,{venue:v.restaurant_id,...(curb?{curb}:{}),pose:{...spot,id:"diner/"+key+"/park",paintSeed:1+(key>>>8)%65535}});
         break;
       }
     }

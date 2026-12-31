@@ -1,6 +1,7 @@
-import type {getCity} from "./city-world.js";
+import {cityLot,type getCity} from "./city-world.js";
 import {overlaps,type Body} from "./vehicle-geometry.js";
-import {ApiError} from "./types.js";
+import {prepareOnce} from "./statements.js";
+import {ApiError,type Database} from "./types.js";
 
 type City=ReturnType<typeof getCity>;
 type Point={x:number,z:number};
@@ -9,7 +10,7 @@ type Bank={polygon:number;a:Pair;b:Pair};
 type Segment={a:Pair;b:Pair;rank:number;bridge:number;junctionA:boolean;junctionB:boolean};
 type Approach={start:Pair;end:Pair;clearance:number};
 const bin=(n:number)=>Math.floor(n/64);
-const indices=new WeakMap<City,{roads:Map<number,Segment[]>;banks:Map<number,Bank[]>;approaches:Approach[]}>();
+const indices=new WeakMap<City,{roads:Map<number,Segment[]>;banks:Map<number,Bank[]>;approaches:Map<number,Approach[]>}>();
 function push<T>(map:Map<number,T[]>,key:number,item:T){
   const bucket=map.get(key);
   if(bucket)bucket.push(item);
@@ -64,7 +65,21 @@ function survey(city:City){
     const curb=(d:number):Pair=>[x+dx*d-dz*5.8,z+dz*d+dx*5.8];
     approaches.push({start:curb(-26),end:curb(26),clearance:4.5});
   }
-  const index={roads,banks,approaches};
+  // A row of automatic curb placements cannot close a residential
+  // driveway. HomeFacade's garage axis is eight metres from lot centre.
+  for(const lot of city.ordinary??[]){
+    if(lot.model!=="house"||lot.lateral||lot.width<21.1||lot.hasGarage===false)continue;
+    const mid=lot.x+lot.width*.5;
+    const x=mid+(((mid%40+40)%40)<20?8:-8);
+    approaches.push({start:[x,lot.road-lot.facing*10],end:[x,lot.road],clearance:4.9});
+  }
+  const cuts=new Map<number,Approach[]>();
+  for(const cut of approaches){
+    const {start:[u,v],end:[x,z],clearance:c}=cut;
+    for(let row=bin(Math.min(z,v)-c);row<=bin(Math.max(z,v)+c);row++)
+      for(let col=bin(Math.min(x,u)-c);col<=bin(Math.max(x,u)+c);col++)push(cuts,col+row*256,cut);
+  }
+  const index={roads,banks,approaches:cuts};
   indices.set(city,index);
   return index;
 }
@@ -84,20 +99,71 @@ function* near(city:City,p:Point,reach:number){
     }
 }
 
+// Never use the space between the two mapped halves of a boulevard.
+// Include the width of the bay and the parts of a side road at either end.
+function clearBay(city:City,owner:Segment,p:Point){
+  for(const edge of near(city,p,9)){
+    if(edge===owner)continue;
+    const {a,b}=edge,dx=b[0]-a[0],dz=b[1]-a[1];
+    const t=Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.z-a[1])*dz)/(dx*dx+dz*dz||1)));
+    if((p.x-a[0]-t*dx)**2+(p.z-a[1]-t*dz)**2<81)return false;
+  }
+  return true;
+}
+
+type Frontage={lateral:boolean;facing:number;first:number;last:number;edge:number;reach:number};
+const inhabited=prepareOnce("SELECT DISTINCT lot FROM residential_sites WHERE region_id=? AND lot>=100000");
+const businesses=prepareOnce("SELECT cell FROM district_sites WHERE region_id=?");
+
+// Use deeds, leases and claimed business sites, even when nobody is online.
+// Build this small list once for an allocation, never in the static survey:
+// ownership can change without the map revision changing.
+export function occupiedCurbs(db:Database,city:City){
+  const fronts:Frontage[]=[];
+  function protect(site:City["pads"][number]&{lateral?:boolean;side?:string}){
+    const lateral=site.lateral||site.side==="east"||site.side==="west";
+    const first=lateral?site.z:site.x,breadth=lateral?site.depth:site.width;
+    const start=lateral?site.x:site.z,depth=lateral?site.width:site.depth;
+    const road=site.entrance[lateral?0:1];
+    const facing=road>start+depth/2?1:-1,edge=start+(facing>0?depth:0);
+    // Include both bumpers, and allow for the road sloping past the facade.
+    fronts.push({lateral,facing,first:first-3,last:first+breadth+3,edge,reach:Math.abs(road-edge)+5});
+  }
+  for(const row of inhabited(db).all(city.region))protect(cityLot(city.region,Number(row.lot)));
+  for(const row of businesses(db).all(city.region)){
+    const pad=city.pads[Number(row.cell)];
+    if(pad)protect(pad);
+  }
+  return fronts;
+}
+
+// The bay's outward vector points away from the centre line. Do not ban
+// the far curb, even on a diagonal road or beside a very wide estate.
+export function blocksFrontage(fronts:Frontage[],x:number,z:number,outX:number,outZ:number){
+  return fronts.some(f=>{
+    if((f.lateral?outX:outZ)*f.facing>-.5)return false;
+    const along=f.lateral?z:x,away=((f.lateral?x:z)-f.edge)*f.facing;
+    return along>=f.first&&along<=f.last&&away>=-3&&away<=f.reach;
+  });
+}
+
 // Parallel parking lines follow each segment's bearing. Stay away from
 // short bends and junctions. The caller tests the entire vehicle as well.
-export function streetParking(city:City,p:Point,side:number,range=65){
+export function streetParking(city:City,p:Point,side:number,range=65,bothCurbs=false,fronts:Frontage[]=[]){
   const spots:(Point&{yaw:number})[]=[];
   const {approaches}=survey(city);
-  for(const {a,b,rank,bridge,junctionA,junctionB} of new Set(near(city,p,range))){
+  for(const road of new Set(near(city,p,range+6))){
+    const {a,b,rank,bridge,junctionA,junctionB}=road;
     if(bridge||rank>=5)continue;
     const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
     const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
-    const flank=(p.z-a[1])*dx-(p.x-a[0])*dz<0?-1:1;
+    const closest=(p.z-a[1])*dx-(p.x-a[0])*dz<0?-1:1;
     // Reserve painted crossings and any replacement at a public entrance.
     // This only guides automatic placement. Player parking uses cityCarGround.
     const crossings:number[]=[];
-    if(length>=31){
+    if(junctionA!==junctionB&&length>=18)crossings.push(junctionA?13:length-13);
+    else if(junctionA&&junctionB&&length>=26&&length<31)crossings.push(length*.5);
+    else if(length>=31){
       if(junctionA)crossings.push(13);
       if(junctionB)crossings.push(length-13);
       if(!junctionA&&!junctionB&&length>48)crossings.push(length*.5);
@@ -109,9 +175,12 @@ export function streetParking(city:City,p:Point,side:number,range=65){
     }
     for(let d=11;d<=length-11;d+=6.4){
       if(crossings.some(mark=>Math.abs(d-mark)<4.8))continue;
-      const x=a[0]+d*dx-5.8*flank*dz,z=a[1]+d*dz+5.8*flank*dx;
-      if(Math.hypot(x-p.x,z-p.z)<=range&&!approaches.some(cut=>acrossDriveway(x,z,cut)))
-        spots.push({x,z,yaw:Math.atan2(-side*flank*dx,-side*flank*dz)});
+      for(const flank of bothCurbs?[closest,-closest]:[closest]){
+        const x=a[0]+d*dx-5.8*flank*dz,z=a[1]+d*dz+5.8*flank*dx;
+        if(Math.hypot(x-p.x,z-p.z)>range||blocksFrontage(fronts,x,z,-dz*flank,dx*flank))continue;
+        if(!approaches.get(bin(x)+bin(z)*256)?.some(cut=>acrossDriveway(x,z,cut))&&clearBay(city,road,{x,z}))
+          spots.push({x,z,yaw:Math.atan2(-side*flank*dx,-side*flank*dz)});
+      }
     }
   }
   const distance=(q:Point)=>Math.hypot(p.x-q.x,p.z-q.z);

@@ -178,6 +178,78 @@ func edges_near(p:Vector2,radius:float) -> Array[int]:
 				if p.distance_squared_to(point)<=radius*radius:result.append(id)
 	return result
 
+# Match occupiedCurbs in city-ground.ts. Use the live property roster,
+# including private apartments, without referring to player identities.
+static func occupied_curbs(city) -> Array[Dictionary]:
+	var fronts:Array[Dictionary]=[]
+	var seen:={}
+	for home:Dictionary in city.homes:
+		var lot:=int(home.lot)
+		if not seen.has(lot) and city.parcels.has(lot):
+			seen[lot]=true
+			fronts.append(city.parcels[lot])
+	var project:Dictionary=city.district.project
+	for walk:Dictionary in project.walks:
+		if not walk.get("restaurantId"):continue
+		var cell:=int(walk.venue.cell)
+		if cell>=0 and cell<project.pads.size():fronts.append(project.pads[cell])
+	# Clinics, dealers and Relay share a 54 m service frontage, even
+	# where a narrow driveway only occupies one end of the pad.
+	for site:Dictionary in project.get("facilities",[]):
+		fronts.append({"x":site.x-27.,"z":site.z-10.,"width":54.,"depth":36.,"entrance":site.entrance})
+	return fronts
+
+static func blocks_frontage(fronts:Array[Dictionary],point:Vector2,outward:Vector2) -> bool:
+	for site:Dictionary in fronts:
+		var lateral:bool=site.get("lateral",false) or site.get("side","") in ["east","west"]
+		var first:float=site.z if lateral else site.x
+		var breadth:float=site.depth if lateral else site.width
+		var along:=point.y if lateral else point.x
+		if along<first-3. or along>first+breadth+3.:continue
+		var base:float=site.x if lateral else site.z
+		var depth:float=site.width if lateral else site.depth
+		var road:float=site.entrance[0 if lateral else 1]
+		var facing:=1. if road>base+depth*.5 else -1.
+		if (outward.x if lateral else outward.y)*facing>-.5:continue
+		var edge:=base+(depth if facing>0. else 0.)
+		var away:=((point.x if lateral else point.y)-edge)*facing
+		if away>=-3. and away<=absf(road-edge)+5.:return true
+	return false
+
+# Keep these dimensions in sync with streetParking and atlas_surface.
+# Search once when planning the last approach, never during driving.
+func curb_bay(edge:int,goal:Vector2,outward:Vector2,car,heading:Vector2,start:Vector2,fronts:Array[Dictionary]) -> Vector2:
+	var e:Array=edges[edge]
+	if e[2]>=5 or e[3]:return Vector2.INF
+	var a:=nodes[e[0]]
+	var b:=nodes[e[1]]
+	var axis:=a.direction_to(b)
+	var marks:=markings[edge]
+	var at:=11.
+	var best:=Vector2.INF
+	var distance:=42.
+	while at<=a.distance_to(b)-11.:
+		var center:=a+axis*at+outward*5.8
+		var allowed:=minf(absf(at-marks.z),absf(at-marks.w))>=4.8
+		at+=6.4
+		if not allowed or center.distance_to(goal)>=distance or (center-start).dot(heading)<8.:continue
+		for id:int in streets.get(page(center),[]):
+			if id==edge:continue
+			var other:Array=edges[id]
+			if Geometry2D.get_closest_point_to_segment(center,nodes[other[0]],nodes[other[1]]).distance_squared_to(center)<81.:
+				allowed=false
+				break
+		for id:int in aprons.get(page(center),[]):
+			if paving[id+1].x>=0.:continue
+			var drive:=paving[id]
+			if Geometry2D.get_closest_point_to_segment(center,Vector2(drive.x,drive.y),Vector2(drive.z,drive.w)).distance_to(center)<absf(paving[id+1].x)+2.9:
+				allowed=false
+				break
+		if allowed and not blocks_frontage(fronts,center,outward) and car.free_space(center,heading):
+			best=center
+			distance=center.distance_to(goal)
+	return best
+
 func nearest_road(p:Vector2) -> Dictionary:
 	var best:=-1
 	var pos:=p
@@ -271,7 +343,7 @@ static func home_porch(lot:Dictionary) -> Vector2:
 
 func pave(a:Vector2,b:Vector2,width:float,court:=0,entrance:=Vector2.ZERO) -> void:
 	if a.distance_squared_to(b)<.001:return
-	index_line(aprons,paving.size(),a,b,absf(width)*.5+.15)
+	index_line(aprons,paving.size(),a,b,absf(width)*.5+(6.4 if width<0. else .15))
 	paving.append(Vector4(a.x,a.y,b.x,b.y))
 	paving.append(Vector4(width*.5,court,entrance.x,entrance.y))
 

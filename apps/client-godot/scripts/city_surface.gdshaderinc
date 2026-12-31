@@ -124,6 +124,54 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 		street*=1.-.28*joint;
 		street=mix(street,vec3(.5,.48,.44),stripe(abs(curb-9.82)-.155));
 	}
+	// The curb is 5.8 m from this centreline. Test the whole bay at its
+	// centre, so a nearby carriageway cannot leave half a parking stripe.
+	if(paint_index>=0 && curb>4.34 && curb<7.18 && (flags&8)==0 && (flags&7)<5){
+		float bay=11.+6.4*floor((along-11.)/6.4+.5);
+		float u=abs(along-bay);
+		if(bay>=11. && along+remaining-bay>=11. && min(abs(bay-marks.z),abs(bay-marks.w))>=4.8){
+			vec4 edge=survey_segment(paint_index-1);
+			vec2 axis=normalize(edge.zw-edge.xy);
+			vec2 center=edge.xy+axis*bay+vec2(-axis.y,axis.x)*sign(cross_2d(axis,pos-edge.xy))*5.8;
+			bool clear=true;
+			for(int i=0;i<road_count;i++){
+				int k=header.x+2*i;
+				if(k==paint_index-1)continue;
+				vec4 other=survey_segment(k);
+				vec2 q=center-other.xy;
+				vec2 tangent=other.zw-other.xy;
+				q-=tangent*clamp(dot(q,tangent)/max(.0001,dot(tangent,tangent)),0.,1.);
+				if(dot(q,q)<81.){clear=false;break;}
+			}
+			for(int j=0;j<path_count && clear;j++){
+				int k=header.x+2*(road_count+j);
+				float radius=survey_segment(k+1).x;
+				if(radius>=0.)continue;
+				vec4 drive=survey_segment(k);
+				vec2 axis_d=drive.zw-drive.xy;
+				vec2 to_bay=center-drive.xy;
+				to_bay-=axis_d*clamp(dot(to_bay,axis_d)/max(.0001,dot(axis_d,axis_d)),0.,1.);
+				if(length(to_bay)<2.9-radius)clear=false;
+			}
+			if(clear){
+				float v=abs(curb-5.8);
+				float rim=max(u-3.2,v-1.32);
+				float cap=max(abs(u-3.10)-.052,v-1.17);
+				float edge_line=max(abs(v-1.17)-.055,u-3.1);
+				// Face the stencil toward the pavement on either side. A P
+				// distinguishes this pocket from another narrow travel lane.
+				vec2 glyph=vec2((along-bay)*sign(cross_2d(axis,pos-edge.xy)),5.8-curb);
+				float stem=max(abs(glyph.x+.224)-.064,abs(glyph.y)-.44);
+				vec2 corner=abs(glyph-vec2(-.012,.194))-vec2(.109,.077);
+				float bowl=abs(length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-.105)-.064;
+				float paint=stripe(min(cap,edge_line));
+				paint=max(paint,stripe(min(stem,bowl))*(1.-smoothstep(28.,59.,distance(viewer,pos))));
+				vec3 pocket=mix(asphalt*.86,vec3(.943,.946,.894),paint*.93);
+				street=mix(street,pocket,stripe(rim));
+				if(rim<0.)kind=2;
+			}
+		}
+	}
 	vec3 pigment=mix(street,soil,smoothstep(9.95,10.05,curb));
 	float field=0.;
 	float shoulder=0.;

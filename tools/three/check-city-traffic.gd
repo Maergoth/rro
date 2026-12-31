@@ -12,8 +12,12 @@ var lanes:=0
 class Local:
 	extends Node
 	var player:Vector2
+	var homes:=[]
+	var parcels:={}
 	var district:=District.new()
 	var car
+	var traffic:Traffic
+	var directions:=preload("res://scripts/city_directions.gd").new()
 	var walkers
 	var peers:=Peers.new()
 	var paint:=ShaderMaterial.new()
@@ -34,7 +38,7 @@ class Local:
 		player=Vector2(trip.unit.entrance[0],trip.unit.entrance[1])
 		add_child(peers)
 		peers.watch_frontage(self)
-		var traffic:=Traffic.new()
+		traffic=Traffic.new()
 		district.add_child(traffic)
 		district.traffic=traffic
 		traffic.setup(self)
@@ -220,6 +224,92 @@ func inspect_vehicle(flow:Traffic) -> void:
 	check(cars.all(func(n):return not is_instance_valid(n)),"Retired traffic retained")
 	check(not process_frame.is_connected(flow.city.district._drain_visuals),"Idle street cleanup still active")
 
+func check_auto(flow:Traffic) -> void:
+	var city=flow.city
+	var district=city.district
+	var nav=city.directions
+	nav.ground=district.ground
+	nav.streets.setup(district.project.network,flow.survey.nodes)
+	var car:=preload("res://scripts/city_vehicle.gd").new()
+	district.add_child(car)
+	city.car=car
+	car.district=district
+	car.size=Vector2(4.2,1.8)
+	car.body.half_length=2.1
+	car.body.half_width=.9
+	var driven:=0
+	for edge:Array in flow.survey.edges:
+		var a:=flow.survey.nodes[edge[0]]
+		var b:=flow.survey.nodes[edge[1]]
+		if edge[2]>=5 or edge[3] or a.distance_to(b)<110. or a.distance_to(b)>180.:continue
+		var axis:=a.direction_to(b)
+		var shoulder:=axis.orthogonal()
+		var destination:=a.lerp(b,.80)+shoulder*9.
+		car.center=a.lerp(b,.18)+shoulder*Traffic.LANE
+		car.yaw=-Vector2.UP.angle_to(axis)
+		car.steering=0.
+		car.speed=0.
+		if not car.free_space(car.center,axis):continue
+		var pilot:=preload("res://scripts/city_autodrive.gd").new()
+		if not pilot.plan(city,{"x":destination.x,"z":destination.y}):continue
+		if absf((pilot.points[-1]-a).dot(shoulder)-5.8)>.01:continue
+		# Move a renter in after the route was chosen. Only this side of
+		# the road should be lost, and a new plan must find another spot.
+		var bay:Vector2=pilot.points[-1]
+		var road:=bay-shoulder*5.8
+		var house:=bay+shoulder*12.
+		city.parcels[1]={"x":house.x-6.,"z":house.y-6.,"width":12.,"depth":12.,
+			"entrance":[road.x,road.y],"lateral":absf(shoulder.x)>absf(shoulder.y)}
+		city.homes=[{"lot":1,"unit":3}]
+		check(not pilot.review_parking(city),"Auto kept an occupied bay")
+		check(not flow.survey.blocks_frontage(flow.survey.occupied_curbs(city),road-shoulder*5.8,-shoulder),"Lost the opposite curb")
+		var alternate:=preload("res://scripts/city_autodrive.gd").new()
+		if alternate.plan(city,{"x":destination.x,"z":destination.y}):
+			check(alternate.review_parking(city) and alternate.points[-1].distance_to(bay)>3.,"Auto returned to the occupied frontage")
+		city.homes.clear()
+		check(pilot.review_parking(city),"Empty frontage stayed reserved")
+		for frame in 1700:
+			var action:=pilot.advance(car,1./60.)
+			car.drive(Vector2(action.x,action.y),action.z>0.,1./60.)
+			if pilot.finish:break
+		check(pilot.finish.begins_with("Arrived") and car.center.distance_to(pilot.points[-1])<.9 and is_zero_approx(car.speed),"Auto missed bay "+str([car.center,pilot.points,car.speed,pilot.finish]))
+		driven+=1
+		if driven==6:break
+	check(driven==6,"Could not exercise six Tokyo curb approaches")
+
+func check_districts(flow:Traffic) -> void:
+	# The survey predates the server's tower pass. Sample the actual road
+	# entrances of 28 Wakaba Park Road and 7 Fujimori View Avenue.
+	var origin:Vector2=flow.city.player
+	for next:Vector2 in [Vector2(1332.55,2761.45),Vector2(10109.64,3021.23)]:
+		flow.city.player=next
+		flow.populate(next)
+		check(flow.cars.size()>5,"Missing Tokyo traffic at "+str(next))
+		check_city_queues(flow)
+	flow.city.player=origin
+
+func check_city_queues(flow:Traffic) -> void:
+	# Keep simulation and junction arbitration identical but skip building
+	# meshes. Run long enough to observe traffic through successive waves of arrivals.
+	var wait:={}
+	var worst:=0
+	for tick in 900:
+		flow.time+=.1
+		if tick%4==0:flow.populate(flow.city.player)
+		flow.reserve()
+		var active:=flow.cars.values()
+		var cells:=flow.traffic_cells(active)
+		for vehicle in active:
+			flow.advance(vehicle,[],.1,cells)
+			var id:Vector2i=vehicle.id
+			wait[id]=0 if vehicle.speed>.1 else int(wait.get(id,0))+1
+			worst=maxi(worst,wait[id])
+			if wait[id]==150:
+				var dest:Vector2=vehicle.path.next_crossing(vehicle.d)
+				print("Held ",id," at ",vehicle.point," to ",dest," by ",flow.junctions.get(flow.reservation(dest))," gap ",flow.traffic_gap(vehicle,cells))
+				check(false,"Tokyo queue stuck at "+str(vehicle.point)+" towards "+str(vehicle.dir))
+	print("Tokyo traffic ",flow.cars.size()," cars, longest stop ",worst*.1," s")
+
 func run() -> void:
 	inspect_stop_lines()
 	var weights:=Traffic.catchments({"ordinary":[{"model":"plot","x":6000,"z":4480},
@@ -232,15 +322,20 @@ func run() -> void:
 		if not name.ends_with(".route"):continue
 		var project:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(directory+name.get_basename()+".json"))
 		var trip:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(directory+name))
+		if "--tokyo" in OS.get_cmdline_user_args() and project.region!="jp-kanto":continue
 		var street:=Local.new()
 		root.add_child(street)
 		var flow:=street.make(project,trip)
 		inspect(flow,project)
 		if project.region=="us-gulf-coast":await inspect_vehicle(flow)
+		if project.region=="jp-kanto":
+			check_city_queues(flow)
+			check_districts(flow)
+			check_auto(flow)
 		street.free()
 		surveys+=1
 		await process_frame
-	check(surveys==13,"Generate all anonymous surveys and routes first.")
+	check(surveys==(1 if "--tokyo" in OS.get_cmdline_user_args() else 13),"Generate all anonymous surveys and routes first.")
 	for failure:String in failures:push_error(failure)
 	print("Inspected ",lanes," city lanes across ",surveys," surveys. Failures ",failures.size())
 	quit(int(not failures.is_empty()))

@@ -12,6 +12,9 @@ const ArtImport=Look.ArtImport
 const RADIUS:=205.
 const LANE:=1.95
 const TURN:=5.
+# Adjacent turns whose stop and exit zones overlap must be taken together.
+const SHARED_TURN:=8.+9.
+var gates:=PackedByteArray()
 const CATCHMENT:=128. # Density sampling only, independent of lane geometry.
 const GAP_RADIUS:=20.
 # Four neighbouring cells around the nearest grid corner cover at least
@@ -66,6 +69,12 @@ class Circuit:
 	var peak_spacing:float
 	var crossings:=PackedVector2Array()
 	var approaches:=PackedFloat64Array()
+	var stops:=PackedFloat32Array()
+
+	func stop_line(d:float) -> float:
+		if not stops:return 11.
+		var i:=approaches.bsearch(d)
+		return stops[0 if i==stops.size() else i]
 
 	func append(p:Vector2,weight:=1.) -> void:
 		if points:
@@ -112,6 +121,7 @@ func setup(play) -> void:
 	starts.resize(count)
 	ends.resize(count)
 	offsets.resize(count)
+	gates.resize(survey.nodes.size())
 	following.resize(count)
 	following.fill(-1)
 
@@ -132,6 +142,10 @@ func next_lane(lane:int) -> int:
 		var reverse:=int(pair[1]==node)
 		var dir:=survey.nodes[pair[1-reverse]]-survey.nodes[node]
 		arms.append(Vector2(dir.angle(),edge*2+reverse))
+	# At a tight two-arm bend an approaching driver's straight clearance
+	# check can see oncoming traffic across the curve. Let one pass first.
+	var sharp:=arms.size()==2 and cos(arms[0].x-arms[1].x)>-.6
+	gates[node]=int(arms.size()>=3 or sharp)
 	arms.sort()
 	for i in arms.size():
 		following[int(arms[i].y)^1]=int(arms[posmod(i-side,arms.size())].y)
@@ -193,9 +207,14 @@ func circuit(lane:int) -> Circuit:
 		if not path.points:path.append(start+forward*trim+offset)
 		var a:=dest-forward*trim+offset
 		path.append(a)
-		if survey.incident[node].size()>=3:
+		if gates[node]:
 			path.crossings.append(dest)
 			path.approaches.append(path.length)
+			# A longer stop line needs enough room behind it to clear the
+			# preceding turn. Short junction pairs share the original gate.
+			var marks:=survey.markings[i>>1]
+			var zebra:=distance-marks.w if (i&1)==0 else marks.z
+			path.stops.append(18. if distance>=42. and absf(zebra-13.)<.2 else clampf(distance-9.25,8.,11.))
 		var out:=following[i]
 		var target:=survey.nodes[survey.edges[out>>1][1-(out&1)]]
 		var next:=dest.direction_to(target)
@@ -371,6 +390,12 @@ func populate(at:Vector2) -> void:
 				var d:=phase+slot*path.spacing
 				var p:=path.sample(d)
 				if p.distance_to(at)>RADIUS:continue
+				# Cars entering the simulation must join a queue before the
+				# stop line. Inserting one inside a reserved turn can put two
+				# drivers nose to nose with no way to yield.
+				var link:Array=survey.edges[edge]
+				if gates[link[lane&1]] and p.distance_squared_to(survey.nodes[link[lane&1]])<100.:continue
+				if gates[link[1-(lane&1)]] and p.distance_squared_to(survey.nodes[link[1-(lane&1)]])<324.:continue
 				var spec:Dictionary=fleet[hash(id)%fleet.size()]
 				var span:=Vector2(spec.length,spec.width)
 				if not clear_spawn(p,span):continue
@@ -537,7 +562,7 @@ func reserve() -> void:
 		# cleared the final crossing, then release the intersection promptly.
 		if car:
 			var upcoming:Vector2=car.path.next_crossing(car.d)
-			if upcoming.distance_squared_to(center)<121. and car.point.distance_squared_to(upcoming)<324. and car.dir.dot(upcoming-car.point)>0.:
+			if upcoming.distance_squared_to(center)<SHARED_TURN*SHARED_TURN and car.point.distance_squared_to(upcoming)<(SHARED_TURN+TURN)*(SHARED_TURN+TURN) and car.dir.dot(upcoming-car.point)>0.:
 				junction_exits[center]=upcoming
 				continue
 			var outward:Vector2=car.point-junction_exits.get(center,center)
@@ -550,18 +575,22 @@ func reserve() -> void:
 		var center:Vector2=car.path.next_crossing(car.d)
 		if center==Vector2.INF:continue
 		var dist:=p.distance_to(center)
-		if dist>18. or (dist>8. and car.dir.dot(center-p)<0.):
+		var line:float=car.path.stop_line(car.d)
+		if dist>line+7. or (dist>8. and car.dir.dot(center-p)<0.):
 			car.erase("approach")
 			continue
+		# A pedestrian, another vehicle or a carpool stop can hold
+		# the head of a queue outside the junction indefinitely.
+		if dist>line+.3 and car.get("pace",1.)<.1:continue
 		if car.get("approach")!=center:
 			car.approach=center
 			car.arrival=time
 		if reservation(center)!=Vector2.INF:continue
-		# At a busy four-way stop each queue stops 11 m out. Sorting those
+		# At a busy four-way stop each queue stops before the zebra. Sorting those
 		# nearly equal floats by distance repeatedly favours one lane. Give
 		# the first arrival priority, after anyone inside the intersection.
 		var priority:=dist
-		if dist>=8. and dist<=12.:
+		if dist>=8. and dist<=line+1.:
 			priority=8.+4./(1.+maxf(0.,time-float(car.arrival)))
 		if not next.has(center) or priority<next[center].priority:next[center]={"priority":priority,"id":car.id}
 	var order:=next.keys()
@@ -572,7 +601,7 @@ func reserve() -> void:
 func reservation(center:Vector2) -> Vector2:
 	if junctions.has(center):return center
 	for held:Vector2 in junctions:
-		if center.distance_squared_to(held)<121.:return held
+		if center.distance_squared_to(held)<SHARED_TURN*SHARED_TURN:return held
 	return Vector2.INF
 
 static func clearance(car:Dictionary,point:Vector2,margin:float) -> float:
@@ -585,7 +614,7 @@ func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 	var p:Vector2=car.point
 	var center:Vector2=car.path.next_crossing(car.d)
 	var gap:=INF
-	if junctions.get(reservation(center),car.id)!=car.id and car.dir.dot(center-p)>0.:gap=p.distance_to(center)-11.
+	if junctions.get(reservation(center),car.id)!=car.id and car.dir.dot(center-p)>0.:gap=p.distance_to(center)-car.path.stop_line(car.d)
 	for person:Vector2 in people:
 		if person.distance_squared_to(p)<=GAP_RADIUS*GAP_RADIUS:gap=minf(gap,clearance(car,person,.5))
 	if city.car:gap=minf(gap,car_gap(car,city.car.center,city.car.direction(),city.car.size))

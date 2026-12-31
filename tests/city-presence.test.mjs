@@ -7,7 +7,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {signup} from "../dist/server/auth.js";
 import {getCity,cityRestaurants,CITY_REVISION as revision} from "../dist/server/city-world.js";
-import {cityCarGround,cityWater,streetParking} from "../dist/server/city-ground.js";
+import {cityCarGround,cityWater,streetParking,occupiedCurbs} from "../dist/server/city-ground.js";
 import {cityPlayer,cityPresence,leaveCity} from "../dist/server/city-presence.js";
 import {returnLocation} from "../dist/server/street-presence.js";
 import {cityCourt,cityGuestParking} from "../dist/server/city-guest-parking.js";
@@ -399,7 +399,12 @@ test("diners occupy real public bays and curb space, stay put across views and r
   assert.ok(first.length>5 && first.length<=24);
   const bays=cityCourt(venue);
   assert.equal(first.filter(p=>bays.some(b=>b.x===p.x&&b.z===p.z)).length,5);
-  const curb=streetParking(city,{x,z},1,42);
+  const curb=streetParking(city,{x,z},1,65,true,occupiedCurbs(w.db,city));
+  const pad=city.pads[venue.venue.cell],street=pad.entrance[1];
+  for(const p of first.filter(p=>!bays.some(b=>b.x===p.x&&b.z===p.z))){
+    const towards=(pad.z+pad.depth/2-street)*Math.cos(p.yaw)>0;
+    assert.ok(!towards||Math.abs(p.z-street)>25||p.x<pad.x-3||p.x>pad.x+pad.width+3,"guest blocked occupied restaurant");
+  }
   assert.equal(first.filter(p=>curb.some(b=>p.x===b.x&&p.z===b.z&&p.yaw===b.yaw)).length,first.length-5);
   const occupying=[vehicleAt(own,own.vehicle)];
   for(const p of first){

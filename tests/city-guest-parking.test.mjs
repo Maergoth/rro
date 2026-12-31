@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {ensureResidence} from "../dist/server/housing.js";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
@@ -8,7 +9,7 @@ import {reserve} from "../dist/server/parking.js";
 import {cityBusinesses,cityRestaurant,getCity} from "../dist/server/city-world.js";
 import {cityGuestParking,cityGuestBodies,privateSpaces} from "../dist/server/city-guest-parking.js";
 import {ensureCityPresence,saveCar} from "../dist/server/city-presence-store.js";
-import {cityCarGround} from "../dist/server/city-ground.js";
+import {occupiedCurbs,cityCarGround,streetParking} from "../dist/server/city-ground.js";
 import {overlaps,vehicleAt} from "../dist/server/vehicle-geometry.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic",city=getCity(regionId);
@@ -117,4 +118,48 @@ test("player parking and fleet reservations block private bays without moving un
   assert.throws(()=>w.save(),/Release the parked vehicle/);
   assert.equal(w.visit().planRevision,revision);
   assert.deepEqual(w.spaces(),[two]);
+});
+
+test("parking uses the outer marked shoulders of a divided boulevard and never the crossings",()=>{
+  const district={venues:[],facilities:[],pads:[],ordinary:[
+    {model:"house",x:34,width:22,road:0,facing:1}
+  ],network:{water:[],
+    nodes:[[0,0],[100,0],[0,12],[100,12],[-50,0],[0,-50]],
+    edges:[[0,1,2,0],[2,3,2,0],[4,0,2,0],[5,0,2,0]]}};
+  const bays=streetParking(district,{x:50,z:6},-1,49,true);
+  assert.ok(bays.some(b=>b.z<0)&&bays.some(b=>b.z>12));
+  for(const b of bays){
+    assert.ok(b.z<0||b.z>12,"bay between carriageways");
+    if(b.z<0)assert.ok(Math.abs(b.x-53)>=4.9,"blocked driveway");
+    assert.ok(Math.abs(b.x-(b.z<0?13:50))>=4.8,"bay on zebra");
+    assert.ok(Math.abs((b.x-11)/6.4-Math.round((b.x-11)/6.4))<.001,"off the painted pitch");
+  }
+});
+
+
+test("an occupied street face reserves every bay on its own side until the last unit is released",t=>{
+  const {owner,db,now}=restaurant(t);
+  ensureResidence(db,owner,now,regionId);
+  const move=db.prepare("UPDATE residential_sites SET lot=?,unit_floor=? WHERE character_id=?");
+  const release=db.prepare("DELETE FROM residential_sites WHERE character_id=?");
+  for(const lateral of [false,true]){
+    const site=city.ordinary.find(p=>p.model==="studio"&&!!p.lateral===lateral);
+    assert.ok(site);
+    move.run(site.lot,3,owner);
+    const [ex,ez]=site.entrance;
+    const road={network:{nodes:lateral?[[ex,ez-50],[ex,ez+50]]:[[ex-50,ez],[ex+50,ez]],edges:[[0,1,1,0]],water:[]},
+      venues:[],facilities:[],pads:[]};
+    const options=()=>streetParking(road,{x:ex,z:ez},-1,48,true,occupiedCurbs(db,city));
+    const protectedBays=options();
+    const front=b=>((lateral?b.x-ex:b.z-ez)*site.facing<0);
+    const before=lateral?site.z:site.x,after=before+(lateral?site.depth:site.width);
+    const spans=b=>(lateral?b.z:b.x)>=before-3&&(lateral?b.z:b.x)<=after+3;
+    assert.ok(protectedBays.some(b=>!front(b)&&spans(b)),"keep opposite curb free");
+    assert.ok(protectedBays.some(b=>front(b)&&!spans(b)),"do not suppress the block");
+    assert.ok(!protectedBays.some(b=>front(b)&&spans(b)),"protect the entire property");
+    if(lateral){
+      release.run(owner);
+      assert.ok(options().some(b=>front(b)&&spans(b)),"release curb after move-out");
+    }
+  }
 });
