@@ -83,13 +83,16 @@ test("Salt Crypt floors connect every room and guard the stairs across seeds",()
     assert.equal(reachable.size,15);
     assert.deepEqual([...new Set(run.rooms)].sort(),[0,1,2,3,4,5,6,7,8]);
     const boss=run.rooms.indexOf(5);
-    run.draft=0;
+    run.draft=-2;
     run.cell=boss-1;
-    assert.throws(()=>run.step(boss+1),{status:400});
-    assert.throws(()=>run.step(21),{status:400});
-    assert.throws(()=>run.step(0),{status:400});
+    const east=2+576+600*180;
+    run.step(east);
+    for(let n=0;n<100;n++)run.step(0);
+    assert.equal(run.cell,boss-1,"sealed exit");
+    assert.throws(()=>run.step(1),{status:400});
     run.sealed=false;
-    run.step(boss+1);
+    run.step(east);
+    assert.equal(run.hero.x,64);
     assert.equal(run.draft,-1);
     assert.equal(run.enemies[0].kind,4);
   }
@@ -131,7 +134,13 @@ test("Salt springs and forges resolve once and leave the chosen equipment in pla
   for(const option of [1,2,3]){
     const run=explorer(19);
     const spring=run.rooms.indexOf(7),forge=run.rooms.indexOf(8);
-    run.visit(spring);
+    run.visit(spring,1);
+    assert.equal(run.draft,-2);
+    assert.equal(run.enemies.length,0);
+    run.step(1);
+    assert.equal(run.draft,-2,"approach the water before choosing");
+    for(let i=0;i<60&&run.draft===-2;i++)run.step(0);
+    assert.equal(run.draft,7);
     assert.throws(()=>run.step(1),{status:400});
     run.hp=6;
     assert.throws(()=>run.step(3),{status:400});
@@ -140,12 +149,18 @@ test("Salt springs and forges resolve once and leave the chosen equipment in pla
     assert.equal(run.tonics,option===2?2:1);
     if(option===3){assert.equal(run.draft,1);run.step(1);}
     run.visit(forge);
+    run.step(1);
+    assert.equal(run.draft,8);
     const old=run.hp;
     run.step(option);
-    assert.equal(run.gear[option-1],1);
-    assert.equal(run.hp,old+(option===2?5:0));
+    assert.equal(run.gear[option-1].quality,0);
+    assert.equal(run.pending.slot,option-1);
+    run.step(1);
+    assert.ok(run.gear[option-1].quality>0);
+    assert.equal(run.hp,old);
     run.visit(spring);run.visit(forge);
-    assert.equal(run.draft,0);
+    assert.equal(run.draft,-2);
+    assert.equal(run.event,false);
     assert.equal(run.visited,3);
   }
 });
@@ -246,28 +261,47 @@ test("Salt Crypt warns before entry damage and the first patrol requires movemen
   assert.equal(sides.size,2);
 });
 
-test("Salt Crypt equipment affects just its slot, preserving skills and the one-HP mantle floor",()=>{
-  for(const [slot,prior,found] of [[0,1,3],[1,0,10],[1,6,1],[2,3,2],[2,4,4]]){
-    for(const action of [1,2,3]){
-      const run=new SaltCrypt(9);
-      run.gear=[1,2,3];run.gear[slot]=prior;
-      run.skills[4]=2;run.skills[5]=1;
-      run.hp=2;run.draft=2;run.slot=slot;run.rank=found;
-      const current=[...run.gear],stats=[run.power,run.maximum,run.reach];
-      assert.throws(()=>run.step(4),{status:400});
-      run.step(action);
-      const delta=action===1?(found-prior)*[1,5,12][slot]:0;
-      if(action===1)current[slot]=found;
-      stats[slot]+=delta;
-      assert.deepEqual(run.gear,current);
-      assert.deepEqual([run.power,run.maximum,run.reach],stats);
-      assert.equal(run.hp,slot===1?Math.max(1,2+delta):2);
-      assert.equal(run.gold,action===2?3*found:0);
-      assert.equal(run.tonics,action===3?2:1);
-      assert.equal(run.slot,-1);
-      assert.equal(run.draft,0);
+test("Salt Crypt rolls distinct equipment with tradeoffs, keeps spares and forbids supply duplication",()=>{
+  const bases=new Set(),qualities=new Set();
+  for(let seed=1;seed<=100;seed++){
+    const run=explorer(seed),other=explorer(seed);
+    assert.throws(()=>run.step(216004),{status:400},"no pack swaps in combat");
+    for(let slot=0;slot<3;slot++){
+      run.drop(0,slot);other.drop(0,slot);
+      const found=run.pending;
+      assert.deepEqual(found,other.pending);
+      bases.add(found.base);qualities.add(found.quality);
+      assert.ok(found.stats.filter(Boolean).length>found.quality);
+      if(found.base===0)assert.ok(found.stats[0]>0&&found.stats[3]<0);
+      if(found.base===3)assert.ok(found.stats[1]>0&&found.stats[4]<0);
+      run.step(4);
+      assert.equal(run.gear[slot].quality,0);
+      assert.throws(()=>run.step(216005),{status:400});
+      run.step(216004);
+      run.step(1);
+      assert.deepEqual(run.gear[slot],found);
+      assert.equal(run.pack.length,0);
     }
+    run.hp=1;
+    const worn=run.gear[1],stats=[run.maximum,run.period,run.reach,run.power,run.speed,...run.totals];
+    run.drop(2,1);
+    const newItem=run.pending;
+    run.step(1);
+    assert.deepEqual(run.pack,[worn]);
+    run.step(216004);run.step(1);
+    assert.deepEqual(run.pack,[newItem]);
+    assert.deepEqual([run.maximum,run.period,run.reach,run.power,run.speed,...run.totals],stats);
+    assert.equal(run.hp,1,"swapping does not regenerate health");
+    run.step(216004);run.step(4);
+    assert.equal(run.pack.length,1);
+    run.step(216004);run.step(2);
+    assert.equal(run.gold,newItem.value);
+    assert.throws(()=>run.step(216004),{status:400});
+    run.drop(0);run.step(3);
+    assert.equal(run.tonics,2);
   }
+  assert.equal(bases.size,9);
+  assert.equal(qualities.size,3);
 });
 
 test("Salt Crypt validates choices, gold, gear, tonics and movement on the server",()=>{
@@ -288,13 +322,15 @@ test("Salt Crypt validates choices, gold, gear, tonics and movement on the serve
   run.step(1);
   assert.equal(run.skills.reduce((a,b)=>a+b),1);
   const oldPower=run.power;
-  run.draft=2;run.slot=0;run.rank=3;
+  run.drop(1,0);
+  const damage=run.pending.stats[0];
   run.step(1);
-  assert.equal(run.power,oldPower+3);
-  assert.equal(run.slot,-1);
-  assert.throws(()=>run.step(run.cell+1),{status:400});
+  assert.equal(run.power,oldPower+damage);
+  assert.equal(run.pending,undefined);
   assert.throws(()=>run.step(216003),{status:400});
-  run.step(run.cell+2);
+  run.step(2+576+600*180);
+  assert.equal(run.visited,1,"walking takes time");
+  for(let i=0;i<100&&run.draft===-2;i++)run.step(0);
   assert.equal(run.visited,2);
   run.score(100);
   assert.equal(run.points,112);

@@ -2,9 +2,11 @@ import {ApiError} from "./types.js";
 
 // Integer mirror of salt_crypt.gd. The tape contains only movement, casts
 // and actual menu choices. Never accept a map, an item or a score from a phone.
-const MAP=0,SKILL=1,LOOT=2,MARKET=3,CLASS=4;
+const MAP=-2,SKILL=1,LOOT=2,MARKET=3,CLASS=4;
 const HUNT=1,CHEST=2,TRADER=3,WARDEN=4,BOSS=5,ELITE=6,SPRING=7,FORGE=8;
-const POTION=216003,STAIRS=21;
+const POTION=216003,PACK=216004;
+const middle={x:300,y:180};
+const doors=new Map<number,Point>([[-5,{x:300,y:28}],[1,{x:576,y:180}],[5,{x:300,y:332}],[-1,{x:24,y:180}]]);
 const LAMP=0,BASTION=1,FROST=2;
 const CRAB=0,MAGE=1,GUARD=2,KEEPER=3,LORD=4,RAM=5,MOTH=6,EEL=7;
 const caps=[2,3,3,3,6,0,3,2];
@@ -39,6 +41,13 @@ function cuts(a:Point,b:Point,wall:Block,pad:number){
     && Math.abs(x*dy-y*dx)<=w*Math.abs(dy)+h*Math.abs(dx);
 }
 
+// Each base has its own tradeoff. Bonuses roll without replacement. Keep
+// this order identical to the phone. No client-supplied items enter a run.
+const FORCE=0,LIFE=1,RANGE=2,HASTE=3,PACE=4,FOCUS=5,SPLASH=6,CHILL=7,LEECH=8;
+type Item={slot:number,base:number,quality:number,stats:number[],value:number};
+function plain(slot:number):Item{
+  return {slot,base:-1,quality:0,stats:Array(9).fill(0),value:0};
+}
 export class SaltCrypt {
   points=0;level=1;ended=false;draft=-1;floor=0;visited=0;cell=0;sealed=true;
   archetype=LAMP;guard=0;layout=0;blocks:Block[]=[];
@@ -47,15 +56,19 @@ export class SaltCrypt {
   rooms:number[]=[];seen=new Set<number>();
   hero={x:300,y:180};target={x:300,y:180};
   hp=28;gold=0;tonics=1;xp=0;cooldown=0;strike=0;hurt=0;kills=0;elapsed=0;
-  gear=[0,0,0];skills:number[]=caps.map(()=>0);options:number[]=[];
-  slot=-1;rank=0;
+  gear=[0,1,2].map(plain);skills:number[]=caps.map(()=>0);options:number[]=[];
+  pack:Item[]=[];pending:Item|undefined;fromPack=-1;
+  totals:number[]=Array(9).fill(0);
+  event=false;walking=false;
+  halls=new Map<number,{layout:number,blocks:Block[]}>();
   enemies:Enemy[]=[];warnings:Warning[]=[];
   constructor(private seed:number){this.nextFloor();this.draft=CLASS;}
   roll(n:number){this.seed=this.seed*48271%2147483647;return this.seed%n;}
-  get maximum(){return [28,38,22][this.archetype]!+this.gear[1]!*5+this.skills[5]!*6;}
-  get power(){return [3,5,2][this.archetype]!+this.gear[0]!+this.skills[4]!;}
-  get reach(){return [146,98,188][this.archetype]!+this.gear[2]!*12;}
-  get speed(){return [7,6,8][this.archetype]!;}
+  get maximum(){return [28,38,22][this.archetype]!+this.totals[LIFE]!+this.skills[5]!*6;}
+  get power(){return [3,5,2][this.archetype]!+this.totals[FORCE]!+this.skills[4]!;}
+  get reach(){return [146,98,188][this.archetype]!+this.totals[RANGE]!;}
+  get speed(){return [7,6,8][this.archetype]!+this.totals[PACE]!;}
+  get period(){return Math.max(3,[9,11,7][this.archetype]!-this.skills[2]!-this.totals[HASTE]!);}
   get radius(){return [155,131,185][this.archetype]!;}
   get threat(){return this.visited-1+3*(this.floor-1);}
   get required(){return 8+4*(this.level-1);}
@@ -64,7 +77,7 @@ export class SaltCrypt {
   nextFloor(){
     this.floor++;
     this.rooms=Array(20).fill(0);
-    this.seen.clear();this.sealed=true;
+    this.seen.clear();this.halls.clear();this.sealed=true;
     // Carve a path with three vertical bends, then grow side passages.
     // The seal and staircase remain reachable on every seed.
     let row=1+this.roll(2);
@@ -86,18 +99,23 @@ export class SaltCrypt {
     }
     this.visit(start);
   }
-  visit(cell:number){
+  visit(cell:number,entry=0){
     this.cell=cell;
-    if(this.seen.has(cell))return;
-    this.seen.add(cell);this.visited++;
     const room=this.rooms[cell]!;
-    if(room===SPRING||room===FORGE){this.draft=room;return;}
-    if(room===TRADER){this.draft=MARKET;return;}
-    if(room===CHEST){this.drop(1);this.draft=LOOT;return;}
-    this.draft=-1;
-    this.hero={x:300,y:180};this.target={...this.hero};
+    const gate=doors.get(-entry);
+    this.hero=gate?{x:gate.x===300?300:gate.x<300?64:536,y:gate.y===180?180:gate.y<180?58:302}:{...middle};
+    this.target={...this.hero};this.walking=false;
     this.warnings=[];this.enemies=[];
-    this.hurt=0;this.guard=0;this.strike=0;this.elapsed=0;this.cooldown=Math.min(this.cooldown,30);
+    this.hurt=entry?23:0;this.guard=0;this.strike=0;this.elapsed=0;this.cooldown=Math.min(this.cooldown,30);
+    const hall=this.halls.get(cell);
+    this.blocks=hall?.blocks??[];this.layout=hall?.layout??0;
+    this.draft=MAP;this.event=false;
+    if(this.seen.has(cell)){this.navigation();return;}
+    this.seen.add(cell);this.visited++;
+    if([SPRING,FORGE,TRADER,CHEST].includes(room)){
+      this.event=true;this.navigation();return;
+    }
+    this.draft=-1;
     const chief=room===BOSS?4:room===WARDEN||room===ELITE?3:0;
     // A caster holds beyond the starter lantern's reach. Close the gap
     // while dodging its marked attacks and the slower armoured guard.
@@ -121,11 +139,79 @@ export class SaltCrypt {
     this.layout=this.visited===1?0:1+this.roll(layouts.length-1);
     const shape=layouts[this.layout]!,flip=this.roll(2);
     this.blocks=shape.map(([x,y,w,h],i)=>({x:flip?600-x:x,y,w,h,powder:i===shape.length-1}));
+    this.halls.set(cell,{layout:this.layout,blocks:this.blocks});
     this.navigation();
   }
-  drop(extra:number){
-    this.slot=this.roll(3);
-    this.rank=Math.min(10,1+Math.floor(this.threat/7)+extra+Number(this.roll(4)===0));
+  explore(action:number){
+    if(action>=PACK){
+      const item=this.pack[action-PACK];
+      if(!item)return invalid();
+      this.pending=item;this.fromPack=action-PACK;this.draft=LOOT;
+      this.walking=false;this.target={...this.hero};return;
+    }
+    if(action<0||action>216001||action===1&&!this.event&&this.rooms[this.cell]!==BOSS)invalid();
+    if(action){
+      this.target=action===1?{...middle}:this.destination({x:(action-2)%600,y:Math.floor((action-2)/600)});
+      this.walking=true;
+    }
+    if(!this.walking)return;
+    this.walk(this.hero,this.target,this.speed);
+    const room=this.rooms[this.cell]!;
+    if((this.event||room===BOSS)&&distance(this.target,middle)<=40**2&&distance(this.hero,middle)<=38**2){
+      this.walking=false;this.target={...this.hero};
+      if(room===BOSS){this.hp=Math.min(this.maximum,this.hp+8);this.nextFloor();return;}
+      this.event=false;
+      if(room===CHEST)this.drop(1);
+      else this.draft=room===TRADER?MARKET:room;
+      return;
+    }
+    if(!this.event)for(const [step,door] of doors){
+      const next=this.cell+step;
+      if(!this.rooms[next]||!this.adjacent(this.cell,next)||(this.rooms[next]===BOSS&&this.sealed))continue;
+      if(distance(this.target,door)<=32**2&&distance(this.hero,door)<=29**2){this.visit(next,step);return;}
+    }
+    if(same(this.hero,this.target))this.walking=false;
+  }
+  drop(extra:number,slot=this.roll(3)){
+    const item=plain(slot),s=item.stats;
+    const base=item.base=slot*3+this.roll(3);
+    const luck=this.roll(100)+extra*12;
+    const quality=item.quality=luck>=95?3:luck>=65?2:1;
+    const strength=1+Math.min(5,Math.floor(this.threat/9))+this.roll(2);
+    switch(base){
+      case 0:s[FORCE]=strength+2;s[HASTE]=-2;break;
+      case 1:s[HASTE]=2;s[RANGE]=-18;break;
+      case 2:s[FORCE]=strength;s[SPLASH]=1;break;
+      case 3:s[LIFE]=strength*5+6;s[PACE]=-1;break;
+      case 4:s[LIFE]=strength*2;s[PACE]=2;break;
+      case 5:s[LIFE]=strength*3;s[LEECH]=1;break;
+      case 6:s[RANGE]=strength*14+20;break;
+      case 7:s[FOCUS]=16;s[CHILL]=6;break;
+      case 8:s[SPLASH]=2;s[RANGE]=-12;break;
+    }
+    const pool=s.flatMap((v,i)=>v?[]:[i]);
+    for(let i=0;i<quality;i++){
+      const stat=pool.splice(this.roll(pool.length),1)[0]!;
+      s[stat]=[1,4,14,1,1,8,1,7,1][stat]!+(stat<=RANGE?this.roll(3):0);
+    }
+    item.value=2*quality+strength;
+    this.pending=item;this.draft=LOOT;
+  }
+  decide(action:number){
+    const item=this.pending;
+    if(!item||action<1||action>4)return invalid();
+    const old=this.gear[item.slot]!;
+    if(this.fromPack>=0)this.pack.splice(this.fromPack,1);
+    if(action===1){
+      if(old.quality)this.pack.push(old);
+      this.gear[item.slot]=item;
+      this.totals=this.totals.map((value,i)=>value-old.stats[i]!+item.stats[i]!);
+      this.hp=Math.min(this.hp,this.maximum);
+    }else if(action===2)this.gold+=item.value;
+    else if(action===3)this.tonics++;
+    else if(this.fromPack>=0)this.pack.splice(this.fromPack,0,item);
+    else this.pack.push(item);
+    this.pending=undefined;this.fromPack=-1;this.draft=MAP;
   }
   offer(){
     this.draft=SKILL;this.options=[];
@@ -137,19 +223,12 @@ export class SaltCrypt {
     const room=this.rooms[this.cell]!;
     if(room===WARDEN)this.sealed=false;
     if(room===BOSS)this.score(480);
-    if(room===BOSS||room===WARDEN||room===ELITE||this.roll(3)===0)this.drop(room===BOSS?2:0);
-    this.draft=this.slot<0?MAP:LOOT;
+    this.target={...this.hero};this.walking=false;this.warnings=[];
+    this.drop(room===BOSS?2:room===WARDEN||room===ELITE?1:0);
     if(this.xp>=this.required){this.xp-=this.required;this.level++;this.offer();}
   }
   choose(action:number){
-    if(this.draft===MAP){
-      if(action===STAIRS&&this.rooms[this.cell]===BOSS){
-        this.hp=Math.min(this.maximum,this.hp+8);this.nextFloor();return;
-      }
-      const dest=action-1;
-      if(!this.rooms[dest]||!this.adjacent(this.cell,dest)||(this.rooms[dest]===BOSS&&this.sealed))invalid();
-      this.visit(dest);return;
-    }
+    if(this.draft===LOOT){this.decide(action);return;}
     if(action<1||action>3)invalid();
     if(this.draft===CLASS){
       this.archetype=action-1;this.hp=this.maximum;this.draft=-1;
@@ -160,28 +239,14 @@ export class SaltCrypt {
       else this.tonics++;
       this.draft=MAP;
     }else if(this.draft===FORGE){
-      const index=action-1;
-      if(this.gear[index]!>=10)this.gold+=6;
-      else{
-        this.gear[index]!++;
-        if(index===1)this.hp+=5;
-      }
-      this.draft=MAP;
+      this.drop(2,action-1);
     }else if(this.draft===SKILL){
       const id=this.options[action-1]!;
       if(id===8)this.tonics++;
       else if(id===9)this.gold+=6;
       else this.skills[id]!++;
       if(id===5)this.hp+=6;
-      this.draft=this.slot<0?MAP:LOOT;
-    }else if(this.draft===LOOT){
-      if(action===1){
-        const prior=this.maximum;
-        this.gear[this.slot]=this.rank;
-        this.hp=Math.max(1,this.hp+this.maximum-prior);
-      }else if(action===2)this.gold+=this.rank*3;
-      else this.tonics++;
-      this.slot=-1;this.draft=MAP;
+      this.draft=this.pending?LOOT:MAP;
     }else{
       const cost=[12,5,0][action-1]!;
       if(this.gold<cost)invalid();
@@ -300,6 +365,7 @@ export class SaltCrypt {
     this.walk(e,aim,kind===EEL?speed+2:speed);
   }
   step(action:number){
+    if(this.draft===MAP){this.explore(action);return;}
     if(this.draft>=0){this.choose(action);return;}
     if(action===POTION){
       if(!this.tonics||this.hp>=this.maximum)invalid();
@@ -312,7 +378,7 @@ export class SaltCrypt {
     this.cooldown--;this.strike--;this.hurt--;
     if(this.guard>0)this.guard--;
     if(action===1){
-      this.cooldown=90-12*this.skills[3]!;
+      this.cooldown=Math.max(24,90-12*this.skills[3]!-this.totals[FOCUS]!);
       if(this.archetype===BASTION)this.guard=24;
       const keg=this.blocks.find(b=>b.powder&&distance(b,this.hero)<=sq(this.radius));
       if(keg)this.detonate(keg);
@@ -345,9 +411,9 @@ export class SaltCrypt {
         }
         if(!victim)break;
         struck.add(victim);
-        victim.hp-=this.power;victim.slow=Math.max(victim.slow,this.skills[6]!*9+(this.archetype===FROST?9:0));
-        this.strike=[9,11,7][this.archetype]!-this.skills[2]!;
-        const splash=this.skills[1]!+Number(this.archetype===BASTION);
+        victim.hp-=this.power;victim.slow=Math.max(victim.slow,this.skills[6]!*9+this.totals[CHILL]!+(this.archetype===FROST?9:0));
+        this.strike=this.period;
+        const splash=this.skills[1]!+this.totals[SPLASH]!+Number(this.archetype===BASTION);
         if(splash)for(const e of this.enemies)if(e!==victim&&distance(e,victim)<=sq(65))e.hp-=splash;
       }
     }
@@ -356,7 +422,7 @@ export class SaltCrypt {
       if(e.hp<=0){
         this.score([40,55,70,190,360,75,60,55][e.kind]!);
         this.gold+=chief?4:1;this.xp+=chief?3:1;
-        if(++this.kills%5===0)this.hp=Math.min(this.maximum,this.hp+this.skills[7]!);
+        if(++this.kills%5===0)this.hp=Math.min(this.maximum,this.hp+this.skills[7]!+this.totals[LEECH]!);
       }else{
         if(!e.stun&&!e.wind&&distance(e,this.hero)<=sq(chief?35:24))
           this.hit([3,2,4,4,6,5,2,3][e.kind]!+Math.floor(this.threat/9));

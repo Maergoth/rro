@@ -90,7 +90,7 @@ func layout() -> void:
 	var area:=arcade.get_global_rect().grow(1)
 	for node in arcade.find_children("*","Control",true,false):
 		if not node.is_visible_in_tree():continue
-		check(area.encloses(node.get_global_rect()),"inside phone "+str(node.name))
+		check(area.encloses(node.get_global_rect()),"inside phone "+str(node.name)+" "+(node.text if node is Label else "")+str(node.get_global_rect()))
 		if node is Label and node.autowrap_mode==TextServer.AUTOWRAP_OFF:
 			var face:Font=node.get_theme_font("font")
 			var pt:int=node.get_theme_font_size("font_size")
@@ -137,20 +137,32 @@ func check_crypt_classes() -> void:
 		press(KEY_SPACE)
 		advance(1)
 		check(arcade.special.disabled and run.cooldown==90 and run.guard==(24 if id==1 else 0),"Class cast")
-		run._visit(run.rooms.find(run.SPRING))
-		arcade.crypt.prompt()
+		run._visit(run.rooms.find(run.SPRING),1)
+		check(run.event and run.draft==run.MAP and run.enemies.is_empty(),"A walkable spring replaces combat")
+		press(KEY_SPACE)
+		advance(48)
+		check(run.draft==run.SPRING and vault.landmark.visible,"Reach the modeled spring")
 		layout()
 		press(KEY_3)
 		check(run.hp==run.maximum()-6 and run.draft==run.SKILL,"Spring oath grants a skill")
 		press(KEY_1)
-		arcade.overlay.hide()
-		arcade.overlay.queue_free()
-		run._visit(run.rooms.find(run.FORGE))
-		arcade.crypt.prompt()
+		run._visit(run.rooms.find(run.FORGE),-5)
+		advance(1)
+		press(KEY_SPACE)
+		advance(40)
 		layout()
 		var old:int=run.hp
 		press(KEY_2)
-		check(run.gear[1]==1 and run.hp==old+5 and run.draft==run.MAP,"Forge upgrade")
+		check(run.draft==run.LOOT and run.pending.slot==1 and run.gear[1].quality==0,"Forge offers a separate mantle")
+		press(KEY_4)
+		check(run.stash.size()==1 and run.hp==old and run.draft==run.MAP,"Stow without equipping")
+		press(KEY_I)
+		var spare:Button=arcade.crypt.pack.find_child("Stored0",true,false)
+		tap(spare.get_global_rect().get_center())
+		advance(1)
+		check(run.from_pack==0 and run.draft==run.LOOT,"Compare from inventory")
+		press(KEY_1)
+		check(run.gear[1].quality>0 and run.stash.is_empty() and run.hp==old,"Swap outside combat without free healing")
 	host.surface.size=Vector2i(original)
 	host.page.size=original
 	apps.free()
@@ -162,50 +174,43 @@ func check_equipment() -> void:
 	var original:=host.page.size
 	# Check the real game fit and input transforms without rebuilding a
 	# run when the player rotates during a choice or inventory inspection.
-	for variant in [[0,1,3,"Upgrade","Bolt damage  6 → 8","Burst damage  9 → 11"],
-			[1,6,1,"Downgrade","Health  2 / 64 → 1 / 39","-25 maximum HP"],
-			[1,0,10,"Upgrade","Health  2 / 34 → 52 / 84","+50 maximum HP"],
-			[2,3,2,"Downgrade","Bolt range  182 → 170","-12 bolt range"],
-			[2,4,4,"Same stats","Bolt range  194 → 194","Opal Prism"]]:
-		for action in [1,2,3]:
-			var run=Rules.create(3,77)
+	for slot in 3:
+		for action in [1,2,3,4]:
+			var run=Rules.create(3,77+slot+action)
 			run.tick(1)
 			arcade._play(run)
-			run.gear.assign([1,2,3])
-			run.slot=variant[0]
-			run.gear[run.slot]=variant[1]
-			run.rank=variant[2]
+			run._drop(1,slot)
+			run._decide(1)
+			run._drop(2,slot)
 			run.hp=2
-			run.skills[4]=2
-			run.skills[5]=1
-			run.draft=run.LOOT
-			var prior:String=arcade.crypt._gear_name(run.slot,variant[1])
-			var found:String=arcade.crypt._gear_name(run.slot,run.rank)
+			var item:Dictionary=run.pending
+			var prior:String=run.gear[slot].name
+			var found:String=item.name
 			var worn:Array=run.gear.duplicate()
 			arcade.crypt.prompt()
-			for wide in [true,false] if variant[0]==1 else [false,true]:
+			for wide in [true,false] if slot==1 else [false,true]:
 				var screen:=Phone.PANEL if wide else Vector2(Phone.PANEL.y,Phone.PANEL.x)
 				host.surface.size=Vector2i(screen)
 				host.page.size=screen-Vector2(0,112)
 				apps.reflow()
 				layout()
 				check(host.page.get_global_rect().encloses(arcade.get_global_rect()),"Equipment panel fits the device")
-				check(visible_text(run.SLOTS[run.slot]+" slot") and visible_text("Replaces "+prior) and visible_text("Equip "+found),"Both items and slot before changing")
-				check(visible_text(variant[3]) and visible_text(variant[4]) and visible_text(variant[5]),"Compare effective stats "+str(variant))
-				check(visible_text("Keep "+prior) and visible_text("for %d gold"%(run.rank*3)) and visible_text("into a tonic"),"Keep choices show exact rewards")
+				check(visible_text(run.SLOTS[slot]) and visible_text(prior) and visible_text(found),"See both items and slot")
+				check(visible_text("Damage ") and visible_text("Range ") and visible_text("Pace ") and visible_text("HP 2/"),"Compare effective stats")
+				check(arcade.overlay.find_child("Choice2",true,false).text.contains("%d gold"%item.value),"Item sale price")
 				click("Inventory   ·   I")
 				layout()
-				check(arcade.phase=="pack" and visible_text(prior) and visible_text("Comparing with "+found),"Inspect the current item and pending drop")
+				check(arcade.phase=="pack" and visible_text(prior),"Inspect the current item and pending drop")
 				advance(3)
 				press(KEY_I)
 				check(arcade.phase=="draft" and run.ticks==1 and run.gear==worn and run.tape==[0,1],"Inspection and reflow leave the choice untouched")
 			var choice:Button=arcade.overlay.find_child("Choice%d"%action,true,false)
 			check(choice!=null and choice.is_visible_in_tree(),"Loot action "+str(action))
 			if choice:tap(choice.get_global_rect().get_center())
-			if action==1:worn[variant[0]]=variant[2]
+			if action==1:worn[slot]=item
 			check(run.tape==[0,1,1,action] and run.gear==worn and run.draft==run.MAP,"Commit just one choice")
-			check(run.gold==(variant[2]*3 if action==2 else 0) and run.tonics==(2 if action==3 else 1),"Keep current item and collect the selected reward")
-			check(run.hp==(maxi(1,2+5*(variant[2]-variant[1])) if variant[0]==1 and action==1 else 2),"Preview matches health after equipping")
+			check(run.gold==(item.value if action==2 else 0) and run.tonics==(2 if action==3 else 1),"Keep current item and collect the selected reward")
+			check(run.hp==2 and run.stash.size()==int(action in [1,4]),"Swap keeps old gear and does not refill health")
 			press(KEY_I)
 			check(visible_text(found if action==1 else prior) and not visible_text("Comparing with"),"Inventory reflects the committed item")
 			press(KEY_I)
@@ -378,13 +383,20 @@ func check_games() -> void:
 	layout()
 	var origin:int=crypt.cell
 	var neighbor:int=crypt.cell+1
-	var tile=arcade.overlay.find_child("Room%d"%neighbor,true,false)
-	check(tile and not tile.disabled,"next room unlocked")
-	if tile:tap(tile.get_global_rect().get_center())
+	var tile:Button=arcade.crypt.routes[1]
+	check(arcade.field.is_visible_in_tree() and arcade.crypt.chart.is_visible_in_tree() and not tile.disabled,"Side map offered alongside the live room")
+	tap(tile.get_global_rect().get_center())
+	advance(1)
+	check(crypt.cell==origin and crypt.walking,"Direction starts a walk, not a teleport")
+	for i in 120:
+		if crypt.cell==neighbor:break
+		advance(1)
+	check(crypt.hero.x==64,"Enter through the opposite door")
 	check(crypt.cell==neighbor and crypt.visited==2 and crypt.multiplier()==112,"step into a harder room")
 	var steps:=0
 	var prompts:={}
 	while not crypt.ended and crypt.depth==1 and steps<Rules.LIMIT:
+		if crypt.draft==crypt.MAP:prompts[crypt.MAP]=true
 		if crypt.draft>=0:
 			if not prompts.has(crypt.draft):
 				layout()
@@ -395,11 +407,6 @@ func check_games() -> void:
 				press(KEY_I)
 				check(arcade.phase=="draft" and crypt.ticks==before,"inspect pack and resume the same choice")
 			var cmd:=crypt_move(crypt,steps,0)
-			if crypt.draft==crypt.MAP and crypt.cell==neighbor:
-				var prior:int=crypt.points
-				arcade.crypt._choose(origin+1)
-				check(crypt.cell==origin and crypt.points==prior and crypt.visited==2,"no points for backtracking")
-				arcade.crypt._choose(neighbor+1)
 			arcade.crypt._choose(cmd)
 		else:
 			var cmd:=crypt_move(crypt,steps,0)
@@ -407,7 +414,7 @@ func check_games() -> void:
 			advance(1)
 		steps+=1
 	check(crypt.depth==2 and crypt.sealed and crypt.level>1 and crypt.area()==1,"defeat guardian and descend with gear")
-	check(prompts.has_all([crypt.MAP,crypt.SKILL,crypt.MARKET,crypt.LOOT]) and crypt.gear.max()>0 and crypt.skills.max()>0,"skill, map, trade and loot choices")
+	check(prompts.has_all([crypt.MAP,crypt.SKILL,crypt.MARKET,crypt.LOOT]) and crypt.gear.any(func(g):return g.quality>0) and crypt.skills.max()>0,"skill, map, trade and loot choices")
 	layout()
 	check_crypt_classes()
 	check_equipment()
@@ -432,7 +439,9 @@ func route(run,goal:int) -> int:
 		for i in 20:
 			if not run.rooms[i] or seen.has(i) or not run.adjacent(i,here):continue
 			if run.rooms[i]==run.BOSS and run.sealed:continue
-			if i==run.cell:return here+1
+			if i==run.cell:
+				var gate:Vector2i=run.DOORS[here-i]
+				return 2+gate.x+600*gate.y
 			seen[i]=true
 			queue.append(i)
 	return 0
@@ -442,14 +451,15 @@ func crypt_move(run,i:int,n:int) -> int:
 	if run.draft==run.SPRING:return 1 if run.hp<=run.maximum()-12 else 2
 	if run.draft==run.FORGE:return 1+n%3
 	if run.draft==run.MAP:
-		if run.allows(run.STAIRS):return run.STAIRS
+		if run.walking:return 0
+		if run.allows(1):return 1
 		for kind in [run.CHEST,run.TRADER]:
 			var goal:int=run.rooms.find(kind)
 			if not run.seen.has(goal) and (n%2==0 or kind==run.CHEST):
 				var step:=route(run,goal)
 				if step:return step
 		return route(run,run.rooms.find(run.WARDEN if run.sealed else run.BOSS))
-	if run.draft==run.LOOT:return 1 if run.gear[run.slot]<run.rank else 3
+	if run.draft==run.LOOT:return 1 if run.gear[run.pending.slot].quality<=run.pending.quality else 3
 	if run.draft==run.MARKET:return 1 if run.allows(1) else 2 if run.allows(2) else 3
 	if run.draft==run.SKILL:
 		for skill in [4,0,2,1,7,5,3,6]:

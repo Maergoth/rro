@@ -225,7 +225,21 @@ func animate(canvas:Control,game,fraction:float) -> void:
 				canvas.draw_circle(ember,1.5,Color(flame,1.-phase/30.))
 	var hero:=Vector2(game.previous).lerp(game.hero,fraction)
 	var tint:=Color(Models.SPIRITS[game.archetype])
-	canvas.draw_circle(hero,game.reach(),Color(tint,.28),false,1.5,true)
+	for step:int in game.DOORS:
+		if not game.connected(step):continue
+		var at:=Vector2(game.DOORS[step])
+		var dir:=Vector2(game.CENTER).direction_to(at)
+		var side:=dir.orthogonal()*10
+		if game.can_exit(step):
+			var tip:=at+dir*(4.+sin(clock*.25)*3.)
+			canvas.draw_line(tip-dir*10-side,tip,AQUA,4.,true)
+			canvas.draw_line(tip-dir*10+side,tip,AQUA,4.,true)
+		else:
+			canvas.draw_line(at-side*1.6,at+side*1.6,RED if game.rooms[game.cell+step]==game.BOSS and game.sealed else GOLD,4.,true)
+	if game.draft==game.MAP:
+		if game.event or game.rooms[game.cell]==game.BOSS:
+			canvas.draw_circle(game.CENTER,40+sin(clock*.21)*2,Color(GOLD,.83),false,2.,true)
+	else:canvas.draw_circle(hero,game.reach(),Color(tint,.28),false,1.5,true)
 	canvas.draw_arc(hero,15,.12,PI-.12,18,tint,1.7,true)
 	if game.guard>0:
 		canvas.draw_circle(hero+Vector2.UP*8,26,Color(tint,.13))

@@ -1,7 +1,7 @@
 extends RefCounted
 ## One replay command per combat tick or paused choice. Mirror all scoring
 ## and random draws in server/salt-crypt.ts. Visual effects use no rolls.
-const MAP:=0
+const MAP:=-2 # Free movement after a fight or inside a peaceful room.
 const SKILL:=1
 const LOOT:=2
 const MARKET:=3
@@ -42,7 +42,10 @@ const BOSS:=5
 const ELITE:=6
 const SPRING:=7
 const FORGE:=8
-const STAIRS:=21
+const CENTER:=Vector2i(300,180)
+const DOORS:={-5:Vector2i(300,28),1:Vector2i(576,180),5:Vector2i(300,332),-1:Vector2i(24,180)}
+const DIRECTIONS:={-5:"North",1:"East",5:"South",-1:"West"}
+const PACK:=216004
 const POTION:=216003
 const CAPS:=[2,3,3,3,6,0,3,2]
 const AREAS:=["Salt Quay","Glass Garden","Ember Works"]
@@ -52,8 +55,10 @@ const EFFECTS:=["Bolts hit one more target.","Bolts deal +1 damage to nearby foe
 	"Recharge your power 0.6 seconds faster.","Deal +1 damage with bolts and powers.","Gain 6 health and raise the limit by 6.",
 	"Slow each bolt target for 0.45 seconds longer.","Heal 1 more HP every fifth kill.","Carry another healing tonic.","Collect 6 gold."]
 const SLOTS:=["Lantern","Mantle","Prism"]
-const PREFIX:=["Plain","Brass","Cobalt","Jade","Opal","Coral","Flint","Amber","Ruby","Sun","Star"]
-const BONUS:=[1,5,12]
+enum {FORCE,LIFE,DISTANCE,HASTE,PACE,FOCUS,SPLASH,CHILL,LEECH}
+const BASES:=["Kiln Bell","Swiftwick","Cinder Cage","Iron Hull","Windcloak","Leechskin","Far Glass","Rime Lens","Starburst"]
+const AFFIXES:=["Fierce","Vital","Keen","Quick","Fleet","Lucid","Volatile","Glacial","Hungry"]
+const QUALITIES:=["Starter","Fine","Rare","Relic"]
 var mode:=3
 var archetype:=LAMP
 var guard:=0
@@ -89,11 +94,17 @@ var strike:=0
 var hurt:=0
 var kills:=0
 var elapsed:=0
-var gear:Array[int]=[0,0,0]
+var gear:Array[Dictionary]=[]
+var stash:Array[Dictionary]=[]
+var pending:Dictionary={}
+var from_pack:=-1
+var totals:Array[int]=[0,0,0,0,0,0,0,0,0]
+var event:=false
+var walking:=false
+var halls:Dictionary={}
+var room_change:=0
 var skills:Array[int]=[0,0,0,0,0,0,0,0]
 var options:Array[int]=[]
-var slot:=-1
-var rank:=0
 var enemies:Array[Dictionary]=[]
 var warnings:Array[Dictionary]=[]
 var bolts:Array[Vector2]=[]
@@ -104,6 +115,7 @@ var burst_center:=Vector2.ZERO
 
 func _init(initial:int,duration:int) -> void:
 	state=initial
+	for i in 3:gear.append(_plain(i))
 	limit=duration
 	_next_floor()
 	draft=CLASS
@@ -112,15 +124,13 @@ func roll(n:int) -> int:
 	state=state*48271%2147483647
 	return state%n
 
-func maximum() -> int:return HEALTH[archetype]+gear[1]*BONUS[1]+skills[5]*6
-func damage() -> int:return POWER[archetype]+gear[0]*BONUS[0]+skills[4]
-func reach() -> int:return RANGE[archetype]+gear[2]*BONUS[2]
-func speed() -> int:return SPEED[archetype]
-func period() -> int:return PERIOD[archetype]-skills[2]
+func maximum() -> int:return HEALTH[archetype]+totals[LIFE]+skills[5]*6
+func damage() -> int:return POWER[archetype]+totals[FORCE]+skills[4]
+func reach() -> int:return RANGE[archetype]+totals[DISTANCE]
+func speed() -> int:return SPEED[archetype]+totals[PACE]
+func period() -> int:return maxi(3,PERIOD[archetype]-skills[2]-totals[HASTE])
 func radius() -> int:return RADIUS[archetype]
 func power_name() -> String:return POWERS[archetype]
-func gear_delta() -> int:return (rank-gear[slot])*BONUS[slot]
-func equipped_hp() -> int:return maxi(1,hp+gear_delta()) if slot==1 else hp
 func threat() -> int:return visited-1+3*(depth-1)
 func required() -> int:return 8+4*(level-1)
 func multiplier() -> int:return 100+(visited-1)*12
@@ -142,6 +152,7 @@ func _next_floor() -> void:
 	rooms.resize(20)
 	rooms.fill(0)
 	seen.clear()
+	halls.clear()
 	sealed=true
 	var row:=1+roll(2)
 	var start:=row*5
@@ -159,31 +170,20 @@ func _next_floor() -> void:
 		rooms[branches[branch]]=room
 	_visit(start)
 
-func _visit(dest:int) -> void:
+func _visit(dest:int,entry:=0) -> void:
 	cell=dest
-	if seen.has(cell):return
-	seen[cell]=true
-	visited+=1
+	room_change+=1
 	var room:=rooms[cell]
-	if room in [SPRING,FORGE]:
-		draft=room
-		return
-	if room==TRADER:
-		draft=MARKET
-		return
-	if room==CHEST:
-		_drop(1)
-		draft=LOOT
-		return
-	draft=-1
-	hero=Vector2i(300,180)
+	var gate:Vector2i=DOORS.get(-entry,CENTER)
+	hero=Vector2i(300 if gate.x==300 else 64 if gate.x<300 else 536,180 if gate.y==180 else 58 if gate.y<180 else 302)
+	walking=false
 	previous=hero
 	target=hero
 	warnings.clear()
 	enemies.clear()
 	bolts.clear()
 	sparks.clear()
-	hurt=0
+	hurt=23 if entry else 0
 	guard=0
 	strike=0
 	elapsed=0
@@ -191,6 +191,24 @@ func _visit(dest:int) -> void:
 	burst_at=-100
 	fired_at=-100
 	blast_at=-100
+	draft=MAP
+	event=false
+	if halls.has(cell):
+		layout=halls[cell].layout
+		blocks=halls[cell].blocks
+	else:
+		blocks=[]
+		layout=0
+	if seen.has(cell):
+		_navigation()
+		return
+	seen[cell]=true
+	visited+=1
+	if room in [SPRING,FORGE,TRADER,CHEST]:
+		event=true
+		_navigation()
+		return
+	draft=-1
 	var chief:=4 if room==BOSS else 3 if room in [WARDEN,ELITE] else 0
 	# A patrol always has a caster beyond starter range and a slow guard.
 	# Stagger each wall's entrances so foes cannot stack on the first tick.
@@ -220,11 +238,116 @@ func _visit(dest:int) -> void:
 	for i in shape.size():
 		var b:Array=shape[i]
 		blocks.append({"at":Vector2i(600-b[0] if flip else b[0],b[1]),"half":Vector2i(b[2],b[3]),"powder":i==shape.size()-1})
+	halls[cell]={"layout":layout,"blocks":blocks}
 	_navigation()
 
-func _drop(extra:int) -> void:
-	slot=roll(3)
-	rank=mini(10,1+floori(threat()/7.)+extra+int(roll(4)==0))
+func connected(step:int) -> bool:
+	var dest:=cell+step
+	return DOORS.has(step) and dest>=0 and dest<20 and rooms[dest]!=0 and adjacent(cell,dest)
+
+func can_exit(step:int) -> bool:
+	return draft==MAP and not event and connected(step) and (rooms[cell+step]!=BOSS or not sealed)
+
+func _explore(action:int) -> void:
+	previous=hero
+	if action>=PACK:
+		from_pack=action-PACK
+		pending=stash[from_pack]
+		draft=LOOT
+		walking=false
+		target=hero
+		return
+	if action:
+		target=CENTER if action==1 else _destination(Vector2i((action-2)%600,floori((action-2)/600.)))
+		walking=true
+	if not walking:return
+	hero=_walk(hero,target,speed())
+	var room:=rooms[cell]
+	if (event or room==BOSS) and target.distance_squared_to(CENTER)<=40*40 and hero.distance_squared_to(CENTER)<=38*38:
+		walking=false
+		target=hero
+		if room==BOSS:
+			hp=mini(maximum(),hp+8)
+			_next_floor()
+			return
+		event=false
+		if room==CHEST:_drop(1)
+		else:draft=MARKET if room==TRADER else room
+		return
+	for step:int in DOORS:
+		if not can_exit(step):continue
+		var door:Vector2i=DOORS[step]
+		if target.distance_squared_to(door)<=32*32 and hero.distance_squared_to(door)<=29*29:
+			_visit(cell+step,step)
+			return
+	if hero==target:walking=false
+
+func _plain(slot:int) -> Dictionary:
+	return {"slot":slot,"base":-1,"quality":0,"stats":[0,0,0,0,0,0,0,0,0],"value":0,"name":"Plain "+SLOTS[slot]}
+
+func _drop(extra:int,slot:=-1) -> void:
+	if slot<0:slot=roll(3)
+	var item:=_plain(slot)
+	var s:Array=item.stats
+	var base:=slot*3+roll(3)
+	var luck:=roll(100)+extra*12
+	var quality:=3 if luck>=95 else 2 if luck>=65 else 1
+	var strength:=1+mini(5,floori(threat()/9.))+roll(2)
+	match base:
+		0:
+			s[FORCE]=strength+2
+			s[HASTE]=-2
+		1:
+			s[HASTE]=2
+			s[DISTANCE]=-18
+		2:
+			s[FORCE]=strength
+			s[SPLASH]=1
+		3:
+			s[LIFE]=strength*5+6
+			s[PACE]=-1
+		4:
+			s[LIFE]=strength*2
+			s[PACE]=2
+		5:
+			s[LIFE]=strength*3
+			s[LEECH]=1
+		6:s[DISTANCE]=strength*14+20
+		7:
+			s[FOCUS]=16
+			s[CHILL]=6
+		8:
+			s[SPLASH]=2
+			s[DISTANCE]=-12
+	var pool:Array[int]=[]
+	for i in s.size():
+		if not s[i]:pool.append(i)
+	for i in quality:
+		var stat:int=pool.pop_at(roll(pool.size()))
+		s[stat]=[1,4,14,1,1,8,1,7,1][stat]+(roll(3) if stat<=DISTANCE else 0)
+		if i==0:item.name=AFFIXES[stat]+" "+BASES[base]
+	item.base=base
+	item.quality=quality
+	item.value=2*quality+strength
+	pending=item
+	draft=LOOT
+
+func _decide(action:int) -> void:
+	var item_slot:int=pending.slot
+	var old:=gear[item_slot]
+	if from_pack>=0:stash.remove_at(from_pack)
+	if action==1:
+		if old.quality:stash.append(old)
+		gear[item_slot]=pending
+		for i in totals.size():totals[i]+=pending.stats[i]-old.stats[i]
+		hp=mini(hp,maximum())
+	elif action==2:gold+=pending.value
+	elif action==3:tonics+=1
+	elif from_pack>=0:stash.insert(from_pack,pending)
+	else:stash.append(pending)
+	pending={}
+	from_pack=-1
+	draft=MAP
 
 func _offer() -> void:
 	draft=SKILL
@@ -241,8 +364,10 @@ func _clear() -> void:
 	var room:=rooms[cell]
 	if room==WARDEN:sealed=false
 	if room==BOSS:_score(480)
-	if room in [BOSS,WARDEN,ELITE] or roll(3)==0:_drop(2 if room==BOSS else 0)
-	draft=MAP if slot<0 else LOOT
+	target=hero
+	walking=false
+	warnings.clear()
+	_drop(2 if room==BOSS else 1 if room in [WARDEN,ELITE] else 0)
 	if xp>=required():
 		xp-=required()
 		level+=1
@@ -250,9 +375,10 @@ func _clear() -> void:
 
 func allows(action:int) -> bool:
 	if draft==MAP:
-		if action==STAIRS:return rooms[cell]==BOSS
-		var dest:=action-1
-		return dest>=0 and dest<20 and rooms[dest]!=0 and adjacent(cell,dest) and (rooms[dest]!=BOSS or not sealed)
+		if action>=PACK:return action-PACK<stash.size()
+		if action==1:return event or rooms[cell]==BOSS
+		return action>=0 and action<=216001
+	if draft==LOOT:return action>=1 and action<=4 and not pending.is_empty()
 	if draft==SPRING:return (action==1 and hp<maximum()) or action==2 or (action==3 and hp>6)
 	if draft>=0:return action>=1 and action<=3 and (draft!=MARKET or gold>=[12,5,0][action-1])
 	if action==POTION:return tonics>0 and hp<maximum()
@@ -272,33 +398,15 @@ func _choose(action:int) -> void:
 			if action==1:hp=mini(maximum(),hp+16)
 			else:tonics+=1
 			draft=MAP
-		FORGE:
-			var index:=action-1
-			if gear[index]>=10:gold+=6
-			else:
-				gear[index]+=1
-				if index==1:hp+=5
-			draft=MAP
-		MAP:
-			if action==STAIRS:
-				hp=mini(maximum(),hp+8)
-				_next_floor()
-			else:_visit(action-1)
+		FORGE:_drop(2,action-1)
 		SKILL:
 			var id:=options[action-1]
 			if id==8:tonics+=1
 			elif id==9:gold+=6
 			else:skills[id]+=1
 			if id==5:hp+=6
-			draft=MAP if slot<0 else LOOT
-		LOOT:
-			if action==1:
-				hp=equipped_hp()
-				gear[slot]=rank
-			elif action==2:gold+=rank*3
-			else:tonics+=1
-			slot=-1
-			draft=MAP
+			draft=MAP if pending.is_empty() else LOOT
+		LOOT:_decide(action)
 		MARKET:
 			gold-=[12,5,0][action-1]
 			if action==1:_offer()
@@ -486,11 +594,11 @@ func _fire() -> void:
 		var foe:Dictionary=enemies[victim]
 		foe.hp-=damage()
 		foe.hit=ticks
-		foe.slow=maxi(foe.slow,skills[6]*9+(9 if archetype==FROST else 0))
+		foe.slow=maxi(foe.slow,skills[6]*9+totals[CHILL]+(9 if archetype==FROST else 0))
 		strike=period()
 		fired_at=ticks
 		bolts.append(Vector2(foe.at))
-		var splash:=skills[1]+int(archetype==BASTION)
+		var splash:=skills[1]+totals[SPLASH]+int(archetype==BASTION)
 		if splash:
 			for i in enemies.size():
 				if i!=victim and enemies[i].at.distance_squared_to(foe.at)<=65*65:
@@ -509,7 +617,7 @@ func _fight(action:int) -> void:
 	hurt-=1
 	if guard>0:guard-=1
 	if action==1:
-		cooldown=90-12*skills[3]
+		cooldown=maxi(24,90-12*skills[3]-totals[FOCUS])
 		burst_at=ticks
 		burst_center=hero
 		if archetype==BASTION:guard=24
@@ -549,7 +657,7 @@ func _fight(action:int) -> void:
 			gold+=4 if chief else 1
 			xp+=3 if chief else 1
 			kills+=1
-			if kills%5==0:hp=mini(maximum(),hp+skills[7])
+			if kills%5==0:hp=mini(maximum(),hp+skills[7]+totals[LEECH])
 			sparks.append({"at":Vector2(e.at),"time":ticks})
 		else:
 			alive.append(e)
@@ -564,7 +672,8 @@ func tick(action:int) -> void:
 	if action:
 		tape.append(ticks)
 		tape.append(action)
-	if draft>=0:_choose(action)
+	if draft==MAP:_explore(action)
+	elif draft>=0:_choose(action)
 	else:_fight(action)
 	ticks+=1
 	ended=ended or ticks>=limit

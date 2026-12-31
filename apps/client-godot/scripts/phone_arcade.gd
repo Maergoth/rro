@@ -229,7 +229,16 @@ func _pointer(event:InputEvent) -> void:
 			0:_command(1)
 			1:_command(1 if p.x<188 else 2 if p.x>412 else 3)
 			2:_launch()
-			3:_command(_destination(p))
+			3:
+				if run.draft==run.MAP:
+					for step:int in run.DOORS:
+						if run.can_exit(step) and p.distance_to(run.DOORS[step])<=38:
+							crypt._route(step)
+							return
+					if run.allows(1) and p.distance_to(run.CENTER)<=49:
+						_command(1)
+						return
+				_command(_destination(p))
 
 func _destination(p:Vector2) -> int:
 	return 2+clampi(int(p.x),0,599)+600*clampi(int(p.y),0,359)
@@ -304,7 +313,12 @@ func _process(dt:float) -> void:
 		if mode==0 and run.boost!=keys.has(KEY_SHIFT):action|=4
 		if mode==3 and not run.allows(action):action=0
 		var points:int=run.points
+		var room:int=run.room_change if mode==3 else 0
 		run.tick(action)
+		if mode==3 and room!=run.room_change:
+			waiting.clear()
+			keys.clear()
+			host.game.sound.play_effect("tap")
 		if run.ended:
 			_finish()
 			return

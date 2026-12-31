@@ -22,6 +22,8 @@ Entering a restaurant discards the commute scene. The client carries across a sm
 
 Run `node tools/three/home-fixtures.mjs` after building the server. Use `godot --headless --path apps/client-godot --script ../../tools/three/check-window-detail.gd` for the window, range, privacy and full furniture checks. Append `-- --close-while-loading` to test shutdown with a pending mesh job. Use `check-home-doors.gd` to exercise the door transitions.
 
+In Salt Crypt, the room and route map share the phone screen. Select a connected exit on the map or use its arrow key. The hero walks to that door and enters the next room from the opposite side. Inspect a find against the equipped item before deciding what to wear, keep or sell.
+
 The phone arcade plays on the client. The server issues a seed and accepts one scored run per ticket. It replays the input sequence on submission, validates timing and records each character’s highest score per game. A repeated finish returns the saved result. A new game replaces the outstanding ticket and runs expire after 30 minutes. No simulation ticks or per-frame messages are required. Run `node --test tests/arcade.test.mjs` and the headless `check-phone-arcade.gd` for rules and controls.
 
 Run `godot --headless --path apps/client-godot --script ../../tools/three/check-car-range.gd` to check the 72 catalog variants. Use the same command with `check-car-cabin.gd` for switch operation and interlocks, `check-commute-grip.gd` for joint motion, and `check-street-sight.gd` for openings and dividers. For cabin previews, omit `--headless` and append `--` followed by an existing absolute output directory. The rendered range test captures each base model plus a top trim and produces a comparison sheet.

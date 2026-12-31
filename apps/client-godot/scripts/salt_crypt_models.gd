@@ -192,18 +192,20 @@ func paving() -> ArrayMesh:
 	meshes.slate=mesh
 	return mesh
 
-func border(area:int) -> ArrayMesh:
-	var key:="walls%d"%area
+func border(area:int,openings:=0) -> ArrayMesh:
+	var key:="walls%d/%d"%[area,openings]
 	if meshes.has(key):return meshes[key]
 	var color:String=["647381","53736b","844b3b"][area]
 	var flare:String=["80e4f2","bdff88","ff7a2a"][area]
 	for d in [-1,1]:
 		for i in 15:
+			if i==7 and openings&(1 if d<0 else 4):continue
 			var p:=Vector3((i-7)*40,5,d*207)
 			_piece(ROCK,"box",p,Vector3(20,6,13),INK)
 			_piece(ROCK,"box",p+Vector3.UP*7,Vector3(19.3,4,12),color)
 			_piece(STEEL,"box",p+Vector3(0,11,d*6),Vector3(18,.6,1),BRASS)
 		for i in 10:
+			if i in [4,5] and openings&(8 if d<0 else 2):continue
 			var p:=Vector3(d*294,7,(i-4.5)*40)
 			_piece(ROCK,"box",p,Vector3(12,8,20),INK)
 			_piece(ROCK,"box",p+Vector3.UP*10,Vector3(11,5,19),color)
@@ -227,6 +229,71 @@ func border(area:int) -> ArrayMesh:
 	for i in 12:
 		var a:=TAU*i/12.
 		_piece(STEEL,"box",Vector3(sin(a)*61,.25,cos(a)*61),Vector3(1.3,.31,6),BRASS,Vector3(0,a,0))
+	return _bake(key)
+
+func doorway() -> ArrayMesh:
+	if meshes.has("arch"):return meshes.arch
+	_piece(ROCK,"box",Vector3.ZERO,Vector3(21,2,13),INK)
+	for d in [-1,1]:
+		for h in [4,13,22]:
+			_piece(ROCK,"box",Vector3(d*22,h,0),Vector3(5.8,4.4,11),IRON)
+		_piece(STEEL,"box",Vector3(d*22,27,0),Vector3(6.5,1.6,12),BRASS)
+		_piece(EMBER,"pearl",Vector3(d*22,30,0),Vector3.ONE*3,MINT)
+		_piece(STEEL,"box",Vector3(d*14,2,0),Vector3(1,.6,13),BRASS)
+	return _bake("arch")
+
+func encounter(kind:int,spent:bool) -> ArrayMesh:
+	var key:="encounter%d/%s"%[kind,spent]
+	if meshes.has(key):return meshes[key]
+	var light:=IRON if spent else MINT
+	_piece(ROCK,"disk",Vector3.ZERO,Vector3(37,2,37),INK)
+	_piece(STEEL,"rim",Vector3.UP*2,Vector3(35,6,35),BRASS)
+	match kind:
+		Rules.CHEST:
+			_piece(TIMBER,"box",Vector3.UP*10,Vector3(23,8,14),"8a4130")
+			_piece(STEEL,"box",Vector3.UP*18,Vector3(24,2,15),BRASS)
+			_piece(TIMBER,"box",Vector3.UP*20,Vector3(20,.6,12),INK)
+			var lid:=Vector3(0,30,-14) if spent else Vector3(0,24,0)
+			var tilt:=Vector3(-1.4,0,0) if spent else Vector3.ZERO
+			_piece(TIMBER,"box",lid,Vector3(23,5,14),"bc6240",tilt)
+			for d in [-1,1]:
+				_piece(STEEL,"box",lid+Vector3.RIGHT*d*16,Vector3(2,6,15),BRASS,tilt)
+				_piece(STEEL,"box",Vector3(d*16,10,0),Vector3(2,9,15),BRASS)
+			_piece(EMBER,"box",Vector3(0,17,16),Vector3(4,4,1),light)
+		Rules.TRADER:
+			_piece(TIMBER,"box",Vector3(0,9,10),Vector3(28,7,10),"9d5b39")
+			_piece(CLOTH,"box",Vector3(0,17,10),Vector3(25,1,11),"9e3250")
+			for i in 5:
+				_piece(SHELL,"ball",Vector3(10*i-20,22,12),Vector3(4,5,4),[BRASS,MINT,"dc655d"][i%3])
+				_piece(STEEL,"disk",Vector3(10*i-20,28,12),Vector3(2,2,2),BRASS)
+			if not spent:
+				_piece(CLOTH,"tumbler",Vector3(0,16,-12),Vector3(13,13,10),"68448d")
+				_piece(CLOTH,"ball",Vector3(0,33,-10),Vector3(11,12,10),"9961bc")
+				_piece(SHELL,"ball",Vector3(0,33,-4),Vector3(9,7,7),INK)
+				for d in [-1,1]:
+					_piece(EMBER,"pearl",Vector3(d*4,35,2),Vector3.ONE*1.7,IVORY)
+					_piece(STEEL,"ball",Vector3(d*11,22,1),Vector3.ONE*4,BRASS)
+				_piece(CLOTH,"cone",Vector3(0,47,-10),Vector3(16,8,16),"bc5688")
+		Rules.SPRING:
+			_piece(ROCK,"bowl",Vector3.UP*11,Vector3(28,11,28),IRON)
+			_piece(STEEL,"rim",Vector3.UP*21,Vector3(28,6,28),BRASS)
+			_piece(SHELL,"disk",Vector3.UP*20,Vector3(26,.7,26),"236b89")
+			for i in 3:
+				_piece(EMBER,"rim",Vector3.UP*21,Vector3(7+7*i,4,7+7*i),light)
+				if not spent:_piece(EMBER,"pearl",Vector3(sin(i*3.)*6,27+7*i,0),Vector3.ONE*(4-i),MINT)
+		Rules.FORGE:
+			_piece(ROCK,"box",Vector3.UP*9,Vector3(23,7,17),IRON)
+			for i in 6:
+				_piece(EMBER,"box",Vector3(i*7-17,16,0),Vector3(2,1,15),IRON if spent else "ff804a")
+			_piece(STEEL,"box",Vector3.UP*22,Vector3(8,7,7),INK)
+			_piece(STEEL,"box",Vector3.UP*30,Vector3(16,3,10),"9cacb3")
+			_piece(STEEL,"cone",Vector3(24,30,0),Vector3(6,9,6),IRON,Vector3(0,0,PI*.5))
+			_shaft(TIMBER,Vector3(-16,35,-7),Vector3(7,35,15),2,BRASS)
+			_piece(STEEL,"box",Vector3(-11,38,-3),Vector3(9,5,5),INK,Vector3(0,.8,0))
+		Rules.BOSS:
+			for i in 6:
+				_piece(ROCK,"box",Vector3(0,3+2*i,24-9*i),Vector3(22,3,4.5),IRON)
+				_piece(EMBER,"box",Vector3(0,6+2*i,28-9*i),Vector3(22,.5,.8),MINT)
 	return _bake(key)
 
 func solid(b:Dictionary,area:int) -> ArrayMesh:

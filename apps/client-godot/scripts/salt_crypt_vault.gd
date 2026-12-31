@@ -15,6 +15,8 @@ var party:=Node3D.new()
 var enemy_models:Dictionary={}
 var avatar:MeshInstance3D
 var cask:MeshInstance3D
+var landmark:MeshInstance3D
+var spent:=false
 var lantern:=OmniLight3D.new()
 var torches:Array[OmniLight3D]=[]
 var current_room:=-1
@@ -85,11 +87,25 @@ func _new_room(run) -> void:
 			group.remove_child(old)
 			old.queue_free()
 	enemy_models.clear()
-	current_room=run.visited
+	current_room=run.room_change
 	var area:int=run.area()
 	sky.ambient_light_color=MOOD[area]
 	for light in torches:light.light_color=FIRE[area]
-	_place(hall,atelier.border(area),Vector3.ZERO)
+	var openings:=0
+	var index:=0
+	for step:int in Rules.DOORS:
+		if run.connected(step):
+			openings|=1<<index
+			var outward:=Vector2(Rules.DOORS[step]-Rules.CENTER).normalized()
+			var door:=_place(hall,atelier.doorway(),floor_point(Vector2(Rules.DOORS[step])+outward*18))
+			door.rotation.y=outward.angle_to(Vector2.DOWN)
+		index+=1
+	_place(hall,atelier.border(area,openings),Vector3.ZERO)
+	landmark=null
+	spent=not run.event
+	var kind:int=run.rooms[run.cell]
+	if kind in [Rules.CHEST,Rules.TRADER,Rules.FORGE,Rules.SPRING,Rules.BOSS]:
+		landmark=_place(hall,atelier.encounter(kind,spent),Vector3.ZERO)
 	cask=null
 	for b in run.blocks:
 		var prop:=_place(hall,atelier.solid(b,area),floor_point(b.at))
@@ -102,7 +118,12 @@ func _new_room(run) -> void:
 		enemy_models[e.id]=foe
 
 func present(run,fraction:float) -> void:
-	if current_room!=run.visited:_new_room(run)
+	if current_room!=run.room_change:_new_room(run)
+	if landmark:
+		if spent==run.event:
+			spent=not run.event
+			landmark.mesh=atelier.encounter(run.rooms[run.cell],spent)
+		landmark.visible=run.draft==Rules.MAP
 	var t:float=run.ticks-1.+fraction
 	var hero:=Vector2(run.previous).lerp(run.hero,fraction)
 	var track:=Vector2(run.hero-run.previous)
@@ -116,7 +137,7 @@ func present(run,fraction:float) -> void:
 	lantern.light_color=Color("ff6340") if run.hurt>14 else Color(Models.SPIRITS[run.archetype])
 	lantern.light_energy=2.2+3.*maxf(0.,1.-(t-run.burst_at)/9.)
 	for i in torches.size():torches[i].light_energy=2.65+sin(t*.51+i)*.27
-	if cask and not run.blocks.back().powder:cask.hide()
+	if cask and (run.blocks.is_empty() or not run.blocks.back().powder):cask.hide()
 	if enemy_models.size()!=run.enemies.size():
 		for id in enemy_models.keys():
 			if run.enemies.any(func(e):return e.id==id):continue

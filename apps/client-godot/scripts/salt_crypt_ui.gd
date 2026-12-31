@@ -24,44 +24,99 @@ var tonic:Button
 var chart:Control
 var pack:Control
 var previous_phase:=""
+var routes:Dictionary={}
+var map_state:=[]
+var page:=0
+var stash_rows:Control
+const RARITY:=[Color("afc2d0"),JADE,Color("a4c9ff"),GOLD]
+const STATS:=["damage","max HP","range","haste","pace","focus","splash","chill","siphon"]
 
 func setup(game) -> void:
 	arcade=game
 	run=game.run
-	area=UI.text(game,Rect2(681,64,204,80),"",20,game.INK,840,CENTER)
-	game.stats.position=Vector2(679,144)
-	game.stats.size=Vector2(208,110)
-	game.stats.add_theme_font_size_override("font_size",18)
+	area=UI.text(game,Rect2(677,65,212,30),"",18,game.INK,840,CENTER)
+	game.stats.position=Vector2(677,94)
+	game.stats.size=Vector2(212,64)
+	game.stats.add_theme_font_size_override("font_size",16)
+	_panel(game,Rect2(681,160,204,133),NAVY)
 	chart=Control.new()
-	UI.place(game,chart,Rect2(695,257,176,118))
+	chart.name="RouteMap"
+	UI.place(game,chart,Rect2(684,164,198,125))
 	chart.draw.connect(_minimap)
-	counter=UI.text(game,Rect2(679,375,208,84),"",18,game.INK,740,CENTER)
+	chart.gui_input.connect(_map_input)
+	counter=UI.text(game,Rect2(676,293,214,32),"",16,game.INK,790,CENTER)
+	var row:=0
+	for step:int in Rules.DOORS:
+		var route:=_button(game,Rect2(681,326+row*33,204,30),"",_route.bind(step),TEAL,PAPER,16)
+		route.name="Exit"+Rules.DIRECTIONS[step]
+		routes[step]=route
+		row+=1
 	game._button(game.controls,Rect2(0,0,268,72),"Inventory   ·   I",inventory,false,22)
 	tonic=game._button(game.controls,Rect2(280,0,254,72),"",game._command.bind(run.POTION),false,21)
 	game.special=game._button(game.controls,Rect2(546,0,344,72),"Burst",game._command.bind(1),true,22)
 
 func refresh() -> void:
-	area.text="Floor %d\n%s"%[run.depth,run.AREAS[run.area()]]
-	arcade.stats.text="%s\n%d / %d HP   ·   %d foes\n%d / %d XP"%[run.CLASSES[run.archetype],run.hp,run.maximum(),run.enemies.size(),run.xp,run.required()]
-	counter.text="%s   ·   %d gold\n%s   ·   ×%.2f"%[run.ROOMS[run.rooms[run.cell]],run.gold,run.HALLS[run.layout],run.multiplier()*.01]
+	area.text="F%d  ·  %s"%[run.depth,run.AREAS[run.area()]]
+	arcade.stats.text="%d / %d HP   ·   %d / %d XP\n%d gold   ·   ×%.2f score"%[run.hp,run.maximum(),run.xp,run.required(),run.gold,run.multiplier()*.01]
+	var exploring:bool=run.draft==run.MAP
+	var kind:int=run.rooms[run.cell]
+	var action:bool=exploring and (run.event or kind==run.BOSS)
+	counter.text=run.ROOMS[kind]+("   ·   %d foes"%run.enemies.size() if run.enemies else "   ·   Clear" if not action else "")
 	tonic.disabled=not run.allows(run.POTION)
 	tonic.text="Tonic ×%d   ·   +12 HP"%run.tonics
-	arcade.special.disabled=run.cooldown>0
-	arcade.special.text=run.power_name()+("   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "   ·   Space")
+	arcade.special.disabled=not run.allows(1)
+	if exploring:
+		var verbs:={Rules.CHEST:"Open chest",Rules.TRADER:"Visit trader",Rules.SPRING:"Visit spring",Rules.FORGE:"Use forge",Rules.BOSS:"Descend  +8 HP"}
+		arcade.special.text=verbs[kind]+"  ·  Space" if action else "Choose an exit"
+	else:arcade.special.text=run.power_name()+("   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "   ·   Space")
+	var state:=[run.room_change,run.draft,run.event,arcade.phase]
+	if map_state==state:return
+	map_state=state
+	chart.queue_redraw()
+	for step:int in routes:
+		var route:Button=routes[step]
+		route.disabled=not run.can_exit(step)
+		var label:="Wall"
+		if run.connected(step):
+			var cell:int=run.cell+step
+			label="Clear" if run.seen.has(cell) and run.rooms[cell]!=run.BOSS else run.ROOMS[run.rooms[cell]]
+			if run.rooms[cell]==run.BOSS and run.sealed:label="Sealed"
+		route.text=Rules.DIRECTIONS[step]+"   ·   "+label
+	if arcade.phase in ["playing","ready"]:
+		if run.event:arcade.host.notice.text="Walk to the centre or press Space to interact. Each room gives its reward once."
+		elif exploring:arcade.host.notice.text="Walk through a lit door. Tap a route or press an arrow key to walk there. "+("Find the Warden to break the seal." if run.sealed else "The Guardian’s seal is broken.")
+		else:arcade.host.notice.text="Click or use WASD to move. Space casts "+run.power_name()+". Defeat the patrol to open the doors."
 
 func field_guide() -> String:
-	return "Step off charge lines. Pillars stop bolts and stun ramming beasts. Trigger red kegs with %s to blast a crowd."%run.power_name()
+	return "Dodge marked strikes. Pillars block bolts. Blast red kegs with %s. Visit the Warden, then defeat the Guardian and take the stairs."%run.power_name()
+
+func _position(i:int) -> Vector2:
+	return Vector2(19+i%5*40,15+floori(i/5.)*31)
 
 func _minimap() -> void:
 	for i in 20:
 		if not run.rooms[i]:continue
-		var pos:=Vector2(i%5*35,floori(i/5.)*29)
-		var color:Color=arcade.SEA if run.seen.has(i) else Color("c4b39e")
-		if i==run.cell:color=arcade.INK
-		chart.draw_rect(Rect2(pos,Vector2(32,26)),color)
-		if i==run.cell:chart.draw_circle(pos+Vector2(16,13),7,GOLD)
-		elif run.rooms[i] in [run.BOSS,run.WARDEN]:
-			Art.symbol(chart,pos+Vector2(16,13),run.rooms[i],PAPER if run.seen.has(i) else NAVY,.65)
+		for j in [i+1,i+5]:
+			if j>=20 or not run.rooms[j] or not run.adjacent(i,j):continue
+			var lit:bool=(i==run.cell and run.can_exit(j-i)) or (j==run.cell and run.can_exit(i-j))
+			chart.draw_line(_position(i),_position(j),JADE if lit else Color("56778f"),5)
+	for i in 20:
+		if not run.rooms[i]:continue
+		var p:=_position(i)
+		var color:=GOLD if i==run.cell else JADE if run.can_exit(i-run.cell) else Color("38566e") if run.seen.has(i) else Color("244157")
+		var tint:=NAVY if i==run.cell or run.can_exit(i-run.cell) else ROSE if run.rooms[i] in [Rules.WARDEN,Rules.BOSS] else PAPER
+		chart.draw_rect(Rect2(p-Vector2(16,13),Vector2(32,26)),color)
+		if i==run.cell:chart.draw_circle(p,7,NAVY)
+		elif run.seen.has(i) and run.rooms[i]!=Rules.BOSS:chart.draw_circle(p,3,tint)
+		else:Art.symbol(chart,p,run.rooms[i],tint,.67)
+
+func _map_input(input:InputEvent) -> void:
+	if not input is InputEventMouseButton or not input.pressed or input.button_index!=MOUSE_BUTTON_LEFT:return
+	for step:int in routes:
+		if run.connected(step) and _position(run.cell+step).distance_to(input.position)<19:_route(step)
+
+func _route(step:int) -> void:
+	if run.can_exit(step):arcade._command(arcade._destination(Rules.DOORS[step]))
 
 func key(k:int) -> bool:
 	if run.draft==run.CLASS and arcade.phase=="draft":
@@ -73,12 +128,13 @@ func key(k:int) -> bool:
 	if arcade.phase=="pack" and k==KEY_ENTER:
 		inventory()
 		return true
+	if arcade.phase=="playing" and run.draft==Rules.MAP:
+		var directions:={KEY_LEFT:-1,KEY_RIGHT:1,KEY_UP:-5,KEY_DOWN:5}
+		if k in directions:
+			_route(directions[k])
+			return true
 	if arcade.phase!="draft":return false
-	if run.draft==run.MAP:
-		var directions:={KEY_A:-1,KEY_LEFT:-1,KEY_D:1,KEY_RIGHT:1,KEY_UP:-5,KEY_W:-5,KEY_DOWN:5,KEY_S:5}
-		if k==KEY_ENTER:_choose(run.STAIRS)
-		elif k in directions:_choose(run.cell+1+directions[k])
-	elif k in [KEY_1,KEY_2,KEY_3]:_choose(k-KEY_1+1)
+	if k in [KEY_1,KEY_2,KEY_3,KEY_4]:_choose(k-KEY_1+1)
 	return true
 
 func _button(parent:Control,r:Rect2,title:String,fn:Callable,fill:=TEAL,ink:=PAPER,pt:=20) -> Button:
@@ -117,75 +173,88 @@ func inventory() -> void:
 	UI.text(pack,Rect2(28,14,325,52),"Inventory",34,GOLD,830,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.text(pack,Rect2(276,19,395,45),"%d gold   ·   %d tonics   ·   %d kills"%[run.gold,run.tonics,run.kills],19,JADE,720,CENTER)
 	_button(pack,Rect2(683,16,182,50),"Back   ·   I",inventory)
-	for i in 3:
-		_item(pack,Rect2(26+i*282,85,272,145),i,run.gear[i],run.SLOTS[i],run.draft==run.LOOT and run.slot==i)
+	for i in 3:_item(pack,Rect2(19+i*285,80,280,155),run.gear[i],Rules.SLOTS[i],false)
 	var detail:="%d / %d HP    ·    %d damage    ·    %d range    ·    %.2f s per shot    ·    %d bolt%s"%[
 		run.hp,run.maximum(),run.damage(),run.reach(),run.period()*.05,1+run.skills[0],"" if not run.skills[0] else "s"]
-	UI.text(pack,Rect2(26,238,838,53),detail,19,GOLD,760,CENTER)
-	UI.text(pack,Rect2(26,295,285,35),"%s   ·   Lv %d"%[run.CLASSES[run.archetype],run.level],22,JADE,780)
-	if run.draft==run.LOOT:
-		UI.text(pack,Rect2(314,295,550,35),"Comparing with "+_gear_name(run.slot,run.rank),20,GOLD,730,HORIZONTAL_ALIGNMENT_RIGHT)
-	else:
-		UI.text(pack,Rect2(314,295,550,35),"%s   ·   %s damage %d"%[PASSIVES[run.archetype],run.power_name(),run.damage()+3],18,GOLD,730,HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(pack,Rect2(16,235,858,44),detail,19,GOLD,760,CENTER)
+	UI.text(pack,Rect2(22,280,318,42),"%s  ·  Lv %d"%[run.CLASSES[run.archetype],run.level],21,JADE,780)
 	for i in run.skills.size():
 		var rank:int=run.skills[i]
-		var card:=_panel(pack,Rect2(26+i%2*424,342+floori(i/2.)*51,413,45),TEAL if rank else Color("182f46"))
+		var card:=_panel(pack,Rect2(19+i%2*159,330+floori(i/2.)*53,153,48),TEAL if rank else Color("182f46"))
 		card.tooltip_text=run.EFFECTS[i]
-		UI.text(card,Rect2(16,0,317,45),run.SKILLS[i],19,PAPER if rank else Color("9caebc"),710)
-		UI.text(card,Rect2(330,0,64,45),"+%d"%rank if rank else "—",18,GOLD if rank else Color("9caebc"),800,CENTER)
+		UI.text(card,Rect2(1,0,151,48),run.SKILLS[i]+(" +%d"%rank if rank else ""),16,PAPER if rank else Color("a1b9c9"),710,CENTER)
+	page=0
+	_stash(0)
 	arcade.host.phone.refresh()
 
-func _gear_name(slot:int,rank:int) -> String:
-	return run.PREFIX[rank]+" "+run.SLOTS[slot]
+func _stash(by:int) -> void:
+	if is_instance_valid(stash_rows):
+		stash_rows.hide()
+		stash_rows.queue_free()
+	stash_rows=Control.new()
+	UI.place(pack,stash_rows,Rect2(352,280,518,250))
+	page+=by
+	var pages:=maxi(1,ceili(run.stash.size()/3.))
+	UI.text(stash_rows,Rect2(0,0,290,42),"Pack  ·  %d items"%run.stash.size(),21,JADE,780)
+	if pages>1:
+		_button(stash_rows,Rect2(297,0,64,40),"‹",_stash.bind(-1)).disabled=page==0
+		UI.text(stash_rows,Rect2(361,0,91,40),"%d / %d"%[page+1,pages],17,PAPER,700,CENTER)
+		_button(stash_rows,Rect2(452,0,64,40),"›",_stash.bind(1)).disabled=page+1==pages
+	if run.stash.is_empty():
+		UI.text(stash_rows,Rect2(0,53,516,160),"Stow a find or replace an item.\nYour spare gear stays here for this run.",19,PAPER,650,CENTER)
+	for i in range(page*3,mini(page*3+3,run.stash.size())):
+		var item:Dictionary=run.stash[i]
+		var row:=_button(stash_rows,Rect2(0,50+i%3*70,516,62),"",_inspect.bind(i))
+		row.name="Stored%d"%i
+		row.disabled=run.draft!=Rules.MAP
+		Art.item_icon(row,item.slot,item.quality+1,Vector2(0,-4))
+		UI.text(row,Rect2(75,0,335,62),item.name,18,RARITY[item.quality],760)
+		UI.text(row,Rect2(410,0,100,62),Rules.SLOTS[item.slot],16,PAPER,680,CENTER)
+	UI.text(stash_rows,Rect2(0,254,516,29),"Select an item to compare or swap." if run.draft==Rules.MAP else "Swap gear in a quiet room.",16,JADE,720,CENTER)
 
-func _item(panel:Control,rect:Rect2,slot:int,rank:int,title:String,accent:bool) -> void:
+func _inspect(i:int) -> void:
+	if arcade.phase!="pack" or not run.allows(Rules.PACK+i):return
+	inventory()
+	arcade._command(Rules.PACK+i)
+
+func _item(panel:Control,rect:Rect2,item:Dictionary,title:String,accent:bool) -> void:
 	var card:=_panel(panel,rect,TEAL if accent else Color("203e53"))
 	var compact:=rect.size.x<300.
-	var left:=76. if compact else 91.
-	var width:=rect.size.x-left-6.
-	Art.item_icon(card,slot,rank,Vector2(3. if compact else 12.,17.))
-	UI.text(card,Rect2(left,10,width,34),"%s   ·   Rank %d"%[title,rank],17 if compact else 20,JADE,720)
-	UI.text(card,Rect2(left,42,width,44),_gear_name(slot,rank),20 if compact else 26,PAPER,820)
-	var bonus:="Starter gear" if rank==0 else "+%d %s"%[rank*Rules.BONUS[slot],["bolt & power damage","maximum HP","bolt range"][slot]]
-	UI.text(card,Rect2(6,89,rect.size.x-12,40),bonus,18 if compact else 20,GOLD,720,CENTER)
+	var rarity:Color=RARITY[item.quality]
+	Art.item_icon(card,item.slot,item.quality+1 if item.quality else 0,Vector2(3,3))
+	UI.text(card,Rect2(72,5,rect.size.x-78,29),title+"   ·   "+Rules.QUALITIES[item.quality],16 if compact else 19,rarity,720)
+	UI.text(card,Rect2(72,32,rect.size.x-74,40),item.name,16 if compact else 22,PAPER,820)
+	var lines:=PackedStringArray()
+	for i in STATS.size():
+		if item.stats[i]:lines.append("%+d %s"%[item.stats[i],STATS[i]])
+	if lines.is_empty():lines.append("No bonuses")
+	for i in lines.size():
+		var w:float=rect.size.x*.5
+		var txt:=lines[i]
+		UI.text(card,Rect2(w*(i%2),71+floori(i/2.)*26,w,26),txt,16 if compact else 18,ROSE if txt.begins_with("-") else GOLD,740,CENTER)
 
 func _loot(panel:Control) -> void:
-	var slot:int=run.slot
-	var rank:int=run.rank
-	var prior:int=run.gear[slot]
-	var found:=_gear_name(slot,rank)
-	var current:=_gear_name(slot,prior)
-	var source:="Chest" if run.rooms[run.cell]==run.CHEST else "Drop"
-	UI.text(panel,Rect2(27,13,641,54),source+"   ·   "+run.SLOTS[slot]+" slot",32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
-	_item(panel,Rect2(27,79,408,137),slot,prior,"Equipped",false)
-	_item(panel,Rect2(455,79,408,137),slot,rank,"Found",true)
-	# Preview the totals with skills applied, including the current health
-	# floor when a lower-rank mantle replaces a stronger one.
-	var delta:int=run.gear_delta()
-	var verdict:="Same stats"
-	if delta:
-		verdict=("%s   ·   %+d %s"%["Upgrade" if delta>0 else "Downgrade",delta,["damage","maximum HP","bolt range"][slot]])
-	var tint:=JADE if delta>0 else ROSE if delta<0 else GOLD
-	UI.text(panel,Rect2(27,221,836,44),verdict,26,tint,810,CENTER)
-	var detail:=""
-	match slot:
-		0:
-			var bolt:int=run.damage()
-			detail="Bolt damage  %d → %d      ·      %s damage  %d → %d"%[bolt,bolt+delta,run.power_name(),bolt+3,bolt+3+delta]
-		1:detail="Health  %d / %d → %d / %d"%[run.hp,run.maximum(),run.equipped_hp(),run.maximum()+delta]
-		2:detail="Bolt range  %d → %d"%[run.reach(),run.reach()+delta]
-	UI.text(panel,Rect2(27,265,836,42),detail,22,PAPER,730,CENTER)
-	var equip:=_button(panel,Rect2(27,321,836,96),"",_choose.bind(1),GOLD,NAVY)
-	equip.name="Choice1"
-	UI.text(equip,Rect2(8,4,820,46),"1   Equip "+found,26,NAVY,830,CENTER)
-	UI.text(equip,Rect2(8,48,820,40),"Replaces "+current,20,NAVY,690,CENTER)
-	for i in 2:
-		var keep:=_button(panel,Rect2(27+i*428,432,408,108),"",_choose.bind(2+i))
-		keep.name="Choice%d"%(2+i)
-		UI.text(keep,Rect2(6,9,396,46),"%d   Keep %s"%[2+i,current],22,PAPER,820,CENTER)
-		var reward:="Salvage the drop for %d gold"%(rank*3) if i==0 else "Distill the drop into a tonic"
-		UI.text(keep,Rect2(6,56,396,40),reward,19,JADE,680,CENTER)
-	arcade.host.notice.text="Equip the new item with 1, or keep your gear and use the drop for gold (2) or healing (3)."
+	var item:Dictionary=run.pending
+	var current:Dictionary=run.gear[item.slot]
+	var source:="Pack" if run.from_pack>=0 else "New find"
+	UI.text(panel,Rect2(27,13,641,54),source+"   ·   "+Rules.SLOTS[item.slot],32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	_item(panel,Rect2(27,76,408,160),current,"Equipped",false)
+	_item(panel,Rect2(455,76,408,160),item,source,true)
+	var t:Array=run.totals.duplicate()
+	for i in t.size():t[i]+=item.stats[i]-current.stats[i]
+	var life:int=run.maximum()+t[Rules.LIFE]-run.totals[Rules.LIFE]
+	var pace:int=maxi(3,Rules.PERIOD[run.archetype]-run.skills[2]-t[Rules.HASTE])
+	var delay:int=maxi(24,90-12*run.skills[3]-t[Rules.FOCUS])
+	var detail:="Damage %d → %d    ·    Shot %.2f → %.2f s    ·    Range %d → %d"%[run.damage(),run.damage()+t[0]-run.totals[0],run.period()*.05,pace*.05,run.reach(),run.reach()+t[2]-run.totals[2]]
+	UI.text(panel,Rect2(19,243,852,38),detail,20,JADE,740,CENTER)
+	detail="HP %d/%d → %d/%d    ·    Pace %d → %d    ·    Power %.2f → %.2f s"%[run.hp,run.maximum(),mini(run.hp,life),life,run.speed(),run.speed()+t[4]-run.totals[4],maxi(24,90-12*run.skills[3]-run.totals[5])*.05,delay*.05]
+	UI.text(panel,Rect2(19,281,852,38),detail,20,PAPER,740,CENTER)
+	UI.text(panel,Rect2(19,320,852,42),"Splash hits nearby foes. Chill slows targets. Siphon heals every fifth kill.",17,JADE,680,CENTER)
+	for i in 4:
+		var choices:=["1   Equip","2   Sell   ·   %d gold"%item.value,"3   Distill a tonic","4   Keep in pack"]
+		var b:=_button(panel,Rect2(27+i%2*428,372+floori(i/2.)*88,408,76),choices[i],_choose.bind(i+1),GOLD if not i else TEAL,NAVY if not i else PAPER,21)
+		b.name="Choice%d"%(i+1)
+	arcade.host.notice.text="Equipping saves replaced loot in your pack. Sell or distill only the item on the right."
 
 func prompt() -> void:
 	arcade._cover("draft","","")
@@ -196,8 +265,7 @@ func prompt() -> void:
 		arcade.host.phone.refresh()
 		return
 	_button(panel,Rect2(682,16,183,48),"Inventory   ·   I",inventory)
-	if run.draft==run.MAP:_map(panel)
-	elif run.draft==run.LOOT:_loot(panel)
+	if run.draft==run.LOOT:_loot(panel)
 	else:_cards(panel)
 	arcade.host.phone.refresh()
 
@@ -218,47 +286,6 @@ func _classes(panel:Control) -> void:
 		UI.text(b,Rect2(4,312,264,100),SPECIALS[i],19,PAPER,630,CENTER)
 	arcade.host.notice.text="Select a class or press 1, 2 or 3. Combat waits for your first move."
 
-func _map(panel:Control) -> void:
-	var desc:bool=run.allows(run.STAIRS)
-	var title:="Floor %d   ·   %s"%[run.depth,run.AREAS[run.area()]]
-	UI.text(panel,Rect2(26,12,630,57),title,32,GOLD,830,HORIZONTAL_ALIGNMENT_LEFT,true)
-	UI.text(panel,Rect2(26,70,850,43),"Choose a neighboring room. Each new room adds danger and +0.12× score.",20,PAPER,660)
-	var locations:=[]
-	for i in 20:locations.append(Vector2(83+i%5*126,178+floori(i/5.)*100))
-	for i in 20:
-		if not run.rooms[i]:continue
-		for j in [i+1,i+5]:
-			if j>=20 or not run.rooms[j] or not run.adjacent(i,j):continue
-			var offset:Vector2=locations[j]-locations[i]
-			UI.block(panel,Rect2(locations[i]-Vector2(3,3),offset+Vector2(6,6)),Color("496477"))
-	for i in 20:
-		var kind:int=run.rooms[i]
-		if not kind:continue
-		var known:bool=run.seen.has(i)
-		var valid:bool=run.allows(i+1)
-		var visible_kind:bool=known or valid or kind in [run.WARDEN,run.BOSS]
-		var color:=GOLD if i==run.cell else JADE if valid else Color("28465b") if known else Color("1c354d")
-		var tint:=NAVY if valid or i==run.cell else PAPER if known else ROSE if kind in [run.WARDEN,run.BOSS] else Color("8da8bc")
-		var b:=_button(panel,Rect2(locations[i]-Vector2(56,42),Vector2(112,84)),"",_choose.bind(i+1),color,tint)
-		b.name="Room%d"%i
-		b.disabled=not valid
-		b.add_theme_stylebox_override("disabled",b.get_theme_stylebox("normal"))
-		var text:String="Here" if i==run.cell else "Clear" if known else run.ROOMS[kind] if visible_kind else "Unknown"
-		UI.text(b,Rect2(2,44,108,33),text,17,tint,760,CENTER)
-		var icon:int=kind if visible_kind else 0
-		b.draw.connect(Art.symbol.bind(b,Vector2(56,25),icon,tint,1.))
-	var side:=_panel(panel,Rect2(662,137,203,381),Color("203e53"))
-	UI.text(side,Rect2(4,10,195,54),"×%.2f"%(run.multiplier()*.01),30,GOLD,840,CENTER)
-	UI.text(side,Rect2(5,61,193,107),"%d rooms\n%d / %d HP\n%d gold"%[run.visited,run.hp,run.maximum(),run.gold],20,PAPER,700,CENTER)
-	if desc:
-		_button(side,Rect2(12,182,179,97),"Descend\n+8 HP",_choose.bind(run.STAIRS),GOLD,NAVY,21)
-	else:
-		var goal:="Find the Warden\nto open the seal." if run.sealed else "Seal broken.\nDefeat the\nGuardian."
-		if run.seen.has(run.rooms.find(run.BOSS)):goal="Return to the\nGuardian room\nto descend."
-		UI.text(side,Rect2(4,171,195,117),goal,19,JADE,740,CENTER)
-	_button(side,Rect2(10,305,183,59),"Finish and save",arcade._finish,TEAL,PAPER,18)
-	arcade.host.notice.text="Choose a lit room or use WASD. Retracing a cleared room gives no extra points."
-
 func _cards(panel:Control) -> void:
 	var title:=""
 	var subtitle:=""
@@ -275,7 +302,7 @@ func _cards(panel:Control) -> void:
 			title="The tide trader"
 			subtitle="%d gold   ·   The trader leaves after this visit."%run.gold
 			names=["Learn","Tonic","Pass"]
-			details=["12 gold   ·   Choose an extra skill.","5 gold   ·   Heal 12 HP during combat.","Keep your gold and return to the map."]
+			details=["12 gold   ·   Choose an extra skill.","5 gold   ·   Heal 12 HP during combat.","Keep your gold and leave the stall."]
 		Rules.SPRING:
 			title="The salt spring"
 			subtitle="%d / %d HP   ·   The water grants one blessing per floor."%[run.hp,run.maximum()]
@@ -285,16 +312,9 @@ func _cards(panel:Control) -> void:
 				"Sacrifice 6 HP to learn a skill." if run.hp>6 else "You need at least 7 HP for the oath."]
 		Rules.FORGE:
 			title="The tide forge"
-			subtitle="Temper one item for free. The embers fade after a single use."
-			for i in 3:
-				var tier:int=run.gear[i]
-				var item:=_gear_name(i,tier)
-				if tier>=10:
-					names.append("Keep "+item)
-					details.append("Already at maximum rank. Salvage the ingot for 6 gold.")
-				else:
-					names.append(item+"   →   "+_gear_name(i,tier+1))
-					details.append(["+1 bolt and power damage","+5 current and maximum HP","+12 bolt range"][i])
+			subtitle="Choose a slot. The smith makes one new piece for you to inspect."
+			names=Rules.SLOTS.duplicate()
+			details=["Heavy hits, rapid fire or splash damage.","Protection, movement or healing.","Long range, frost or blast radius."]
 	UI.text(panel,Rect2(27,17,641,52),title,32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.text(panel,Rect2(28,74,834,52),subtitle,20,PAPER,680)
 	for i in 3:
