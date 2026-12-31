@@ -57,7 +57,10 @@ func _current() -> bool:
 	return is_instance_valid(host) and not host.is_queued_for_deletion() and get_parent()==host.page and is_visible_in_tree()
 
 func _reset(next:String,notice:String) -> void:
-	crypt=null
+	if crypt:
+		crypt=null
+		size=Vector2(890,565)
+		if host.apps.has_method("reflow"):host.apps.reflow()
 	version+=1
 	set_process(false)
 	set_process_input(false)
@@ -169,7 +172,7 @@ func _play(model) -> void:
 	field.mouse_filter=MOUSE_FILTER_STOP
 	field.mouse_default_cursor_shape=CURSOR_CROSS
 	field.gui_input.connect(_pointer)
-	UI.block(self,Rect2(676,63,214,396),TAN)
+	var dashboard:=UI.block(self,Rect2(676,63,214,396),TAN)
 	stats=UI.text(self,Rect2(685,67,196,152),"",22,SEA,790,HORIZONTAL_ALIGNMENT_CENTER)
 	if mode!=3:
 		UI.block(self,Rect2(696,218,174,2),INK)
@@ -186,7 +189,7 @@ func _play(model) -> void:
 			aim_right=_button(controls,Rect2(678,0,212,72),"Aim right",_aim.bind(1))
 		3:
 			crypt=CryptUI.new()
-			crypt.setup(self)
+			crypt.setup(self,dashboard)
 	set_process_input(true)
 	_refresh()
 	if crypt and run.draft==run.CLASS:crypt.prompt()

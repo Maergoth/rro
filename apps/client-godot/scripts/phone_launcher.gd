@@ -175,7 +175,9 @@ func _layout_page() -> void:
 	else:
 		page.position=Vector2(0,42)
 		page.size=space
-	if title:title.size.x=page.size.x-64.
+	if title:
+		title.size.x=page.size.x-64.
+		title.visible=host.tab!="games" or page.size.y>page.size.x
 	host.notice.position=Vector2(24,page.size.y-56.)
 	host.notice.size=Vector2(page.size.x-48,52)
 

@@ -576,7 +576,10 @@ func interact() -> void:
 			var table:=new_effect(model)
 			table.position.y=float(model.get_meta("top"))+.001
 			if meal:
-				if not regional:builder.timeout=0
+				# Placing the dish ends the carry prompt immediately, including
+				# when the player sits and plates it before the notice expires.
+				if regional:builder.tell("",0.)
+				else:builder.timeout=0
 				plating=table
 				dishes[id]=meal
 				breakfast.serve(table,cooked.id,false,meal.to_lower().begins_with("herb"))

@@ -300,6 +300,7 @@ func check_games(city) -> void:
 	await create_timer(.42).timeout
 	use_piece.call(4)
 	assert(city.furniture.seated and kitchen.plating and not kitchen.meal)
+	assert(not city.notice.text.contains("to a table"),"Carry hint survived plating")
 	await process_frame
 	use_piece.call(4)
 	while kitchen.ordering:await process_frame

@@ -1,6 +1,6 @@
 extends RefCounted
-## Uses the arcade's logical 890 × 565 canvas. Rotating a handheld scales
-## this one live canvas, including any pending route, item or skill choice.
+## Reflow the live room and directional map when the handset turns.
+## An open pack or choice keeps its current page and button handlers.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/salt_crypt_art.gd")
 const Rules=preload("res://scripts/salt_crypt.gd")
@@ -22,6 +22,8 @@ var area:Label
 var counter:Label
 var tonic:Button
 var chart:Control
+var chart_frame:Panel
+var dashboard:Control
 var pack:Control
 var previous_phase:=""
 var routes:Dictionary={}
@@ -31,14 +33,15 @@ var stash_rows:Control
 const RARITY:=[Color("afc2d0"),JADE,Color("a4c9ff"),GOLD]
 const STATS:=["damage","max HP","range","haste","pace","focus","splash","chill","siphon"]
 
-func setup(game) -> void:
+func setup(game,background:Control) -> void:
+	dashboard=background
 	arcade=game
 	run=game.run
 	area=UI.text(game,Rect2(677,65,212,30),"",18,game.INK,840,CENTER)
 	game.stats.position=Vector2(677,94)
 	game.stats.size=Vector2(212,64)
 	game.stats.add_theme_font_size_override("font_size",16)
-	_panel(game,Rect2(681,160,204,133),NAVY)
+	chart_frame=_panel(game,Rect2(681,160,204,133),NAVY)
 	chart=Control.new()
 	chart.name="RouteMap"
 	UI.place(game,chart,Rect2(684,164,198,125))
@@ -54,6 +57,37 @@ func setup(game) -> void:
 	game._button(game.controls,Rect2(0,0,268,72),"Inventory   ·   I",inventory,false,22)
 	tonic=game._button(game.controls,Rect2(280,0,254,72),"",game._command.bind(run.POTION),false,21)
 	game.special=game._button(game.controls,Rect2(546,0,344,72),"Burst",game._command.bind(1),true,22)
+
+	tonic.add_theme_color_override("font_disabled_color",Color("48555a"))
+
+# Keep the room's input coordinates in its original 660 × 396 space.
+# Scaling its Control lets Godot invert the same transform for pointer hits.
+func fit(tall:bool) -> void:
+	var stacked:bool=tall and arcade.phase in ["ready","playing"]
+	var height:=1116. if stacked else 565.
+	if arcade.size.y==height:return
+	arcade.size.y=height
+	arcade.field.scale=Vector2.ONE*(890./660. if stacked else 1.)
+	arcade.controls.position.y=1030. if stacked else 479.
+	_place(dashboard,Rect2(0,610,890,404) if stacked else Rect2(676,63,214,396))
+	_place(area,Rect2(10,615,442,52) if stacked else Rect2(677,65,212,30),27 if stacked else 18)
+	_place(arcade.stats,Rect2(464,611,412,96) if stacked else Rect2(677,94,212,64),24 if stacked else 16)
+	_place(chart_frame,Rect2(15,670,432,280) if stacked else Rect2(681,160,204,133))
+	chart.position=Vector2(23,679) if stacked else Vector2(684,164)
+	chart.scale=Vector2.ONE*(2.1 if stacked else 1.)
+	_place(counter,Rect2(10,952,442,58) if stacked else Rect2(676,293,214,32),25 if stacked else 16)
+	var i:=0
+	for step:int in Rules.DOORS:
+		_place(routes[step],Rect2(468,710+i*75,404,67) if stacked else Rect2(681,326+i*33,204,30),26 if stacked else 16)
+		i+=1
+
+func _place(control:Control,rect:Rect2,pt:=0) -> void:
+	if pt:control.add_theme_font_size_override("font_size",pt)
+	control.position=rect.position
+	control.size=rect.size
+
+func _reflow() -> void:
+	if arcade.host.apps.has_method("reflow"):arcade.host.apps.reflow()
 
 func refresh() -> void:
 	area.text="F%d  ·  %s"%[run.depth,run.AREAS[run.area()]]
@@ -71,6 +105,7 @@ func refresh() -> void:
 	else:arcade.special.text=run.power_name()+("   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "   ·   Space")
 	var state:=[run.room_change,run.draft,run.event,arcade.phase]
 	if map_state==state:return
+	if map_state.is_empty() or map_state.back()!=arcade.phase:_reflow()
 	map_state=state
 	chart.queue_redraw()
 	for step:int in routes:
@@ -84,8 +119,8 @@ func refresh() -> void:
 		route.text=Rules.DIRECTIONS[step]+"   ·   "+label
 	if arcade.phase in ["playing","ready"]:
 		if run.event:arcade.host.notice.text="Walk to the centre or press Space to interact. Each room gives its reward once."
-		elif exploring:arcade.host.notice.text="Walk through a lit door. Tap a route or press an arrow key to walk there. "+("Find the Warden to break the seal." if run.sealed else "The Guardian’s seal is broken.")
-		else:arcade.host.notice.text="Click or use WASD to move. Space casts "+run.power_name()+". Defeat the patrol to open the doors."
+		elif exploring:arcade.host.notice.text="Tap a route or use arrow keys. "+("Find the Warden to break the seal." if run.sealed else "The Guardian’s seal is broken.")
+		else:arcade.host.notice.text="Click or use WASD to move. Space casts "+run.power_name()+". Clear the patrol."
 
 func field_guide() -> String:
 	return "Dodge marked strikes. Pillars block bolts. Blast red kegs with %s. Visit the Warden, then defeat the Guardian and take the stairs."%run.power_name()
@@ -156,6 +191,7 @@ func inventory() -> void:
 		pack.hide()
 		pack.queue_free()
 		arcade.phase=previous_phase
+		_reflow()
 		if previous_phase=="draft":arcade.overlay.show()
 		else:arcade.controls.show()
 		arcade.set_process(previous_phase=="playing")
@@ -164,6 +200,7 @@ func inventory() -> void:
 	if arcade.phase not in ["ready","playing","draft"]:return
 	previous_phase=arcade.phase
 	arcade.phase="pack"
+	_reflow()
 	arcade.set_process(false)
 	arcade.keys.clear()
 	arcade.waiting.clear()
@@ -192,7 +229,7 @@ func _stash(by:int) -> void:
 		stash_rows.hide()
 		stash_rows.queue_free()
 	stash_rows=Control.new()
-	UI.place(pack,stash_rows,Rect2(352,280,518,250))
+	UI.place(pack,stash_rows,Rect2(352,280,518,285))
 	page+=by
 	var pages:=maxi(1,ceili(run.stash.size()/3.))
 	UI.text(stash_rows,Rect2(0,0,290,42),"Pack  ·  %d items"%run.stash.size(),21,JADE,780)
@@ -204,13 +241,13 @@ func _stash(by:int) -> void:
 		UI.text(stash_rows,Rect2(0,53,516,160),"Stow a find or replace an item.\nYour spare gear stays here for this run.",19,PAPER,650,CENTER)
 	for i in range(page*3,mini(page*3+3,run.stash.size())):
 		var item:Dictionary=run.stash[i]
-		var row:=_button(stash_rows,Rect2(0,50+i%3*70,516,62),"",_inspect.bind(i))
+		var row:=_button(stash_rows,Rect2(0,50+i%3*70,516,59),"",_inspect.bind(i))
 		row.name="Stored%d"%i
 		row.disabled=run.draft!=Rules.MAP
 		Art.item_icon(row,item.slot,item.quality+1,Vector2(0,-4))
-		UI.text(row,Rect2(75,0,335,62),item.name,18,RARITY[item.quality],760)
-		UI.text(row,Rect2(410,0,100,62),Rules.SLOTS[item.slot],16,PAPER,680,CENTER)
-	UI.text(stash_rows,Rect2(0,254,516,29),"Select an item to compare or swap." if run.draft==Rules.MAP else "Swap gear in a quiet room.",16,JADE,720,CENTER)
+		UI.text(row,Rect2(75,0,335,59),item.name,18,RARITY[item.quality],760)
+		UI.text(row,Rect2(410,0,100,59),Rules.SLOTS[item.slot],16,PAPER,680,CENTER)
+	UI.text(stash_rows,Rect2(0,251,516,32),"Select an item to compare or swap." if run.draft==Rules.MAP else "Swap gear in a quiet room.",16,JADE,720,CENTER)
 
 func _inspect(i:int) -> void:
 	if arcade.phase!="pack" or not run.allows(Rules.PACK+i):return

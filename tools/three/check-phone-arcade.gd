@@ -40,6 +40,12 @@ class Device extends Control:
 		sounds.append(key)
 	func refresh() -> void:
 		draws+=1
+	func reflow() -> void:
+		var layout_apps:=Apps.new()
+		layout_apps.host=self
+		layout_apps.slug="games"
+		layout_apps.reflow()
+		layout_apps.free()
 	func open(_tab:String) -> void:
 		pass
 
@@ -121,6 +127,15 @@ func check_crypt_classes() -> void:
 		tap(card.get_global_rect().get_center())
 		check(arcade.phase=="ready" and run.archetype==id and run.tape==[0,id+1],"Tap class "+str(id))
 		check(run.hp==[28,38,22][id] and run.power_name() in arcade.special.text,"Class action and health")
+		layout()
+		check(arcade.crypt.chart.get_global_rect().position.y>arcade.field.get_global_rect().end.y,"Map below portrait room")
+		check(arcade.crypt.chart.get_global_rect().size.x>host.page.size.x*.4,"Readable portrait map")
+		check(host.page.get_global_rect().encloses(arcade.get_global_rect()),"Room and map fit portrait")
+		press(KEY_I)
+		layout()
+		check(arcade.phase=="pack" and arcade.size.y==565,"Pack replaces portrait controls")
+		press(KEY_I)
+		check(arcade.phase=="ready" and arcade.size.y>1000,"Resume portrait play")
 		var vault=arcade.field.crypt.vault
 		check(vault.world_3d!=host.surface.world_3d and vault.enemy_models.size()==run.enemies.size(),"Only the local room appears on the device")
 		var floor_mesh:Mesh=vault.atelier.meshes.get("slate")
@@ -163,6 +178,14 @@ func check_crypt_classes() -> void:
 		check(run.from_pack==0 and run.draft==run.LOOT,"Compare from inventory")
 		press(KEY_1)
 		check(run.gear[1].quality>0 and run.stash.is_empty() and run.hp==old,"Swap outside combat without free healing")
+		layout()
+		var from:int=run.cell
+		for step:int in run.DOORS:
+			if not run.can_exit(step):continue
+			tap(arcade.crypt.routes[step].get_global_rect().get_center())
+			advance(1)
+			break
+		check(run.walking and run.cell==from,"Walk to a door with the direction button")
 	host.surface.size=Vector2i(original)
 	host.page.size=original
 	apps.free()
@@ -385,8 +408,18 @@ func check_games() -> void:
 	var neighbor:int=crypt.cell+1
 	var tile:Button=arcade.crypt.routes[1]
 	check(arcade.field.is_visible_in_tree() and arcade.crypt.chart.is_visible_in_tree() and not tile.disabled,"Side map offered alongside the live room")
-	tap(tile.get_global_rect().get_center())
+	var prior_size:=host.page.size
+	host.surface.size=Vector2i(Phone.PANEL.y,Phone.PANEL.x)
+	host.page.size=Vector2(host.surface.size)-Vector2(0,112)
+	host.reflow()
+	layout()
+	var chart:Control=arcade.crypt.chart
+	tap(chart.get_global_transform()*arcade.crypt._position(neighbor))
 	advance(1)
+	host.surface.size=Vector2i(prior_size)
+	host.page.size=prior_size
+	host.reflow()
+	check(chart.get_global_rect().position.x>arcade.field.get_global_rect().end.x,"Map alongside landscape room")
 	check(crypt.cell==origin and crypt.walking,"Direction starts a walk, not a teleport")
 	for i in 120:
 		if crypt.cell==neighbor:break

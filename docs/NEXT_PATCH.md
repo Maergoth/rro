@@ -1,6 +1,6 @@
 # Street and restaurant playtest notes
 
-These changes are on develop after the 45.1 playtest. Validation used an isolated local server and a headless Godot 4.4.1 client. The live world and installed game were left alone.
+The [46.1 Windows build](https://github.com/Maergoth/rro/actions/runs/52886699490) uses revision `a84d578d`. Local service tests use temporary profiles and an isolated server. See the final section for changes made after that revision.
 
 ## Parking and driving
 
@@ -30,6 +30,16 @@ These changes are on develop after the 45.1 playtest. Validation used an isolate
 | Phone | `check-phone-arcade.gd` passed 7,459 checks over 110,458 local ticks. The 14 arcade server checks included replay of client traces. |
 | Restaurant | Bar well, room ray geometry, 162 seats across 32 tables, kitchen lighting and all 58 sound effects passed. The doorway exposure measurement showed no step on the noon and midnight paths. |
 
-## Still to check
+## Rendered and audio checks for 46.1
 
-Use the installed clients for the Tokyo road paint and traffic, shared parking after an address change, dashboard legibility, actual sound balance, shadows and reflections, occlusion while building, movement into and out of furniture, and phone readability at both screen sizes. These checks require the packaged assets, GPU or audio output. Publication and the remaining playtests are tracked on the Game to-do tab of R&R Feedback.
+* On a GeForce RTX 5090, the street captures revealed lamp posts and tree grates inside marked parking bays. The road paint, traffic planner and Auto now agree on a 5.4 m lateral offset. A repeat pass at 28 Wakaba Park Road and 7 Fujimori View Avenue included sidewalk, return, oblique and overhead views. The new bays stop short of crossings, with the grates and posts on the sidewalk. The focused Tokyo check covered 102,344 directed lanes. The three longest stops reproduced the timings above.
+* The Tokyo walk covered day, night and rain, including the upper landing and both street approaches. At Pelican Wharf the host and checkout were visible at 800 × 450 and 3840 × 2160. An expired shift could be retried. Staying kept the visit open and leaving restored the street, room and pending route.
+* Two isolated local clients ran the service check using the regular and NVIDIA Vulkan renderers. The same plate and drinks reached the expected seats. The receipt charged 1,200 and 350 cents once each. The noon and 21:30 views included the well and kitchen pass. The NVIDIA engine printed `OpTypeRayQueryKHR is not supported yet.` at startup. The run completed, but that warning and the separate mirror device loss still need review.
+* A 48 kHz WASAPI capture at the game's default effects level, with music off, measured idle at −38.2 dBFS RMS and acceleration at −30.9. The bottle measured −38.2 and the soda valve −38.5, with distinct glug and spray sounds. The engine stopped on focus loss, resumed on focus return and stopped on exit. The shower stopped when released. No clipped or discarded samples were observed. The separate Tokyo ride included a driver, passenger, doors and parking. This measures the game mix before speaker or headphone output.
+
+## After 46.1 on develop
+
+* Placing a home-cooked meal clears the carry hint immediately. A rendered apartment visit played pool, pinball and darts, then plated and ate an herb omelet while seated. The test now checks the notice at the moment the plate lands.
+* Salt Crypt places the map beneath the room on a tall phone and alongside it on a wide phone. Portrait and landscape captures at 800 × 450 and 3840 × 2160 covered the exits and gear comparison. The arcade drill passed 8,036 checks across 110,458 ticks including tapping the map, using a direction button, rotating during a walk and reopening the pack. The 13 server arcade tests and client script validation passed.
+
+The Game to-do tab of R&R Feedback tracks the remaining installed, two-PC and live-world checks.

@@ -180,11 +180,14 @@ func reflow() -> void:
 
 func _fit_game(game:Control) -> void:
 	var top:=64. if game is Classics else 0.
-	var available:Vector2=host.page.size-Vector2(32,148)
+	var tall:bool=host.page.size.y>host.page.size.x
+	if game is Arcade and game.crypt:game.crypt.fit(tall)
+	var header:=86. if tall else 8.
+	var available:Vector2=host.page.size-Vector2(32,header+62.)
 	var extent:=game.size+Vector2(0,top)
 	var k:=minf(available.x/extent.x,available.y/extent.y)
 	game.scale=Vector2.ONE*k
-	game.position=Vector2(16,86+top*k)+(available-extent*k)*.5
+	game.position=Vector2(16,header+top*k)+(available-extent*k)*.5
 
 func draw() -> void:
 	stop_camera()
