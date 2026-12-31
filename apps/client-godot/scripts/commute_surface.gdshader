@@ -239,9 +239,10 @@ void fragment() {
 	float curb=24.;
 	float path_light=0.;
 	float shop_glint=0.;
+	vec3 inlet=vec3(0.);
 	vec3 eye=(to_street * INV_VIEW_MATRIX * vec4(-VERTEX,0.)).xyz;
 	if(ground && atlas_ground){
-		base=atlas_surface(world.xz,(to_street * INV_VIEW_MATRIX[3]).xz,eye,kind,curb,path_light,shop_glint);
+		base=atlas_surface(world.xz,(to_street * INV_VIEW_MATRIX[3]).xz,eye,kind,curb,path_light,shop_glint,inlet);
 	} else if(ground){
 		ivec2 grid=textureSize(zoning,0);
 		ivec2 cell=clamp(ivec2(floor(world.xz/40.)),ivec2(0),grid-1);
@@ -362,10 +363,10 @@ void fragment() {
 			float strip=floor(world.y/.212);
 			float pick=fract(sin(strip*.339+floor(span/3.75)*8.91)*153.87);
 			float wash=sin(span*2.68+strip*.41)+.48*sin(span*7.42+strip*1.2);
-			float grain=sin(182.*world.y+2.4*wash);
-			base*=1.+fade*(.081*(pick-.5)+.026*wash+.023*grain);
-			roughness=clamp(roughness+fade*(.073*wash+.054*grain),.48,.97);
-			n=normalize(n+vec3(0.,fade*.073*grain,0.));
+			float paint_grain=sin(182.*world.y+2.4*wash);
+			base*=1.+fade*(.081*(pick-.5)+.026*wash+.023*paint_grain);
+			roughness=clamp(roughness+fade*(.073*wash+.054*paint_grain),.48,.97);
+			n=normalize(n+vec3(0.,fade*.073*paint_grain,0.));
 		}
 	}else if(!ground && COLOR.a>.74 && COLOR.a<.75 && n.y>.9){
 		int motif=int(round(saved_floor.z));
@@ -398,12 +399,20 @@ void fragment() {
 		float aa=max(.002,.56*fwidth(q.y));
 		base*=1.-.39*(1.-smoothstep(.004-aa,.004+aa,joint))*min(1.,.008/aa);
 	}
+	if(inlet.z>0.){
+		n=normalize(n+vec3(inlet.x,0.,inlet.y));
+		roughness=mix(roughness,.43,inlet.z);
+	}
 	if(skin>=235 && skin<=238)residence_finish(skin,world,saved_floor,length(eye),base,n);
 	vec3 probe_pos=world;
 	if(atlas_lighting)probe_pos.y=ground ? 0. : world.y-textureLod(atlas_levels,world.xz/400.,0.).r;
 	vec3 sky=street_ambient(probe_pos,n,length(eye),sun,day,cloud,sun_power);
 	vec3 tint=mix(vec3(1.,.58,.32),vec3(1.07,.935,.781),smoothstep(.0,.42,sun.y));
 	vec3 direct=base*tint*(.68*sun_power*max(0.,dot(sun,n)));
+	if(inlet.z>0.){
+		float shine=max(0.,dot(reflect(-normalize(eye),n),sun));
+		direct+=.26*inlet.z*tint*sun_power*pow(shine,39.);
+	}
 	if(leaf_blade){
 		arbor_light(UV,world,n,sun,sun_power,length(eye),base,sky,direct);
 	}else if(kind==13){
@@ -539,7 +548,7 @@ void fragment() {
 	if((rain_amount>.001 || residual) && (ground || relay.z>.5) && (kind==1 || kind==2) && n.y>.8 && length(eye)<54.){
 		float reach=1.-smoothstep(34.,54.,length(eye));
 		float wet=rain_amount*reach;
-		float pool=0.;
+		float puddle=0.;
 		if(residual){
 			vec2 station=world.xz;
 			float bowl=.36*sin(dot(station,vec2(.97,1.63)))+.24*sin(dot(station,vec2(-2.21,.68)))
@@ -547,8 +556,8 @@ void fragment() {
 			// Water collects along the gutter and in the wheel tracks.
 			float well=bowl+.25*smoothstep(4.3,5.7,curb)+.095*cos(3.56*curb);
 			float level=.84-.43*sqrt(standing_water);
-			pool=smoothstep(level-.028,level+.04,well)*smoothstep(.0,.16,standing_water)*reach;
-			wet=max(wet,pool);
+			puddle=smoothstep(level-.028,level+.04,well)*smoothstep(.0,.16,standing_water)*reach;
+			wet=max(wet,puddle);
 		}
 		vec2 q=world.xz-relay.xy;
 		if(relay.z>.5){
@@ -567,16 +576,16 @@ void fragment() {
 				roughness=clamp(roughness+.86*(patch.b-.55),.27,.98);
 				n.xz+=(patch.rg-.5)*.14;
 			}
-			roughness=mix(roughness,.137,pool);
+			roughness=mix(roughness,.137,puddle);
 			float slick=wet*clamp(1.78-roughness*1.3,.22,1.);
 			water_coat=slick;
-			vec3 film=normalize(mix(vec3(0.,1.,0.),n,(.4-.29*slick)*(1.-.92*pool)));
+			vec3 film=normalize(mix(vec3(0.,1.,0.),n,(.4-.29*slick)*(1.-.92*puddle)));
 			vec3 ray=reflect(-v,film);
 			float edge=pow(1.-clamp(dot(v,film),0.,1.),3.);
 			float blur=mix(.38,.025,slick);
 			vec3 env=pavement_environment(probe_pos,ray,horizon*(.37+.6*day),day,blur);
 			if(relay.z>.5)env=station_reflection(q,local_y,ray,blur,day,env);
-			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.085*pool+.74*edge));
+			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.085*puddle+.74*edge));
 			if(atlas_ground && day<.88){
 				float streak=curb<10. ? wet_lamp(world.xz,ray,roughness) : 0.;
 				float lamps=streak*(1.-smoothstep(.08,.88,day));

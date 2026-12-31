@@ -57,7 +57,8 @@ float survey_bank(vec2 pos,vec2 anchor,ivec2 shore,float coast){
 	return clamp(.696+.138*bank,.28,1.);
 }
 
-vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb,out float path_light,out float shop_glint){
+vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb,out float path_light,out float shop_glint,out vec3 inlet){
+	inlet=vec3(0.);
 	path_light=0.;
 	shop_glint=0.;
 	ivec2 page=clamp(ivec2(floor((pos+vec2(atlas_belt))/32.)),ivec2(0),textureSize(zoning,0)-1);
@@ -134,14 +135,30 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 			street*=1.-.54*(1.-smoothstep(.0009,.0017+aa,crack))*min(1.,.002/aa)*(1.-smoothstep(11.,19.,length(eye)));
 		}
 	}
-	// Flush storm inlet with a bevelled cast frame and a row of open slots.
-	// Keep it on flat asphalt away from crossing paint and bridge joints.
-	if(curb>5.32 && curb<5.85 && junction>13. && lateral>3. && (flags&8)==0 && length(eye)<31.){
-		vec2 drain=vec2(curb-5.59,mod(phase+13.,26.)-13.);
-		float rim=max(abs(drain.x)-.199,abs(drain.y)-.394);
-		float slots=stripe(abs(mod(drain.y+.034,.068)-.034)-.019)*stripe(rim+.041);
-		float metal=.29+.11*stripe(abs(rim+.015)-.009)-.209*slots-.13*stripe(abs(rim)-.011);
-		street=mix(street,vec3(.86,.91,.95)*metal,stripe(rim-.013)*(1.-smoothstep(18.,31.,length(eye))));
+	// Leave the painted edge line (5.66 +/- .063 m) and curb (6 m)
+	// intact. Follow both the road direction and its reversed segments.
+	if(paint_index>0 && curb>5.73 && curb<5.99 && junction>13. && lateral>3. && (flags&8)==0 && length(eye)<31.){
+		vec2 drain=vec2(curb-5.856,mod(phase+13.,26.)-13.);
+		if(abs(drain.y)<.429){
+			vec2 frame=abs(drain)-vec2(.098,.384);
+			float rim=min(max(frame.x,frame.y),0.)+length(max(frame,vec2(0.)))-.012;
+			float cover=stripe(rim-.008)*(1.-smoothstep(18.,31.,length(eye)));
+			// Eleven recessed slots, with cast lips and four corner bolts.
+			float row=mod(drain.y+.032,.064)-.032;
+			float slot=length(vec2(max(0.,abs(drain.x)-.056),row))-.016;
+			float holes=stripe(slot)*stripe(abs(drain.y)-.349);
+			float bolt=length(abs(drain)-vec2(.077,.364));
+			float iron=.30+.11*stripe(abs(rim+.013)-.006)-.234*holes-.149*stripe(abs(rim)-.007);
+			iron+=.145*stripe(bolt-.01)-.058*stripe(abs(bolt-.013)-.003);
+			street=mix(street,vec3(.86,.91,.95)*iron,cover);
+			vec4 gutter=survey_segment(paint_index-1);
+			vec2 run=normalize(gutter.zw-gutter.xy);
+			vec2 side=vec2(-run.y,run.x)*sign(cross_2d(run,pos-gutter.xy));
+			float bevel=stripe(abs(frame.x)-.009)*sign(drain.x);
+			float lip=stripe(abs(slot)-.005)*sign(row)*stripe(abs(drain.y)-.349);
+			inlet.xy=.32*cover*(side*bevel-run*((flags&64)!=0?-lip:lip));
+			inlet.z=cover*(1.-holes);
+		}
 	}
 	// A bridge's outer walk has a raised-looking kerb and expansion joints.
 	if((flags&8)!=0){
@@ -193,6 +210,7 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 				paint=max(paint,stripe(min(stem,bowl))*(1.-smoothstep(28.,59.,distance(viewer,pos))));
 				vec3 pocket=mix(asphalt*.86,vec3(.943,.946,.894),paint*.93);
 				street=mix(street,pocket,stripe(rim));
+				inlet*=1.-stripe(rim);
 				if(rim<0.)kind=2;
 			}
 		}

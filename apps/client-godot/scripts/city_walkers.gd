@@ -78,10 +78,11 @@ class Pedestrians extends People:
 	func start(g:Dictionary) -> void:
 		var coat:=Animal.variety(g.id)
 		if coat>=0:
-			var pet:=Animal.new()
-			pet.setup(coat)
-			g.node.add_child(pet)
-			g.pet=pet
+			# Use the same admission, cancellation and departure path as
+			# other pedestrians. No scene objects enter the worker.
+			job={"id":g.id,"generation":g.generation,"kind":"animal","coat":coat,"pending":{},"task":-1}
+			if not Animal.prepared(coat):
+				job.task=WorkerThreadPool.add_task(Animal.cut.bind(coat,job.pending),false,"Street animal shapes")
 			return
 		super.start(g)
 		# Decode the selected outfit in one background task. Installation
@@ -93,6 +94,25 @@ class Pedestrians extends People:
 				job.import.prefetch(renderer(),[],true)
 			job.import.install_budget_us=450
 		upcoming={}
+
+	func body_step(g:Dictionary) -> void:
+		if job.kind!="animal":
+			super.body_step(g)
+			return
+		if job.task>=0:
+			if not WorkerThreadPool.is_task_completed(job.task):return
+			WorkerThreadPool.wait_for_task_completion(job.task)
+			job.task=-1
+		var started:=Time.get_ticks_usec()
+		for key in job.pending.keys():
+			Animal.install(key,job.pending[key])
+			job.pending.erase(key)
+			if Time.get_ticks_usec()-started>=450:return
+		var pet:=Animal.new()
+		pet.setup(job.coat)
+		g.node.add_child(pet)
+		g.pet=pet
+		job={}
 
 	func depart() -> void:
 		upcoming={}

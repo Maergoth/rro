@@ -84,6 +84,37 @@ func check_reach(pet:Animal,id:String) -> void:
 	pet.reparent(root,false)
 	city.free()
 
+func fit_pet(id:String,interrupt:=false) -> Animal:
+	var crowd:=Walkers.Pedestrians.new()
+	var holder:=Node3D.new()
+	root.add_child(holder)
+	var record:={"id":id,"node":holder,"generation":1}
+	crowd.others[id]=record
+	crowd.queue.append(id)
+	var hottest:=0
+	for frame in 500:
+		var start:=Time.get_ticks_usec()
+		crowd.build_step()
+		hottest=maxi(hottest,Time.get_ticks_usec()-start)
+		if interrupt and not frame:
+			crowd.remove(id)
+			assert(not record.has("pet"))
+		if not crowd.job:break
+		await process_frame
+	assert(not crowd.job)
+	if interrupt:
+		assert(not record.has("pet"))
+		crowd.free()
+		return null
+	var pet:Animal=record.pet
+	assert(Animal.prepared(pet.kind))
+	print(pet.name," longest assembly slice ",hottest," us")
+	pet.reparent(root,false)
+	crowd.others.clear()
+	crowd.free()
+	holder.free()
+	return pet
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -115,10 +146,9 @@ func run() -> void:
 		assert(Animal.variety("commuter/%d"%i)==-1)
 	assert(count>180 and count<420 and selected.size()==6)
 	var fibers:=0
+	await fit_pet(selected[0],true)
 	for i in 6:
-		var pet:=Animal.new()
-		pet.setup(i)
-		root.add_child(pet)
+		var pet:=await fit_pet(selected[i])
 		assert(pet.head_height()>.3 and pet.head_height()<.8)
 		assert(Animal.variety(selected[i])==i)
 		for frame in 500:
@@ -150,6 +180,10 @@ func run() -> void:
 		assert(not state.fur.visible)
 		check_reach(pet,selected[i])
 		pet.free()
+	var repeat:=await fit_pet(selected[0])
+	repeat.groom(.016,2.,0.)
+	assert(repeat.fur.task<0)
+	repeat.free()
 	var birds:=Walkers.Birds.new()
 	root.add_child(birds)
 	birds.fly(4.,Vector2(32,43),2.)
