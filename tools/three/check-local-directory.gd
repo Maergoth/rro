@@ -426,6 +426,11 @@ func walk(city,goal:Vector2) -> bool:
 
 func enter_apartment(city,lot:Dictionary) -> Array:
 	var street=city.district
+	# An accepted lease changes access immediately. The furnished room
+	# replaces the public shell across several frames.
+	if not await until(func():return street.tours.has(lot.id) and street.parcels.built.get(lot.id,false),"rented floor ready"):
+		print("Apartment ",lot.id," at ",city.player," shell ",street.active.has(lot.id)," room ",street.tours.has(lot.id))
+		return []
 	var stair=street.active[lot.id].apartments_by_id[lot.id]
 	var flat=street.tours[lot.id]
 	var turn:float=stair.TURN+.62
@@ -519,9 +524,10 @@ func shop_on_street() -> void:
 	check(not city.driving() and not city.blocked(),"stayed on foot")
 	check(game.bootstrap.inventory.cashCents==expected and game.bootstrap.housing.tenure=="rent","lease charged once")
 	var lot:Dictionary=city.owned
-	check(city.homes.any(func(home):return home.mine and home.lot==lot.lot),"refreshed occupancy after move")
+	var site:String=game.bootstrap.housing.siteId
+	check(city.homes.any(func(home):return home.mine and home.lot==lot.lot and home.siteId==site),"refreshed occupancy after move")
 	print("Street lease ",errors)
-	if not enter_apartment(city,lot):
+	if not await enter_apartment(city,lot):
 		check(false,"walk through the common stairs to the rented home")
 		return
 	city.release()
@@ -529,7 +535,11 @@ func shop_on_street() -> void:
 	if not await until(func():return game.directory_view and game.directory_view.phone.lift==1.,"phone in new home"):return
 	await tile("Maps")
 	var atlas=game.directory_view.launcher.body
-	check(atlas.places.any(func(p):return p.get("id")==lot.id and p.name=="My home"),"new home available on GPS")
+	check(city.visiting()==site,"inside the leased unit")
+	check(atlas.places.any(func(p):
+		return p.get("siteId")==site and p.id==lot.id+"/gate" and p.get("building")==lot.id \
+			and p.get("apartmentFloor")==1 and p.name=="My home  ·  Unit 201"
+	),"Maps routes home to the leased upstairs unit, separate from the listing")
 	await dock("Home")
 	await tile("Apps")
 	await tile("Store")
@@ -546,16 +556,27 @@ func shop_on_street() -> void:
 	await dock("Close")
 	check(game.city==city and not game.directory_view,"same shared street after moving")
 
-func use_item(id:String,from:Vector2,target_height:float) -> void:
+func use_item(id:String,from:Vector2,target_height:float,via:Array=[]) -> void:
+	# Walk in short steps so every doorway, piece of furniture and resident
+	# on the route participates in the same collision checks as player input.
+	var motion=room.view.motion
+	for goal:Vector2 in via+[from]:
+		var start:Vector2=motion.position
+		var count:=maxi(1,ceili(start.distance_to(goal)/.1))
+		for i in range(1,count+1):
+			var step:=start.lerp(goal,float(i)/count)
+			if not motion.allowed(step):
+				check(false,"Walk to %s blocked at %s between %s and %s"%[id,step,start,goal])
+				return
+			motion.position=step
 	var furniture:Dictionary=room.draft.plan.objects.filter(func(item):return item.definitionId==id)[0]
 	var point:Vector3=room.view.targets[furniture.id].get_center()
-	room.view.motion.position=from
 	var delta:=Vector2(point.x,point.z)-from*.5
 	room.view.yaw=atan2(-delta.x,-delta.y)
 	room.view.pitch=atan2(target_height-preload("res://scripts/local_walk.gd").EYE,delta.length())
 	room.view.eye_camera()
 	room.aim()
-	check(room.interactions.current.get("definitionId","")==id,"line of sight to "+id)
+	check(room.interactions.current.get("definitionId","")==id,"line of sight to %s at %s from %s, found %s"%[id,point,from,room.interactions.current.get("definitionId","nothing")])
 	room.click(true)
 
 func drag_camera(distance:Vector2) -> void:
@@ -671,7 +692,8 @@ func home_visit() -> void:
 	await dock("Close")
 	await until(func():return not kitchen.ordering,"kitchen refreshed")
 	check(room.looking and not room.hud.visible,"phone returns to free look")
-	use_item("wardrobe",Vector2(7,2.7),1.)
+	var bedroom:=[Vector2(10,10.5),Vector2(10,6.5),Vector2(6,6.5)]
+	use_item("wardrobe",Vector2(6,2.7),1.,bedroom)
 	var rack=room.closet
 	if not await until(func():return rack.active and not rack.pending,"wardrobe opened"):return
 	check("top-1" in rack.wardrobe.slots and not "top-1" in rack.wardrobe.packed,"store purchase arrived on rack")
@@ -701,18 +723,19 @@ func home_visit() -> void:
 	check(rack.active and not rack.items and game.bootstrap.character.styleShop.wardrobe.used==0,"sale freed hanger")
 	check(game.bootstrap.character.cashCents==wallet+price and game.bootstrap.inventory.cashCents==wallet+price and room.draft.state.cashCents==wallet+price,"sale credited resident")
 	rack.close()
-	use_item("plants",Vector2(7.5,10.5),.28)
-	use_item("fridge",Vector2(11,7),.9)
+	bedroom.reverse()
+	use_item("plants",Vector2(7.5,10.5),.28,bedroom)
+	use_item("fridge",Vector2(12,3.6),.9,[Vector2(10,10.5),Vector2(11.55,6.5),Vector2(11.55,3.6)])
 	check(kitchen.eggs and kitchen.herbs,"fresh ingredients")
-	use_item("range",Vector2(11.5,2.58),.77)
+	use_item("range",Vector2(16.5,3.6),.77)
 	await until(func():return not kitchen.ordering,"cooking")
 	await shot("local-omelet")
 	check(kitchen.cooked.get("name")=="Herb omelet","pan ready")
-	use_item("range",Vector2(11.5,2.58),.77)
+	use_item("range",Vector2(16.5,3.6),.77)
 	await process_frame
-	use_item("table-two",Vector2(8,6.95),.67)
+	use_item("table-two",Vector2(15,8.5),.67,[Vector2(11.55,3.6),Vector2(11.55,8.5)])
 	await shot("local-plate")
-	use_item("table-two",Vector2(8,6.95),.67)
+	use_item("table-two",Vector2(15,8.5),.67)
 	await until(func():return not kitchen.ordering,"ate breakfast")
 	check(kitchen.pantry.earned==75 and not kitchen.meal and not kitchen.cooked,"bonus and consumed plate")
 	await shot("local-finished")
@@ -721,7 +744,7 @@ func home_visit() -> void:
 	for i in 8:await process_frame
 
 func television(city) -> void:
-	use_item("tv",Vector2(13.5,10.5),.98)
+	use_item("tv",Vector2(14.5,10.4),.98)
 	var item:Dictionary=room.draft.plan.objects.filter(func(obj):return obj.definitionId=="tv")[0]
 	var tv:Node3D=room.view.furnishings.get_node(item.id)
 	var channel=tv.get_node_or_null("InUse/Screen")
@@ -748,7 +771,7 @@ func television(city) -> void:
 				await shot("local-dish"+str(n))
 		room._input(wheel)
 	check(channel.station==0,"channel rotation")
-	use_item("sofa",Vector2(15.,10.5),.96)
+	use_item("sofa",Vector2(14.5,10.4),.96)
 	check(room.interactions.seated!="","sit on sofa")
 	var delta:Vector3=room.view.room.global_basis.orthonormalized().inverse()*(channel.global_position-room.view.lens.global_position)
 	room.view.yaw=atan2(-delta.x,-delta.z)
@@ -766,5 +789,5 @@ func television(city) -> void:
 	room.view.eye_camera()
 	for i in 10:channel._process(.3)
 	check(not channel.feed and not channel.visible,"inactive TV released renderer")
-	use_item("tv",Vector2(13.5,10.5),.98)
+	use_item("tv",Vector2(14.5,10.4),.98)
 	check(not tv.has_node("InUse"),"TV switched off")
