@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -136,11 +137,25 @@ def check(archive, scratch):
             headless(engine, project, scratch / 'profiles' / project.name / name, args, marker)
 
 
+class CheckDirectory(tempfile.TemporaryDirectory):
+    """Allow Windows a moment to release the last engine's project directory."""
+
+    def cleanup(self):
+        for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
+            try:
+                return super().cleanup()
+            except PermissionError as error:
+                if getattr(error, 'winerror', None) != 32:
+                    raise
+                time.sleep(delay)
+        super().cleanup()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, help='Existing trusted Windows client ZIP')
     options = parser.parse_args()
     (ROOT / 'run').mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ROOT / 'run', prefix='packaged-check-') as directory:
+    with CheckDirectory(dir=ROOT / 'run', prefix='packaged-check-') as directory:
         root = Path(directory)
         check(options.archive or build(root / 'stage'), root)
