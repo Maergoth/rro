@@ -20,6 +20,7 @@ import {startMove,finishMove,draftRevision} from "../../dist/server/character-ch
 import {foundRestaurant} from "../../dist/server/layout-service.js";
 import {manageCrew} from "../../dist/server/crew.js";
 import {homeVisit,visitDirectory} from "../../dist/server/home-visits.js";
+import {getCity} from "../../dist/server/city-world.js";
 
 const directory=process.argv[2]==="--directory";
 const tow=process.argv[2]==="--tow";
@@ -35,7 +36,8 @@ const people=["Rory","Jules"].map(name=>{
   train(db,registry,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
   startMove(db,id);
   buyStartingCar(db,registry,id,{bike:true});
-  finishMove(db,id,{action:"family",regionId:pickupRegion,area:"suburb",revision:draftRevision(db,id)});
+  const parcel=tow&&name==="Jules"?getCity(pickupRegion).ordinary.find(s=>s.model==="house"&&!s.lateral&&s.width>=21.1&&s.hasGarage!==false):undefined;
+  finishMove(db,id,{action:"family",regionId:pickupRegion,area:parcel?.area??"suburb",parcel,revision:draftRevision(db,id)});
   db.prepare("UPDATE characters SET home_region_id=?,cash_cents=20000000 WHERE id=?").run(pickupRegion,id);
   return person;
 });
@@ -55,8 +57,8 @@ if(services){
   const id=people[1].account.characterId,vehicle="comet-electric-fastback-00";
   db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(id,vehicle);
   db.prepare("INSERT INTO vehicle_energy(character_id,sku,revision,meters) VALUES(?,?,0,18000)").run(id,vehicle);
-  const {getCity,cityLot}=await import("../../dist/server/city-world.js");
-  const {ensureCityPresence,saveReturn,saveCar}=await import("../../dist/server/city-presence-store.js");
+  const {cityLot}=await import("../../dist/server/city-world.js");
+  const {ensureCityPresence,saveReturn,saveCar,readCar}=await import("../../dist/server/city-presence-store.js");
   const {leaveCity}=await import("../../dist/server/city-presence.js");
   const {ensureResidence}=await import("../../dist/server/housing.js");
   const {cityCourt}=await import("../../dist/server/city-guest-parking.js");
@@ -72,9 +74,9 @@ if(services){
       saveReturn(db).run(id,pickupRegion,city.revision,bay.x+1.75*Math.cos(bay.yaw),city.trip.access.padCm*.01,bay.z-1.75*Math.sin(bay.yaw),bay.yaw);
     }else if(req.url==="/v1/bootstrap?directoryFixture=outlet"){
       leaveCity(db,id);
-      const [x,front]=site.sign,z=front-site.facing*3;
-      saveCar(db).run(id,vehicle,pickupRegion,city.revision,x+2,z,0);
-      saveReturn(db).run(id,pickupRegion,city.revision,x,site.padCm*.01,z,0);
+      // Walk up to the car in the actual garage assigned by the tow.
+      const {x,z,yaw}=readCar(db).get(id,vehicle,pickupRegion,city.revision);
+      saveReturn(db).run(id,pickupRegion,city.revision,x+1.55*Math.cos(yaw),site.padCm*.01,z-1.55*Math.sin(yaw),yaw);
     }
   });
 }else if(directory){

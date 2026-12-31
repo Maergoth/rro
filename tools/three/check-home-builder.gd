@@ -1022,6 +1022,11 @@ func stairs(b:Builder) -> void:
 				if tile==d.landing:solid=true
 				else:clear=false
 	check(clear and solid,"The stair opening must pass through the ceiling without cutting away the landing")
+	check(b.view.wall_top()<b.view.WALL_HEIGHT-.02,"Lower walls must end inside the slab")
+	for section in b.view.walls:
+		var panel:Node3D=section[0]
+		if panel.has_meta("cut_height"):
+			check(is_equal_approx(panel.scale.y,float(panel.get_meta("cut_height"))*b.view.wall_top()/.98),"Reopening first person raised a wall through the tiles")
 	var side:=Vector2(d.steps.get_center())+Vector2(1.5,0)
 	b.view.motion.position=side
 	for i in 12:b.view.advance(1./60.,Vector2.LEFT)
@@ -1036,6 +1041,9 @@ func stairs(b:Builder) -> void:
 	check(d.level==1 and b.view.motion.position==Vector2(d.landing)+Vector2(.5,.5),"Did not arrive upstairs")
 	check(paint.has("site-slab") and not b.view.dressing.has_node("GroundCover"),"Ground cover or soil leaked upstairs")
 	check(b.view.ceiling_on,"A downstairs switch extinguished the upper storey")
+	var below:Node3D=b.view.landing_view(0)
+	check(below.position.y+b.view.wall_top(below)<-.02,"Previous landing caps meet upstairs flooring")
+	below.free()
 	check(not b.view.aiming_at_exit(),"There is a street exit upstairs")
 	b.view.motion.position=at
 	b.view.yaw=0.
@@ -1281,6 +1289,15 @@ func run() -> void:
 	b.setup(self,original,true)
 	await process_frame
 	check(b.view.targets.size()==2 and b.catalog.cards.size()==original.furniture.size() and not b.draft.dirty(),"Missing placed or catalog models")
+	var groups:={}
+	var last:=""
+	for sku in b.catalog.cards:
+		var def:Dictionary=b.draft.catalog[sku]
+		var item_type:String=def.department+"/"+def.category
+		check(item_type==last or not groups.has(item_type),"Separated furniture variants "+item_type)
+		groups[item_type]=true
+		last=item_type
+	check(groups.has("Living/tv"),"No television group")
 	b.catalog.browse_by(b.catalog.departments.find("Carpets"))
 	check(b.catalog.cards.size()==original.furniture.filter(func(f):return f.carpet).size() and b.catalog.cards.has("rug"),"Carpet category mixed with other departments")
 	b.catalog.browse_by(-b.catalog.department)

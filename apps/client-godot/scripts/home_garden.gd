@@ -122,7 +122,7 @@ func frame() -> void:
 	lens.size=fitted*room.zoom
 	var distance:=maxf(55.+height,lens.size/aspect+height+24.)
 	lens.far=maxf(140.,distance*2.1)
-	lens.look_at_from_position(focus+back*distance,focus)
+	lens.look_at_from_position(room.room.to_global(focus+back*distance),room.room.to_global(focus))
 	room.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*room.sunlight.basis.z)
 	view.queue_redraw()
 

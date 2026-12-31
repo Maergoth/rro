@@ -16,6 +16,7 @@ var buttons:Dictionary={}
 var sheet:Control
 var pending:=false
 var selected:=""
+var home_lot:=0
 var car_name:=""
 var notice:=""
 var status:=""
@@ -73,6 +74,7 @@ func _send(body:Dictionary,action:String) -> void:
 func refresh() -> void:
 	if pending:return
 	selected=""
+	home_lot=0
 	notice=""
 	var meter=_meter()
 	var body:Dictionary=meter.request_body("consume",host.launcher.region()) if meter else {"action":"view"}
@@ -83,6 +85,7 @@ func _reply(ok:bool,response:Dictionary,code:int,action:String,body:Dictionary) 
 	pending=false
 	host.busy=false
 	selected=""
+	home_lot=0
 	if not ok:
 		notice=response.get("error",{}).get("message","Couldn't reach roadside service. Try again.")
 		state={}
@@ -112,8 +115,15 @@ func _reply(ok:bool,response:Dictionary,code:int,action:String,body:Dictionary) 
 	_render()
 
 func _target() -> String:
+	if home_lot:return "home"
 	if _city():return "the nearest Relay station"
 	return state.get("towDestination","home")
+
+func _destination(home:bool) -> void:
+	if pending or not _city():return
+	home_lot=int(_city().owned.get("lot",0)) if home else 0
+	notice=""
+	_render()
 
 func _reason(action:String) -> String:
 	if host.at_work:return "Finish your shift or visit to use roadside service."
@@ -136,7 +146,9 @@ func _reason(action:String) -> String:
 		var city=_city()
 		if city.pending or city.stops.refuel.busy_hands():return "Finish at the pump or parking space first."
 		if not city.car or city.vehicle.vehicle!=state.sku:return "This car is outside the district."
-		if action=="tow" and city.driving():return "Park and step out of the car first."
+		if action=="tow":
+			if city.driving() or city.ride.driver_id:return "Park and step out of the car first."
+			if home_lot and home_lot!=city.owned.get("lot",0):return "Your address changed. Choose your destination again."
 	elif action=="tow":return "Step outside on foot to request a tow."
 	if action=="charge":
 		if not state.canCharge:return "Park at home and stand beside your car." if _city() else "Bring your car home to charge it."
@@ -150,19 +162,24 @@ func _cost(action:String) -> int:
 
 func _detail(action:String) -> String:
 	match action:
-		"tow":return "Send this car "+("home" if _target()=="home" else "to "+_target())+". You stay here."
+		"tow":
+			if home_lot and _city():return _city().owned.get("address","Home")+"   ·   Garage or nearby parking. You stay here."
+			if _city() and not selected:return "Choose a Relay station or home delivery. You stay here." if _city().owned else "Send this car to the nearest Relay station. You stay here."
+			return "Send this car "+("home" if _target()=="home" else "to "+_target())+". You stay here."
 		"charge":return "Charge the battery to 100% using your home outlet."
 		_:return "Restore %d%% of your %s here."%[state.rescuePercent,"battery" if state.kind=="electric" else "tank"]
 
 func _review(action:String) -> void:
 	if pending:return
+	home_lot=0
 	notice=_reason(action)
 	if not notice:selected=action
 	_render()
 
 func back() -> bool:
-	if not selected:return false
+	if not selected or pending:return false
 	selected=""
+	home_lot=0
 	_render()
 	return true
 
@@ -172,6 +189,7 @@ func _confirm() -> void:
 	var meter=_meter()
 	if reason or (meter and (meter.sku!=state.sku or meter.revision!=state.revision or floori(meter.meters)!=state.meters)):
 		selected=""
+		home_lot=0
 		notice=reason if reason else "Your gauge changed. Refresh to get a new quote."
 		_render()
 		return
@@ -182,6 +200,9 @@ func _confirm() -> void:
 	if _city():
 		body.city=true
 		body.regionId=_city().region
+		if selected=="tow":
+			body.destination="home" if home_lot else "relay"
+			if home_lot:body.homeLot=home_lot
 	_send(body,selected)
 
 func _process(_dt:float) -> void:
@@ -251,8 +272,14 @@ func _options(rect:Rect2) -> void:
 	UI.place(sheet,box,rect)
 	var w:=rect.size.x
 	if selected:
-		UI.text(box,Rect2(14,0,w-28,60),TITLE[selected],30,INK,830)
-		_note(box,Rect2(14,66,w-28,84),_detail(selected),INK,23)
+		if selected=="tow" and _city() and _city().owned:
+			var half:=(w-36.)*.5
+			_button(box,Rect2(12,0,half,58),"relay","Nearest Relay",_destination.bind(false),home_lot==0)
+			_button(box,Rect2(24+half,0,half,58),"home","My home",_destination.bind(true),home_lot!=0)
+			buttons.relay.disabled=pending
+			buttons.home.disabled=pending
+		else:UI.text(box,Rect2(14,0,w-28,60),TITLE[selected],30,INK,830)
+		_note(box,Rect2(14,66,w-28,92),_detail(selected),INK,21)
 		UI.text(box,Rect2(14,164,w-28,50),"Total   "+UI.money(_cost(selected)),27,TEAL,830)
 		UI.text(box,Rect2(14,218,w-28,46),"Cash after service   "+UI.money(state.cashCents-_cost(selected)),22,MUTED,630)
 		if pending: _note(box,Rect2(14,290,w-28,70),"Requesting service…")

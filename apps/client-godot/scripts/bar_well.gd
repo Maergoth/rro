@@ -269,7 +269,9 @@ static func _fill_pan() -> void:
 		p.y+=height
 		var offset:=vertices.size()
 		vertices.append_array(Transform3D(basis,p)*corners)
-		normals.append_array(Transform3D(basis,Vector3.ZERO)*chip[Mesh.ARRAY_NORMAL])
+		var normal_basis:=basis.inverse().transposed()
+		for normal:Vector3 in chip[Mesh.ARRAY_NORMAL]:
+			normals.append((normal_basis*normal).normalized())
 		colors.append_array(chip[Mesh.ARRAY_COLOR])
 		for index:int in chip[Mesh.ARRAY_INDEX]:indices.append(offset+index)
 	_pan.resize(Mesh.ARRAY_MAX)
@@ -288,7 +290,7 @@ func _cubes(count:int) -> ArrayMesh:
 			arrays[slot]=_pan[slot].slice(0,_pan[slot].size()*count/CHIPS)
 	var mesh:=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	mesh.surface_set_material(0,Optics.glass())
+	mesh.surface_set_material(0,Optics.ice())
 	meshes[key]=mesh
 	if count==CHIPS:_millwork[key]=mesh
 	return mesh

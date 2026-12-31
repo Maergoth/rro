@@ -66,8 +66,6 @@ func build(owner_hud,dashboard:bool,handheld:bool) -> void:
 	if dashboard:build_audio()
 	if handheld:
 		grip=UI.text(self,Rect2(),"↶  ↷",34,MINT,760,HORIZONTAL_ALIGNMENT_CENTER)
-	var credit:=UI.text(body,Rect2(22,0,760,30),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("a5bbc7"),540)
-	credit.name="Attribution"
 	layout()
 	hud.refresh_stops()
 	hud.reset_map()
@@ -88,7 +86,6 @@ func layout() -> void:
 	drawer.position=Vector2(924,82) if wide else Vector2(149,704)
 	feedback.position=Vector2(22,748 if wide else 647)
 	feedback.size=Vector2(880 if wide else 758,34)
-	body.get_node("Attribution").position.y=779 if wide else 1390
 	title.size.x=340 if wide else 144
 	title.text="Maps   /   "+hud.region if wide else "Maps"
 	var left:=372 if wide else 145

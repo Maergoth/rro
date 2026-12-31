@@ -50,7 +50,6 @@ var chart:=Control.new()
 var filter:=LineEdit.new()
 var scroll:=ScrollContainer.new()
 var rows:=VBoxContainer.new()
-var credit:Label
 var chosen:Dictionary={}
 var route:Button
 var tow:Button
@@ -75,7 +74,6 @@ func setup(directory) -> void:
 	add_child(chart)
 	chart.draw.connect(_draw_map)
 	chart.gui_input.connect(_input_map)
-	credit=UI.text(self,Rect2(),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,NAVY,600)
 	minus=host.action(self,Rect2(),"−",_step.bind(1./1.4),false,25)
 	plus=host.action(self,Rect2(),"+",_step.bind(1.4),false,25)
 	reset=host.action(self,Rect2(),"Full map",_step.bind(0.),false,16)
@@ -98,6 +96,7 @@ func setup(directory) -> void:
 	resized.connect(_layout)
 	_layout()
 	if is_instance_valid(city) and city.connected:
+		city.car_relocated.connect(_car_relocated)
 		_city_map()
 		return
 	host.notice.text="Finding stops…"
@@ -113,6 +112,18 @@ func setup(directory) -> void:
 			_city_map()
 		else:host.notice.text=data.get("error",{}).get("message","Map unavailable. Try again.")
 		host.phone.refresh())
+
+func _car_relocated() -> void:
+	if not is_visible_in_tree() or not city.car:return
+	for place:Dictionary in places:
+		if place.kind!="car":continue
+		place.x=city.car.center.x
+		place.z=city.car.center.y
+		if chosen.get("kind")=="car":_select(place)
+		_results(filter.text)
+		chart.queue_redraw()
+		host.notice.text="Your car moved. Choose My car to find it."
+		break
 
 func _city_map() -> void:
 	var survey=city.district
@@ -168,7 +179,7 @@ func _city_map() -> void:
 
 func _layout() -> void:
 	var wide:=size.x>size.y
-	chart.size=Vector2(size.x*.59,size.y-28) if wide else Vector2(size.x,size.y*.49)
+	chart.size=Vector2(size.x*.59,size.y) if wide else Vector2(size.x,size.y*.49)
 	minus.position=Vector2(chart.size.x-198,10)
 	minus.size=Vector2(42,42)
 	plus.position=minus.position+Vector2(146,0)
@@ -176,9 +187,7 @@ func _layout() -> void:
 	reset.position=minus.position+Vector2(48,0)
 	reset.size=Vector2(92,42)
 	if extent:center=_clamp(center)
-	credit.position=Vector2(0,chart.size.y)
-	credit.size=Vector2(chart.size.x,28)
-	filter.position=Vector2(chart.size.x+24,0) if wide else Vector2(0,chart.size.y+44.)
+	filter.position=Vector2(chart.size.x+24,0) if wide else Vector2(0,chart.size.y+16.)
 	var width:=size.x-filter.position.x
 	filter.size=Vector2(width-94. if tow.visible else width,55.)
 	tow.position=Vector2(size.x-84.,filter.position.y)

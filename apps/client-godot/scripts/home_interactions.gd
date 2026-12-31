@@ -122,7 +122,7 @@ func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model,origin:
 		cooked={}
 		meal=""
 	if action=="eat":
-		sound("ceramic")
+		sound("cutlery")
 		say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
 	elif action=="cook" and is_instance_valid(model) and (regional or not builder.building):
 		cook(model,data.meal)
@@ -397,6 +397,7 @@ func activity(id:String) -> String:
 
 static func action_for(id:String,definition:Dictionary) -> String:
 	var action:String=definition.get("action","")
+	if definition.get("category") in ParlorArt.SIZES:return definition.category
 	if action:return action
 	match id:
 		"vanity","counter-sink":return "sink"

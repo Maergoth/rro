@@ -2006,6 +2006,8 @@ func _enter_first_person() -> void:
 	_eye()
 	if not input_blocked():_capture()
 
+var footsteps:=preload("res://scripts/footfalls.gd").new()
+
 func _eye(delta:=0.) -> void:
 	if room.get_meta("placing_menus",false):return
 	if room.get_meta("overhead_grill",false):return
@@ -2014,6 +2016,7 @@ func _eye(delta:=0.) -> void:
 	Walking.standing_lens(lens)
 	var recovery:=clampf((room.down_until-Time.get_ticks_msec())/650.,0.,1.)
 	var point:Vector2=room.motion.eye_point(room.step_time,delta)
+	if delta>0. and not staff_table:footsteps.moved(point*.5,game.get("sound"))
 	lens.position=Vector3(point.x*.5,room.motion.elevation+lerpf(Walking.EYE,.85,recovery),point.y*.5)
 	if staff_table and view.actors.get(room.local_id,{}).has("seat"):
 		var aim:Transform3D=view.actors[room.local_id].seat.aim

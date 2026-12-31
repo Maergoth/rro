@@ -1454,9 +1454,9 @@ func show_shift() -> void:
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
-	if presence_kind!="employee":
+	if presence_kind!="employee" and not dining:
 		var leave:=Button.new()
-		leave.text="Leave table" if dining else "Leave"
+		leave.text="Leave"
 		leave.pressed.connect(request_leave_shift)
 		strip.add_child(leave)
 	if presence_kind=="employee":
@@ -1825,6 +1825,7 @@ func request_leave_shift(destination:="") -> void:
 		else:
 			var reason:String=data.get("error",{}).get("message","Couldn’t leave. Try again.")
 			if destination and is_instance_valid(game_menu):game_menu.failed(reason)
+			elif is_instance_valid(guest_controls) and guest_controls.dining:guest_controls.checkout_failed(reason)
 			else:show_status(reason)
 	)
 
@@ -1953,6 +1954,7 @@ func setup_studio(root:VBoxContainer,restaurant:Dictionary) -> void:
 	var palette:=PanelContainer.new()
 	studio.add_child(palette)
 	current_site=preload("res://scripts/site_editor.gd").new()
+	if is_instance_valid(city) and city.studio_site:current_site.ground_city=city
 	current_site.venue_name=restaurant.name
 	current_site.blocked=func():return floor_dialog_open() or is_instance_valid(travel) or (is_instance_valid(career_view) and is_instance_valid(career_view.sheet))
 	current_site.size_flags_horizontal=Control.SIZE_EXPAND_FILL

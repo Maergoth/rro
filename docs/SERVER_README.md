@@ -34,6 +34,9 @@ If the Tailscale owner or DNS name changes, disable Remote and set it up again. 
 
 ### Players, logs and saves
 
+* **Bring car** in the Windows player list and the browser dashboard parks the connected character’s selected car in a free public lot or curb bay within 110 metres. The player stays on foot and pays nothing. Ask them to leave any shared ride or test drive and return the fuel nozzle or charging cable first. Confirm the character before using this command. The server reports the distance and records the delivery in its log. If there is no safe space, the car stays put.
+* Players can also request a paid tow from their phone to Relay or their current home in the same region. Home delivery tries the player’s garage first, then nearby public parking. Automatic curb assignments leave occupied homes and businesses clear on their side of the street.
+
 * **Players & accounts** shows connected players and their locations. **All accounts** also searches offline records. Select a row to grant money to its account, grant skill points to a character or ban or unban the account. **Kick account** and **Return home** require a connected player. Confirm the account and character before applying a grant. Characters share a wallet.
 * **Performance** charts samples from the running server, including CPU use, memory, tick time, peak delay and outbound traffic. **Live logs** switches between the server log, hitch reports and startup output. A 40 ms pause is worth investigating even when a one-second tick finishes on time. See [the measured limits](performance/DEC20-SOAK.md).
 * **World files** opens `%LOCALAPPDATA%\RushRevenue\Server\world`. With the server stopped, back up the complete folder, including `rro-v1.sqlite`, any sidecars and `config.json`. Restore a consistent copy while stopped. A custom database path needs its own backup. Accounts, characters, closed notepad saves and gameplay state live on this host. Keep the data private.

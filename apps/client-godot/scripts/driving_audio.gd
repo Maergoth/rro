@@ -27,14 +27,15 @@ var opening:=1.
 func _init() -> void:
 	add_child(hit)
 
-func setup(view) -> void:
+func setup(view,mount:Node=null) -> void:
 	street=view
-	street.add_child(self)
+	var owner_node:Node=mount if mount else view
+	owner_node.add_child(self)
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	if not mixer:
 		set_process(false)
 		return
-	street.visibility_changed.connect(visibility)
+	owner_node.visibility_changed.connect(visibility)
 	levels.resize(VOICES)
 	for n in VOICES:
 		var layer:=AudioStreamPlayer.new()
@@ -43,7 +44,7 @@ func setup(view) -> void:
 		layers.append(layer)
 
 func visibility() -> void:
-	if not street.is_visible_in_tree():silence()
+	if not get_parent().is_visible_in_tree():silence()
 
 func silence() -> void:
 	if running:
@@ -81,7 +82,7 @@ func clip(key:String,loop:=true) -> AudioStreamOggVorbis:
 	return clips[key]
 
 func impact(severity:float) -> void:
-	if not is_instance_valid(mixer) or not street.is_visible_in_tree() or street.frozen:return
+	if not is_instance_valid(mixer) or not get_parent().is_visible_in_tree() or street.frozen:return
 	var now:=Time.get_ticks_msec()
 	if now-impact_at<185 or severity<=0.:return
 	impact_at=now
@@ -111,7 +112,7 @@ static func block(recipe:String) -> String:
 	return "four"
 
 func _process(dt:float) -> void:
-	if not street.is_visible_in_tree() or street.frozen or not street.focused:
+	if not get_parent().is_visible_in_tree() or street.frozen or not street.focused:
 		silence()
 		return
 	if hit.playing:hit.volume_db=mixer.level("effects",impact_gain)

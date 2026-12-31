@@ -5,6 +5,7 @@ import {wallet} from "./wallet.js";
 import {transaction} from "./database.js";
 import {reportFailure} from "./server-errors.js";
 import {recordModeration} from "./account-export.js";
+import {bringCityCar,cityPlayer} from "./city-presence.js";
 
 export class LocalPlayers {
   private locations=new Map<string,{at:number;location:string}>();
@@ -51,6 +52,16 @@ export class LocalPlayers {
     const account=this.db.prepare("SELECT id,username FROM accounts WHERE id=?").get(accountId);
     if(!account || (character && character.account_id!==accountId))throw new ApiError(404,"Account not found.");
     if(body.action==="kick"||body.action==="ban"||body.action==="unban")return this.moderate(accountId,String(account.username),body);
+    if(body.action==="bring-car"){
+      const now=Date.now(),player=cityPlayer(this.db,id,now);
+      if(!character||!this.list().some(p=>p.id===id))throw new ApiError(404,"Player is no longer connected.");
+      if(this.respawns.has(id))throw new ApiError(409,"Wait for the player to return home.");
+      if(!player||!this.db.prepare("SELECT 1 FROM sessions WHERE id=? AND character_id=? AND account_id=? AND expires_at>?")
+        .get(player.session,id,accountId,now))throw new ApiError(409,"Wait for the player to enter the world on foot.");
+      const meters=bringCityCar(this.db,id,now);
+      console.log(`[local-admin] Brought selected car to ${id} in ${player.regionId} (${meters} m)`);
+      return {message:`${character.name}’s car is parked ${meters} m away. No charge.`};
+    }
     if(body.action==="respawn"){
       if(!character||!this.list().some(p=>p.id===id))throw new ApiError(404,"Player is no longer connected.");
       if(!this.locations.has(id))throw new ApiError(409,"Player must use the current client to receive respawn commands.");

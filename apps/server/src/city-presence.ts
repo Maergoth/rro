@@ -1,9 +1,10 @@
+import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {transaction} from "./database.js";
 import {CITY_REVISION,cityLot,cityRestaurant,getCity,isCityLot,type CityLot} from "./city-world.js";
-import {cityCarGround,cityWater,streetParking} from "./city-ground.js";
+import {cityCarGround,cityWater,occupiedCurbs,streetParking} from "./city-ground.js";
 import {cityDeck,cityServices} from "./city-services.js";
-import {handles,visibleStop} from "./forecourt.js";
+import {handles,handleLifetime,visibleStop} from "./forecourt.js";
 import {energyState,recordMeters} from "./vehicle-energy.js";
 import {cityCourt,cityGuestBodies} from "./city-guest-parking.js";
 import {ensureCityPresence,latestCity,nearbyCars,readCar,readReturn,resumeCity,saveCar,saveReturn} from "./city-presence-store.js";
@@ -67,6 +68,7 @@ type Entry=Pose&{
   session:string,journey:string|undefined,regionId:string,revision:string,at:number,credit:number,checkpoint:number,
   name:string,look:ReturnType<typeof characterLook>,mode:"foot"|"car"|"passenger",vehicle:string,
   pickup?:Pose,landing?:{reason:string;at:number},
+  delivery?:Position&{token:string,vehicle:string},
   paintSeed:number,damage:number,speed:number,reported:boolean,visiting?:boolean,
   connected?:boolean,trigger?:boolean,homePose?:HomePose,
   trial?:{shop:string,bay:number,x:number,z:number,level:number}
@@ -167,7 +169,16 @@ function nearby(db:Database,id:string,city:City,p:Entry){
   const seat=citySeat(db,id,p.at);
   const ride=seat?{driver:seat.driver.id===id,driverId:seat.driver.id,
     name:(seat.driver.id===id?seat.passenger:seat.driver).profile.name}:rideNotice(db,id,p.session,p.at,true);
+  // The owner renders a local car instead of an entry in parked. Repeat a
+  // changed stop until acknowledged, but never replay it over a newer stop.
+  if(p.delivery){
+    const d=p.delivery;
+    const saved=readCar(db).get(id,d.vehicle,city.region,city.revision);
+    if(p.mode==="car"&&!p.trial||!saved||saved.x!==d.x||saved.z!==d.z||saved.yaw!==d.yaw||vehicle(db,id).sku!==d.vehicle)
+      delete p.delivery;
+  }
   return {players,parked,serverTime:p.at,...(away.length?{away}:{}),...(ride?{ride}:{}),
+    ...(p.delivery?{carDelivery:p.delivery}:{}),
     ...(p.landing?{rideExit:{...p.landing,x:p.x,y:p.y,z:p.z,yaw:p.yaw}}:{}),
     ...(p.homePose&&exclusiveFixture(p.homePose)?{seatedObject:p.homePose.objectId}:{})};
 }
@@ -252,11 +263,12 @@ function blocked(db:Database,id:string,city:City,car:Body,now:number){
 // A moving driver's recovery stop is not a reservation. If someone parks
 // there, release it in the same transaction. On reconnect the original
 // driver gets a free space instead of two cars materialising in one bay.
-function claim(db:Database,id:string,city:City,sku:string,p:Position,now:number,guests:Body[]){
+function claim(db:Database,id:string,city:City,sku:string,p:Position,now:number,guests:Body[],keepReturns=false){
   const car=vehicleAt(p,sku);
   if(guests.some(g=>overlaps(car,g))||blocked(db,id,city,car,now))return false;
   const old=nearbyCars(db).all(city.region,city.revision,p.x-7,p.x+7,p.z-7,p.z+7,id) as Car[];
   for(const stop of old)if(overlaps(car,vehicleAt(stop,stop.vehicle))){
+    if(keepReturns)return false;
     db.prepare("DELETE FROM city_parking WHERE character_id=? AND region_id=? AND sku=?").run(stop.id,city.region,stop.vehicle);
   }
   saveCar(db).run(id,sku,city.region,city.revision,p.x,p.z,p.yaw);
@@ -282,8 +294,9 @@ function ownCar(db:Database,id:string,city:City,now:number,firstAddress?:Positio
   const bays=cityCourt(city.trip),spots=[...bays.slice(4),...bays.slice(0,4)];
   const guests=cityGuestBodies(db,city.region,now);
   const side=/^(gb|jp)-/.test(city.region)?-1:1;
-  if(!saved&&firstAddress)spots.unshift(...streetParking(city,firstAddress,side));
-  spots.push(...streetParking(city,{x,z},side,105));
+  const fronts=occupiedCurbs(db,city);
+  if(!saved&&firstAddress)spots.unshift(...streetParking(city,firstAddress,side,65,true,fronts));
+  spots.push(...streetParking(city,{x,z},side,105,true,fronts));
   for(const spot of spots){
     const car=vehicleAt(spot,sku);
     try{cityCarGround(city,car,true);}
@@ -320,6 +333,13 @@ function begin(db:Database,id:string,session:string,city:City,data:Input,now:num
   return {spawn,vehicle:selected,energy:selected?energyState(db,id,selected.vehicle,now):undefined,...nearby(db,id,city,p)};
 }
 
+function walkerInBay(db:Database,region:string,car:Body,now:number){
+  for(const p of roster(db).values()){
+    if(p.regionId===region&&p.mode==="foot"&&now-p.at<=STALE&&overlaps({...p,width:.56,length:.56},car))return true;
+  }
+  return false;
+}
+
 // Run inside checkout. Choose a marked handover space, retaining every
 // other player's parking and never putting the buyer under the new car.
 export function dealerDelivery(db:Database,id:string,sku:string,region:string,site:{x:number;z:number},now:number){
@@ -328,16 +348,103 @@ export function dealerDelivery(db:Database,id:string,sku:string,region:string,si
     const target={x:site.x+side*18,z:site.z-3+3.5*n,yaw:-side*Math.PI*.5};
     const car=vehicleAt(target,sku);
     cityCarGround(city,car,true);
-    let occupied=false;
-    for(const p of roster(db).values()){
-      if(p.regionId===region&&p.mode==="foot"&&now-p.at<=STALE&&overlaps({...p,width:.56,length:.56},car)){
-        occupied=true;
-        break;
-      }
-    }
-    if(!occupied&&claim(db,id,city,sku,target,now,guests))return target;
+    if(!walkerInBay(db,region,car,now)&&claim(db,id,city,sku,target,now,guests))return target;
   }
   throw new ApiError(409,"The pickup bays are full. Wait for a space to clear before collecting your car.");
+}
+
+type GarageDoor={x:number,y:number,width?:number,depth?:number};
+
+// Match the half-metre building grid, including streets running north/south.
+function builtGarage(site:CityLot,width:number,height:number,door:GarageDoor){
+  const side=site.facing,cx=site.x+site.width/2,cz=site.z+site.depth/2;
+  const span=door.width??8,depth=door.depth??14;
+  const dx=(door.x+span*.5-width*.5)*.5*side,dz=(door.y-depth*.5-height*.5)*.5*side;
+  return {x:cx+(site.lateral?dz:dx),z:cz+(site.lateral?-dx:dz),
+    yaw:site.lateral?Math.PI/2:0,width:span*.5,length:depth*.5};
+}
+
+function homeBay(site:CityLot,plan:string,design:string){
+  const [custom,width,height,door]=JSON.parse(plan) as [boolean,number,number,GarageDoor|null];
+  if(custom)return door?builtGarage(site,width,height,door):undefined;
+  const manor=site.model==="manor";
+  if(!manor&&(site.model!=="house"||site.hasGarage===false||(site.lateral?site.depth:site.width)<21.1))return;
+  // HomeFacade.entry_offset + DRIVE, mirrored to the inner wing at a manor.
+  const across=site.lateral?-site.centerZ:site.centerX,along=site.lateral?site.centerX:site.centerZ;
+  const inner=((across%40+40)%40)<20?1:-1;
+  const garden=JSON.parse(design) as {garageSide?:string,grounds?:string};
+  const turn=garden.garageSide==="left"?-site.facing:garden.garageSide==="right"?site.facing:manor?-inner:inner;
+  const extra=manor&&(!garden.grounds||garden.grounds==="lawn")?7:0;
+  const x=across+(3+extra)*inner+(5+extra)*turn,z=along-5*site.facing;
+  return {x:site.lateral?z:x,z:site.lateral?-x:z,yaw:site.lateral?Math.PI/2:0,width:3.78,length:6};
+}
+
+function requireFreeCar(db:Database,id:string,walker:Entry,now:number){
+  if(walker.mode!=="foot"||walker.trial||walker.landing||citySeat(db,id,now))
+    throw new ApiError(409,"Wait until the player is on foot and out of any shared ride.");
+  const handle=handles.get(db)?.get(id);
+  if(walker.connected||handle&&now-handle.at<=handleLifetime)
+    throw new ApiError(409,"Return the fuel nozzle or charging cable first.");
+}
+
+// Only server-surveyed bays are candidates. Never invent a position on a
+// lawn, move the player, or displace another driver's recovery stop.
+function deliverNear(db:Database,id:string,city:City,sku:string,now:number,point:{x:number,z:number},garage?:Body){
+  const prior=readCar(db).get(id,sku,city.region,city.revision) as Position|undefined;
+  if(!prior)throw new ApiError(409,"No saved parking for this car in the current region.");
+  const range=110;
+  const spots=streetParking(city,point,/^(gb|jp)-/.test(city.region)?-1:1,range,true,occupiedCurbs(db,city));
+  for(const venue of city.venues){
+    const [x,z]=venue.access.path[0]!;
+    if(distance(point,{x,z})<range+40)spots.push(...cityCourt(venue).filter(s=>distance(point,s)<=range));
+  }
+  spots.sort((a,b)=>distance(a,point)-distance(b,point));
+  if(garage)spots.unshift(garage);
+  const guests=cityGuestBodies(db,city.region,now);
+  for(const spot of spots){
+    const car=vehicleAt(spot,sku);
+    if(spot===garage&&(car.width+.6>garage.width||car.length+.2>garage.length))continue;
+    if(walkerInBay(db,city.region,car,now))continue;
+    try{cityCarGround(city,car,true);}
+    catch(error){if(error instanceof ApiError)continue;throw error;}
+    if(distance(prior,spot)<.5)throw new ApiError(409,"The car is already parked here.");
+    if(!claim(db,id,city,sku,spot,now,guests,true))continue;
+    return {cityParking:{x:spot.x,z:spot.z,yaw:spot.yaw},garage:spot===garage};
+  }
+  throw new ApiError(409,"No free parking within 110 m. The car stayed where it was.");
+}
+
+export function bringCityCar(db:Database,id:string,now=Date.now()){
+  const walker=cityPlayer(db,id,now);
+  if(!walker)throw new ApiError(409,"The player must be in the world with a current location.");
+  requireFreeCar(db,id,walker,now);
+  const {sku}=vehicle(db,id);
+  if(!sku||sku==="bike")throw new ApiError(409,"The player has no car selected.");
+  const city=getCity(walker.regionId);
+  const {cityParking}=transaction(db,()=>deliverNear(db,id,city,sku,now,walker));
+  walker.delivery={...cityParking,vehicle:sku,token:randomUUID()};
+  return Math.round(distance(walker,cityParking));
+}
+
+// The quoted lot guards against a move between review and confirmation.
+// Only the player's own current deed or lease determines the destination.
+export function towToResidence(db:Database,id:string,sku:string,lot:unknown,now:number){
+  const walker=cityPlayer(db,id,now);
+  if(!walker)throw new ApiError(409,"Step outside to call a tow.");
+  requireFreeCar(db,id,walker,now);
+  const city=getCity(walker.regionId);
+  const home=db.prepare(`SELECT s.lot,s.unit_floor,coalesce(d.design,'{}') AS design,
+      json_extract(h.layout_json,'$.buildSite','$.width','$.height','$.garage') AS plan
+    FROM residential_sites s JOIN player_housing h USING(character_id)
+    LEFT JOIN property_exteriors d ON d.home_id=s.site_id WHERE s.character_id=? AND s.region_id=?`).get(id,city.region);
+  if(!home||!isCityLot(home.lot)||home.lot!==lot)
+    throw new ApiError(409,"Check your current home in this region and request the tow again.");
+  const site=cityLot(city.region,home.lot);
+  const bay=home.unit_floor===0?homeBay(site,String(home.plan),String(home.design)):undefined;
+  if(bay)bay.yaw+=site.facing>0?Math.PI:0;
+  const [x,z]=site.sign;
+  const result=deliverNear(db,id,city,sku,now,{x,z},bay);
+  return {cityParking:result.cityParking,stationName:(result.garage?"your garage at ":"parking near ")+site.address};
 }
 
 // Called inside the same transaction as the roadside payment. Keep both
@@ -345,6 +452,7 @@ export function dealerDelivery(db:Database,id:string,sku:string,region:string,si
 export function towToRelay(db:Database,id:string,sku:string,now:number){
   const walker=cityPlayer(db,id,now);
   if(!walker||walker.mode!=="foot")throw new ApiError(409,"Park before calling a tow.");
+  requireFreeCar(db,id,walker,now);
   const city=getCity(walker.regionId);
   const station=cityServices(db,city.region).filter(s=>s.kind==="fuel").sort((a,b)=>distance(a,walker)-distance(b,walker))[0];
   if(!station)throw new ApiError(409,"No Relay station in this area.");
@@ -354,7 +462,7 @@ export function towToRelay(db:Database,id:string,sku:string,now:number){
     const target={x:station.x+10.85*side,z:station.z+13.2+3.2*i,yaw:-side*Math.PI*.5};
     if(prior&&distance(prior,target)<.5)throw new ApiError(409,"Your car is already parked here.");
     const car=vehicleAt(target,sku);
-    if(overlaps({...walker,width:.56,length:.56},car))continue;
+    if(walkerInBay(db,city.region,car,now))continue;
     cityCarGround(city,car,true);
     if(!claim(db,id,city,sku,target,now,guests))continue;
     handles.get(db)?.delete(id);
@@ -391,11 +499,8 @@ function validateGarage(db:Database,id:string,city:City,car:Body){
     const site=cityLot(city.region,Number(row.lot)),side=site.facing;
     rebuilt.add(site.lot);
     if(!door)continue;
-    const cx=site.x+site.width/2,cz=site.z+site.depth/2;
-    const span=door.width??8,depth=door.depth??14;
-    const dx=(door.x+span*.5-width*.5)*.5*side,dz=(door.y-depth*.5-height*.5)*.5*side;
-    const x=cx+(site.lateral?dz:dx),z=cz+(site.lateral?-dx:dz);
-    check({x,z,yaw:site.lateral?Math.PI/2:0,width:span*.5,length:depth*.5},side,row.character_id===id,span*.015);
+    const bay=builtGarage(site,width,height,door);
+    check(bay,side,row.character_id===id,bay.width*.03);
   }
   // city_garden.gd mirrors the garage into the inner wing of each manor.
   // The entrance is 3.42 m wide and the rear wall is 6 m behind it.
@@ -535,6 +640,7 @@ export function cityPresence(db:Database,id:string,session:string,data:Input,now
   if(!["presence","park","trial","returnTrial","incident"].includes(String(data.action)))throw new ApiError(400,"Choose a travel action.");
   if(!prior||prior.journey!==data.journey||prior.revision!==city.revision||prior.regionId!==city.region||prior.session!==session||now<prior.at)
     throw new ApiError(409,"Reopen your character before moving.");
+  if(prior.delivery&&data.carDeliveryAck===prior.delivery.token)delete prior.delivery;
   if(prior.mode==="passenger")return passengerReport(db,id,city,prior,data,now);
   if(prior.landing){
     if(data.rideAck!==prior.landing.at){

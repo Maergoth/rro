@@ -9,6 +9,12 @@ var bar:Header
 var sheet:Control
 var book:Button
 var seat:Button
+var checkout:Button
+var receipt:VBoxContainer
+var check_total:Label
+var terms:Label
+var settle:Button
+var stay:Button
 const PAPER=Color("fff4dd")
 const GOLD=Color("efd49d")
 var game
@@ -53,6 +59,28 @@ func setup(host,title:String,at_table:bool) -> void:
 	if dining:
 		book=menu_item("Menu",menu_book,"M")
 		seat=menu_item("Stand up",change_seat,"F")
+		checkout=UI.button(bar.row,Rect2(),"Pay & leave",review_check,17)
+		checkout.name="GuestCheckout"
+		bar._style_button(checkout)
+		checkout.add_theme_color_override("font_color",GOLD)
+		receipt=VBoxContainer.new()
+		receipt.name="GuestReceipt"
+		receipt.add_theme_constant_override("separation",13)
+		receipt.custom_minimum_size.x=342
+		card.add_child(receipt)
+		receipt.hide()
+		UI.text(receipt,Rect2(),"Your check",26,GOLD,750,HORIZONTAL_ALIGNMENT_LEFT,true)
+		check_total=UI.text(receipt,Rect2(),"",19,PAPER,720)
+		terms=UI.text(receipt,Rect2(),"",16,PAPER)
+		terms.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		terms.clip_text=false
+		settle=UI.button(receipt,Rect2(),"Leave restaurant",_settle,17)
+		settle.name="ConfirmCheckout"
+		stay=UI.button(receipt,Rect2(),"Stay at the table",close,17)
+		for b:Button in [settle,stay]:bar._style_button(b)
+		stay.focus_mode=FOCUS_ALL
+		settle.focus_mode=FOCUS_ALL
+		UI.skin(settle,Color("006657"),Color("82d5b5"),Color("107969"))
 	if host.bootstrap.character.get("phone",false):
 		menu_item("Tablet" if host.bootstrap.character.get("phoneModel")=="harbor" else "Phone",phone,"P")
 	if not dining:
@@ -151,9 +179,48 @@ func _build_invitation() -> void:
 	invitation.hide()
 	if "latest_snapshot" in game:sync_table(game.latest_snapshot.get("visit",{}))
 
+func review_check() -> void:
+	if not dining or game.leaving_shift:return
+	if card.visible:close()
+	if game.floor_dialog_open():return
+	stack.hide()
+	receipt.show()
+	settle.text="Leave restaurant"
+	card.size=Vector2.ZERO
+	toggle()
+	sync_table(game.latest_snapshot.get("visit",{}))
+	stay.grab_focus()
+
+func _settle() -> void:
+	if not receipt.visible or game.leaving_shift:return
+	settle.disabled=true
+	stay.disabled=true
+	settle.text="Settling…"
+	game.request_leave_shift()
+
+func checkout_failed(reason:String) -> void:
+	stay.disabled=false
+	settle.disabled=false
+	settle.text="Try again"
+	terms.text=reason
+
 func sync_table(v:Dictionary) -> void:
 	if card.visible:sync_controls()
 	if not dining:return
+	if receipt.visible and not game.leaving_shift and settle.text!="Try again":
+		var prepaid:=0
+		var pending:=0
+		for line:Dictionary in v.get("lines",[]):
+			if line.get("refunded",false):continue
+			prepaid+=int(line.priceCents)
+			if not line.get("delivered",false):pending+=int(line.priceCents)
+		var finished:bool=v.get("stage","") in ["paid","closed"]
+		check_total.text=("Settled    " if finished else "Already paid    ")+UI.money(int(v.get("total",0)) if finished else prepaid)
+		terms.text="You can leave now. Nothing else is due."
+		if pending and not finished:
+			terms.text="Undelivered items are refunded when your check closes. No second charge."
+		if v.has("seat") and not finished:terms.text+=" Your companions can stay and finish their meal."
+		settle.text="Leave restaurant"
 	var offer:Dictionary=v.get("invitation",{})
 	var waiting:bool=v.get("waitingForOthers",false)
 	invitation.visible=not offer.is_empty() or waiting
@@ -220,13 +287,18 @@ func toggle() -> void:
 	if game.floor_dialog_open():return
 	sync_controls()
 	card.show()
-	bar.expanded(true)
+	bar.expanded(not dining or not receipt.visible)
 	refresh_ui_scale()
 	mouse_filter=MOUSE_FILTER_STOP
 	if dining:game.current_floor.visits_blocked=true
 
 func close() -> void:
+	if dining and game.leaving_shift:return
 	card.hide()
+	if dining:
+		receipt.hide()
+		stack.show()
+		card.size=Vector2.ZERO
 	bar.expanded(false)
 	mouse_filter=MOUSE_FILTER_IGNORE
 	if dining and is_instance_valid(game.current_floor):
@@ -234,6 +306,11 @@ func close() -> void:
 
 func _input(event:InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or not is_visible_in_tree():return
+	if dining and receipt.visible:
+		if event.is_action_pressed("ui_cancel") or Bindings.code(event)==KEY_TAB:
+			close()
+			get_viewport().set_input_as_handled()
+		return
 	if event.get_modifiers_mask() or (game.floor_dialog_open() and not card.visible):return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:return
 	match Bindings.code(event):

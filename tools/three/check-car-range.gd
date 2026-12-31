@@ -105,7 +105,7 @@ func run() -> void:
 			press(b,KEY_L)
 			press(b,KEY_L)
 			look(b,-.256,-.485)
-			check(cab.cluster.speed.text=="25","Speed "+variant.key)
+			check(cab.cluster.last_speed==25,"Speed "+variant.key)
 			var station:Transform3D=cab.cluster.transform*cab.cluster.energy_panel.transform
 			var rig=b.cockpit
 			var frame_mesh:PackedVector3Array=cab.get_node("Cockpit").mesh.get_faces()
@@ -114,7 +114,9 @@ func run() -> void:
 			var to_wheel:Transform3D=rig.controls.transform.affine_inverse()
 			var steering:PackedVector3Array=rig.controls.get_node("Steering").mesh.get_faces()
 			var speed:Label3D=cab.cluster.speed
+			check(speed.visible==cab.cluster.digital and (speed.text=="25" if speed.visible else speed.text.is_empty()),"Single speed readout "+variant.key)
 			for x:float in [-1.,0.,1.]:
+				if not speed.visible:break
 				for y:float in [-1.,1.]:
 					var glyph:=speed.position+Vector3(x*31.,y*25.,0.)*speed.pixel_size
 					var sample:Vector3=cab.cluster.transform*glyph
@@ -123,9 +125,7 @@ func run() -> void:
 			for corner in [Vector3(-.034,.012,0),Vector3(.035,.012,0),Vector3(.035,-.015,0),Vector3(-.035,-.015,0)]:
 				var target:Vector3=station*corner
 				var start:Vector3=rig.eye
-				var rim:Vector3=rig.controls.position
-				var ray:=start.lerp(target,(rim.z-start.z)/(target.z-start.z))
-				check(ray.distance_to(rim)>.213 and not crosses(frame_mesh,start,target),"Unobstructed energy gauge "+variant.key)
+				check(not crosses(steering,to_wheel*start,to_wheel*target) and not crosses(frame_mesh,start,target),"Unobstructed energy gauge %s %s steering=%s digital=%s"%[variant.key,corner,crosses(steering,to_wheel*start,to_wheel*target),cab.cluster.digital])
 			check(cab.cluster.beam_mode==2 and cab.cluster.beam_signal.visible,"High beam "+variant.key)
 			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=6500)
 			check(cab.cluster.digital==glass,"Instruments "+variant.key)
@@ -154,10 +154,10 @@ func run() -> void:
 				var imperial:Texture2D=cab.cluster.paint.albedo_texture
 				b.hud.speed_unit="km/h"
 				b.update_camera(.08)
-				check(cab.cluster.speed.text=="40" and cab.cluster.paint.albedo_texture!=imperial,"Metric "+variant.key)
+				check(cab.cluster.last_speed==40 and cab.cluster.paint.albedo_texture!=imperial,"Metric "+variant.key)
 				b.hud.speed_unit="mph"
 				b.update_camera(.08)
-				check(cab.cluster.speed.text=="25" and cab.cluster.paint.albedo_texture==imperial,"Restore mph "+variant.key)
+				check(cab.cluster.last_speed==25 and cab.cluster.paint.albedo_texture==imperial,"Restore mph "+variant.key)
 			if name=="comet":
 				check(cab.cluster.motor_load>0. and cab.cluster.engine_rpm==0. and cab.cluster.gear.text=="D","Power")
 				b.speed=7.

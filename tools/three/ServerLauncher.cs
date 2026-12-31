@@ -30,7 +30,7 @@ namespace RushRevenueLauncher
         readonly ComboBox playerScope = new ComboBox();
         readonly TextBox playerSearch = new TextBox();
         readonly Label pageLabel = new Label();
-        readonly Button start, stop, restart, cancelRestart, announce, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search, credits;
+        readonly Button start, stop, restart, cancelRestart, announce, grant, skills, bringCar, respawn, kick, ban, unban, previousPage, nextPage, search, credits;
         readonly ServerPerformance performance = new ServerPerformance();
         readonly Timer timer = new Timer();
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -103,13 +103,15 @@ namespace RushRevenueLauncher
             playerActions.Controls.Add(playerHint);
             grant = ActionButton(playerActions, "Grant money", 8, () => PlayerAction("money"));
             skills = ActionButton(playerActions, "Grant skill points", 152, () => PlayerAction("skills"));
-            respawn = ActionButton(playerActions, "Return home", 296, () => PlayerAction("respawn"));
-            kick = ActionButton(playerActions,"Kick account",440,()=>PlayerAction("kick"));
-            ban = ActionButton(playerActions,"Ban account",584,()=>PlayerAction("ban"));
-            unban = ActionButton(playerActions,"Unban account",728,()=>PlayerAction("unban"));
+            bringCar = ActionButton(playerActions, "Bring car", 296, () => PlayerAction("bring-car"), 102);
+            respawn = ActionButton(playerActions, "Return home", 406, () => PlayerAction("respawn"), 124);
+            kick = ActionButton(playerActions,"Kick account",538,()=>PlayerAction("kick"),120);
+            ban = ActionButton(playerActions,"Ban account",666,()=>PlayerAction("ban"),120);
+            unban = ActionButton(playerActions,"Unban account",794,()=>PlayerAction("unban"));
             players.SelectedIndexChanged += (s,e) => UpdateActions();
             playerMenu.Items.Add(MenuAction("Grant money…", grant, "money"));
             playerMenu.Items.Add(MenuAction("Grant skill points…", skills, "skills"));
+            playerMenu.Items.Add(MenuAction("Bring car", bringCar, "bring-car"));
             playerMenu.Items.Add(MenuAction("Return home", respawn, "respawn"));
             playerMenu.Items.Add(new ToolStripSeparator());
             playerMenu.Items.Add(MenuAction("Kick account", kick, "kick"));
@@ -187,9 +189,9 @@ namespace RushRevenueLauncher
             var button = MakeButton(text); button.SetBounds(x,y,w,36); Controls.Add(button);
             button.Click += async (s,e) => { try { await action(); } catch(Exception ex) { notice.Text = ex.Message; } }; return button;
         }
-        Button ActionButton(Control parent, string text, int x, Func<Task> action)
+        Button ActionButton(Control parent, string text, int x, Func<Task> action, int width = 136)
         {
-            var b = MakeButton(text); b.SetBounds(x,35,136,34); parent.Controls.Add(b);
+            var b = MakeButton(text); b.SetBounds(x,35,width,34); parent.Controls.Add(b);
             // Dim unavailable actions so it is clear a player must be selected first.
             b.EnabledChanged += (s,e) => b.BackColor = b.Enabled ? mint : Color.FromArgb(58, 84, 96);
             b.Click += async (s,e) => { try { await action(); } catch(Exception ex) { notice.Text = ex.Message; } }; return b;
@@ -462,6 +464,7 @@ namespace RushRevenueLauncher
             bool online=selected && Flag(row,"online"), banned=selected && Flag(row,"banned");
             grant.Enabled=selected; skills.Enabled=selected && Value(row,"id")!="";
             respawn.Enabled=online && !banned; kick.Enabled=online; ban.Enabled=selected && !banned; unban.Enabled=banned;
+            bringCar.Enabled=online && !banned && Value(row,"id")!="" && !Flag(row,"respawnPending");
             bool all=playerScope.SelectedIndex==1;
             playerSearch.Enabled=all; search.Enabled=running; previousPage.Enabled=running && all && accountPage>0; nextPage.Enabled=running && all && hasMore;
             pageLabel.Text=all?"Page "+(accountPage+1):"";
@@ -538,6 +541,9 @@ namespace RushRevenueLauncher
             var player=target;
             string id=Value(player,"id"), accountId=Value(player,"accountId"), name=Value(player,"name"), username=Value(player,"username"), reason=""; int amount = 0;
             if(action == "respawn") { if(MessageBox.Show("Return " + name + " home and end their current activity?",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return; }
+            else if(action=="bring-car") {
+                if(MessageBox.Show("Park the selected car near " + name + "? They must be on foot. They stay where they are and pay nothing.",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            }
             else if(action=="kick"||action=="unban") {
                 string question=action=="kick"?"Sign "+username+" out of every session?":"Allow "+username+" to sign in again?";
                 if(MessageBox.Show(question,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;

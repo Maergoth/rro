@@ -36,7 +36,8 @@ const first=process.argv.includes("--first-family")?"family":process.argv.includ
 const apply=process.argv.includes("--apply");
 const work=apply||process.argv.includes("--work");
 const invite=process.argv.includes("--invite");
-const furnish=process.argv.includes("--furnish");
+const games=process.argv.includes("--games");
+const furnish=games||process.argv.includes("--furnish");
 const stop=process.argv.includes("--flood")?"flood":process.argv.includes("--clinic")?"clinic":process.argv.includes("--relay")?"fuel":
   process.argv.includes("--pier")?"fishing":process.argv.includes("--dealer")?"dealer":"";
 const studio=process.argv.includes("--studio");
@@ -194,8 +195,16 @@ try{
       env.RRO_TEST_FURNISH="yes";
       changeStyle(db,id,{action:"buy",itemId:"top-1"});
       const home=housing(db,id);
+      const layout=home.home.layout;
+      if(games){
+        env.RRO_TEST_FURNISH="games";
+        layout.objects=[["pool-table",0,5],["pinball",0,0],["dart-board",5,0],["chair",7,5],
+          ["table-two",8,5],["mini-fridge",7,7],["mini-range",6,7],["plants",2,0]].map(([definitionId,x,y],i)=>
+          ({id:"play-"+i,definitionId,x,y,rotation:i===3?270:0}));
+        db.prepare("UPDATE player_housing SET layout_json=? WHERE character_id=?").run(JSON.stringify(layout),id);
+      }
       const request={action:"sleep",street:true,ownerId:id,siteId:home.home.siteId,version:home.version,
-        x:1.5,y:2.5,bedId:home.home.layout.objects.find(p=>p.definitionId==="bed").id};
+        x:1.5,y:2.5,bedId:home.home.layout.objects.find(p=>p.definitionId==="bed")?.id??"absent"};
       assert.throws(()=>homeVisit(db,id,sessionId,request),/Walk inside/);
       leaveCity(db,id);
       const p=doorstep(lot);
@@ -237,7 +246,7 @@ try{
   });
   const [code]=await once(child,"close");
   assert.equal(code,0);
-  assert.match(log,approach?/Relay lane complete/:stream?/Regional streaming complete/:ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
+  assert.match(log,approach?/Relay lane complete/:stream?/Regional streaming complete/:ride?/Regional crew ride complete/:studio?/Restaurant studio round trip complete/:games?/Games and seated breakfast complete/:furnish?/Bed and wardrobe complete/:first?/First address complete/:stop?/Street service complete/:invite?/City invitation round trip complete/:work?/Work trip and cancellation complete/:host?/City host round trip complete/:/City client round trip complete/);
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)|ObjectDB instances leaked/i);
   if(approach){
     const parked=readCar(db).get(id,sku,regionId,city.revision);
@@ -280,6 +289,9 @@ try{
   }else if(stop==="fuel"){
     assert.ok(db.prepare("SELECT meters FROM vehicle_energy WHERE character_id=?").get(id).meters<1900);
     assert.ok(db.prepare("SELECT snack_id FROM station_snacks WHERE character_id=?").get(id).snack_id);
+  }else if(games){
+    assert.equal(db.prepare("SELECT remaining FROM rested_xp WHERE character_id=?").get(id).remaining,75);
+    assert.equal(JSON.parse(db.prepare("SELECT provisions FROM households WHERE character_id=?").get(id).provisions).meal,undefined);
   }else if(furnish){
     assert.equal(db.prepare("SELECT owner_id FROM home_sleep WHERE character_id=?").get(id).owner_id,id);
     assert.equal(JSON.parse(db.prepare("SELECT creator_json FROM characters WHERE id=?").get(id).creator_json).top,1);

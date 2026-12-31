@@ -68,10 +68,39 @@ func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null
 		launcher=preload("res://scripts/phone_launcher.gd").new()
 		add_child(launcher)
 		launcher.setup(self)
+	elif channel=="host":host_stand()
 	elif channel=="sign" and employer.has("cell"):restaurant_site()
 	elif channel in ["gps","sign"]:homes()
 	elif employer:jobs()
 	else:request({"action":"view"})
+
+func host_stand() -> void:
+	page=Panel.new()
+	UI.place(bounds,page,Rect2(461,251,678,398))
+	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,18))
+	UI.block(page,Rect2(30,96,618,2),Color("c2b596"))
+	UI.text(page,Rect2(34,20,610,66),employer.name,36,INK,820,HORIZONTAL_ALIGNMENT_CENTER,true)
+	UI.text(page,Rect2(26,113,626,52),"Welcome. How can we help?",26,INK,680,HORIZONTAL_ALIGNMENT_CENTER)
+	var seats:=action(page,Rect2(34,184,294,76),"Be seated",take_table,true,24)
+	seats.name="BeSeated"
+	seats.disabled=not employer.seating
+	var work:=action(page,Rect2(350,184,294,76),"Work here",open_jobs,false,24)
+	work.name="WorkHere"
+	var line:="Table for %d"%int(employer.partySize) if employer.seating else "Seating is closed"
+	UI.text(page,Rect2(24,268,314,36),line,18,GREEN if employer.seating else RUST,670,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.text(page,Rect2(340,268,314,36),"View roles and openings",18,INK,630,HORIZONTAL_ALIGNMENT_CENTER)
+	action(page,Rect2(245,323,188,48),"Maybe later",close)
+
+func take_table() -> void:
+	if busy or is_queued_for_deletion() or not employer.seating:return
+	var city=game.get("city")
+	close()
+	if is_instance_valid(city):city.service.check_in(employer.id)
+
+func open_jobs() -> void:
+	if busy or is_queued_for_deletion():return
+	channel="door"
+	jobs()
 
 func fit() -> void:
 	var k:=minf(size.x/1600.,size.y/900.)
@@ -232,7 +261,8 @@ func jobs(conflict:="") -> void:
 	shell()
 	busy=true
 	notice.text="Checking openings…"
-	game.api.get_json("/v1/regions/%s/restaurants"%game.bootstrap.character.homeRegionId,func(ok:bool,data:Dictionary,_code:int):
+	var region:String=employer.get("regionId",game.bootstrap.character.homeRegionId)
+	game.api.get_json("/v1/regions/%s/restaurants"%region,func(ok:bool,data:Dictionary,_code:int):
 		if phone:phone.refresh()
 		busy=false
 		if not ok:

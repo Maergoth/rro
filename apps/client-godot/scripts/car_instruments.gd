@@ -267,7 +267,7 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 		<path d="M-6 -4L-16 4M6 -4L16 4" stroke="#ff654b" stroke-width="3"/>
 		""")
 	door_warning.texture=door_icon
-	door_warning.position=Vector3(.134,.022 if electric else .002,.004) if digital else Vector3(0.,.045,.003)
+	door_warning.position=Vector3(.155,.025 if electric else -.005,.005) if digital else Vector3(0.,.045,.003)
 	door_warning.pixel_size=.00068 if digital else .001/3.
 	door_warning.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	door_warning.hide()
@@ -279,7 +279,7 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 			headlamp_icons.append(texture("""<svg xmlns="http://www.w3.org/2000/svg" width="144" height="102" viewBox="-24 -17 48 34">
 			<path fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"
 			d="M3 -13Q-1 0 3 13C26 13 26 -13 3 -13Z %s"/>"""%ray))
-	beam_signal.position=Vector3(.065,.042,.004) if electric else Vector3(.073,.001,.004) if digital else door_warning.position
+	beam_signal.position=Vector3(.063,.043,.004) if electric else Vector3(.076,-.003,.004) if digital else door_warning.position
 	beam_signal.pixel_size=.00032 if digital else .00030
 	beam_signal.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam_signal.hide()
@@ -297,6 +297,9 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 		shift_lamp.hide()
 		add_child(shift_lamp)
 	var digits:=UI.font(780)
+	# Analogue cars already have a speedometer. Keep the space between
+	# its chrome rim and the tachometer clear for the fuel readout.
+	speed.visible=digital
 	for label:Label3D in [speed,gear]:
 		label.font=digits
 		label.font_size=72
@@ -313,6 +316,15 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 		gear.pixel_size=.00059 if electric else .00062
 	if not energy_strip:
 		energy_strip=texture('<svg xmlns="http://www.w3.org/2000/svg" width="210" height="24" viewBox="0 0 70 8">'+energy_segments("#ffffff"))
+	if not digital:
+		energy_panel.position=Vector3(0.,.009,.017)
+		energy_panel.scale=Vector3(.46,.86,1.)
+	elif electric:
+		energy_panel.position=Vector3(.097,.009,.006)
+		energy_panel.scale=Vector3(.72,.72,1.)
+	else:
+		energy_panel.position=Vector3(.112,.001,.006)
+		energy_panel.scale=Vector3(.60,.60,1.)
 	if not energy_faces.has(electric):
 		energy_faces[electric]=texture('<svg xmlns="http://www.w3.org/2000/svg" width="264" height="120" viewBox="-44 45 88 40"><rect x="-44" y="45" rx="6" width="88" height="40" fill="#081523"/>'+energy_face())
 	var backing:=Sprite3D.new()
@@ -334,6 +346,9 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 	energy_label.font=digits
 	energy_label.font_size=64
 	energy_label.pixel_size=.00026
+	if not digital:
+		energy_label.scale.y=.68
+		energy_label.scale.x=1.14
 	energy_label.outline_size=0
 	energy_label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	energy_panel.add_child(energy_label)
@@ -435,7 +450,7 @@ func update(view,dt:float) -> void:
 	var rounded:=roundi(rate)
 	if rounded!=last_speed:
 		last_speed=rounded
-		speed.text=str(rounded)
+		if digital:speed.text=str(rounded)
 	var cabin=view.cockpit.get("cabin_view")
 	door_warning.visible=is_instance_valid(cabin) and cabin.door_open()
 

@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {furnitureById,games,homeFloors,type HomeLayout} from "./home-layout.js";
+import {cityPlayer} from "./city-presence.js";
 import {prepareOnce} from "./statements.js";
 import {STOREY} from "./commercial-walk.js";
 import {holdStakes,recoverStakes,settleStakes} from "./parlor-stakes.js";
@@ -19,6 +20,13 @@ const house=prepareOnce(`SELECT v.x px,v.y py,v.floor,h.version,v.owner_id space
   FROM home_visitors v JOIN player_housing h ON h.character_id=v.owner_id
   JOIN sessions u ON u.id=v.session_id AND u.character_id=v.character_id AND u.expires_at>?
   WHERE v.character_id=? AND v.session_id=? AND v.visit_id=? AND v.expires_at>?`);
+// Street visits never expose the visit token. Resolve it once from the
+// accepted presence, then use the same placement, lease and stake checks.
+const streetVisit=prepareOnce(`SELECT v.visit_id FROM home_visitors v
+  JOIN residential_sites s ON s.character_id=v.owner_id
+  JOIN player_housing h ON h.character_id=v.owner_id
+  WHERE v.character_id=? AND v.session_id=? AND v.visit_id LIKE 'city-%'
+    AND v.expires_at>? AND v.owner_id=? AND s.site_id=? AND h.version=? AND s.region_id=?`);
 const plan=prepareOnce("SELECT layout_json FROM player_housing WHERE character_id=?");
 const character=prepareOnce("SELECT name,cash_cents FROM characters WHERE id=?");
 const leaseMs=5500, requestMs=20000, moveMs=90000;
@@ -372,6 +380,18 @@ export class Parlor {
       if(!["sync","ask","accept","decline","cancel","solo","rematch"].includes(String(b.action)))
         throw new ApiError(400,"Choose a game action.");
     }
+    if(open && b.street===true){
+      const player=cityPlayer(this.db,id,now);
+      if(!player?.visiting||player.session!==session||player.journey!==b.journey||player.mode!=="foot")
+        return {ended:true,message:"Walk inside this home first."};
+      const visitId=streetVisit(this.db).get(id,session,now,String(b.ownerId),String(b.siteId),Number(b.version),player.regionId)?.visit_id;
+      if(!visitId)return {ended:true,message:"This home changed. Check the game again."};
+      b={...b,visitId};
+    }else if(!open && prior?.address.street===true){
+      b={...b,visitId:prior.address.visitId};
+    }else if(typeof b.visitId==="string" && b.visitId.startsWith("city-")){
+      return {ended:true,message:"Use the machine in the room."};
+    }
     const place=this.location(id,session,b,now,prior);
     if(!place || !open && prior?.key!==place.key){
       // Trust the leased address only. A player cannot switch a submitted
@@ -405,7 +425,7 @@ export class Parlor {
       }
       const {objectId,sku,visitId,shiftId}=b;
       const name=String(character(this.db).get(id)?.name??"Player");
-      this.peers.set(id,{session,at:now,lease:randomUUID(),key,walking,address:{objectId,sku,visitId,shiftId},name});
+      this.peers.set(id,{session,at:now,lease:randomUUID(),key,walking,address:{objectId,sku,visitId,shiftId,street:b.street===true},name});
     }else if(prior && game){
       prior.at=now;
       prior.walking=walking;

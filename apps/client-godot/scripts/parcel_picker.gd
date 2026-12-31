@@ -97,7 +97,6 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	texture.mouse_filter=MOUSE_FILTER_IGNORE
 	UI.place(atlas,texture,Rect2(Vector2.ZERO,atlas.size))
 	texture.draw.connect(draw_overlay)
-	UI.text(card,Rect2(32,706,900,31),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",14,INK,560)
 	UI.text(card,Rect2(970,19,521,52),"Choose a street address",29,INK,840)
 	UI.text(card,Rect2(970,68,521,35),"Select a green square for your front door.",18,SEA,650)
 	var i:=0

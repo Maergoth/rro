@@ -94,5 +94,4 @@ func _draw() -> void:
 	draw_rect(Rect2(8.,8.,105.,22.),INK)
 	draw_string(font,Vector2(14.,24.),"Scroll to zoom",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color.WHITE)
 	draw_rect(Rect2(size.x-195.,size.y-47.,195.,17.),Color("102e40da"))
-	draw_string(font,Vector2(size.x-191.,size.y-34.),"© OpenStreetMap contributors",HORIZONTAL_ALIGNMENT_CENTER,187,11,Color.WHITE)
 	draw_rect(Rect2(Vector2.ONE,size-Vector2.ONE*2.),INK,false,2.)

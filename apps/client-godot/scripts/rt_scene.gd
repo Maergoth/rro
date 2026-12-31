@@ -147,7 +147,7 @@ func _walls(out:Batch,view,spans:Array,edges:Array) -> void:
 		var node:Node3D=span[0]
 		var pose:=node.global_transform
 		if node.has_meta("cut_height"):
-			pose.basis.y=Vector3.UP*float(node.get_meta("cut_height"))*view.WALL_HEIGHT/.98
+			pose.basis.y=Vector3.UP*float(node.get_meta("cut_height"))*view.wall_top()/.98
 		# Imported doors and windows already have the correct opening,
 		# including stretched lintels, narrow piers and arched headers.
 		if node.get_child_count() and view.library.index.has(str(node.get_child(0).name)):
@@ -184,7 +184,7 @@ func _surface(batch:Batch,mesh:Mesh,i:int) -> void:
 	var name_key:=material.resource_name if material else ""
 	# These thin transmitting shapes move with service. Treating them as
 	# opaque blockers would leave a ghost in the empty well or blender.
-	if name_key=="Pressed glass":return
+	if name_key in ["Pressed glass","Cut ice"]:return
 	var srgb:bool=name_key in ["Worktop","Barware"] or (material is BaseMaterial3D and material.vertex_color_is_srgb)
 	var base:=Color(.4,.36,.32,0.)
 	if material is BaseMaterial3D:base=Color(material.albedo_color.srgb_to_linear(),0.)

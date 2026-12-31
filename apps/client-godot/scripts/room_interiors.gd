@@ -65,11 +65,19 @@ func index_spaces(layout:Dictionary) -> void:
 
 # Use the bulb's actual position in metres, including offsets on turned hoods
 # and wall lights. Kitchen fixtures keep their original, full-power material.
-func in_kitchen(at:Vector3) -> bool:
+func space_at(at:Vector3) -> String:
 	var level:=maxi(0,floori(at.y/STOREY))
-	if level>upper_spaces.size():return false
+	if level>upper_spaces.size():return ""
 	var areas:Dictionary=upper_spaces[level-1] if level else spaces
-	return areas.get(Vector2i(floori(at.x*2.),floori(at.z*2.)))=="kitchen"
+	return areas.get(Vector2i(floori(at.x*2.),floori(at.z*2.)),"")
+
+func in_kitchen(at:Vector3) -> bool:
+	return space_at(at)=="kitchen"
+
+func near_kitchen(at:Vector3) -> bool:
+	for axis:Vector3 in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
+		if in_kitchen(at+axis*.5) or in_kitchen(at+axis):return true
+	return false
 
 func _bulb(node:MeshInstance3D,at:Vector3) -> void:
 	if in_kitchen(at):return
@@ -309,13 +317,21 @@ func _shakers(p:Vector3) -> void:
 	_box(p+Vector3.UP*.013,Vector3(.07,.003,.134),GOLD)
 	for direction in [-1.,1.]:
 		var q:=p+Vector3(0,.015,direction*.033)
-		_round(q+Vector3.UP*.005,.051,.009,STEEL)
-		_coat(Finish.ENAMEL)
-		_round(q+Vector3.UP*.043,.047,.075,PORCELAIN if direction<0. else "473031")
-		_coat(Finish.ALLOY)
-		_round(q+Vector3.UP*.081,.047,.012,INK)
-		_round(q+Vector3.UP*.089,.043,.009,GOLD)
-		for j in 4:_round(q+Vector3(sin(j*PI*.5)*.009,.094,cos(j*PI*.5)*.009),.004,.001,INK)
+		var glaze:=PORCELAIN if direction<0. else "294948"
+		var foot:="ded4bb" if direction<0. else "193534"
+		# Rolled foot, rounded shoulder, enamel band and a spun brass lid.
+		_profile(q,[Vector2(0,0),Vector2(.021,0),Vector2(.024,.004),Vector2(.024,.009),
+			Vector2(.023,.011),Vector2(.024,.055),Vector2(.023,.058),Vector2(.023,.061),
+			Vector2(.022,.067),Vector2(.017,.074),Vector2(.017,.077),Vector2(.019,.079),
+			Vector2(.019,.086),Vector2(.016,.089),Vector2(0,.09)],
+			[foot,STEEL,GOLD,foot,glaze,glaze,GOLD,glaze,glaze,INK,COPPER,GOLD,GOLD,"f5cc7b"],16,
+			[Finish.ENAMEL,Finish.ALLOY,Finish.ALLOY,Finish.ENAMEL,Finish.ENAMEL,
+			Finish.ENAMEL,Finish.ALLOY,Finish.ENAMEL,Finish.ENAMEL,Finish.ALLOY,
+			Finish.ALLOY,Finish.ALLOY,Finish.ALLOY,Finish.ALLOY])
+		var holes:=5 if direction<0. else 3
+		for j in holes:
+			var phase:=TAU*j/holes
+			_round(q+Vector3(sin(phase)*.009,.0897,cos(phase)*.009),.003,.0009,INK)
 
 func _table(model:Node3D,obj:Dictionary,library) -> void:
 	var id:String=obj.definitionId

@@ -21,7 +21,7 @@ The dashboard and restaurant speakers share ten genres with ten songs each. Mix 
 
 `sound.gd` plays confirmed local actions from receipts. The host sends a `dropped` value only when a physical item was lost. Repeated receipts with the same impact deadline stay silent. An incorrectly served order keeps the existing single error sound and guest reaction.
 
-`room_foley.gd` compares each shift snapshot with the last one. Joining a room or returning after a long gap starts with a quiet baseline. Nearby events use up to six positional voices with distance falloff and separate cooldowns. Movement itself has no footstep trigger. Fast repeated scrubbing does not create a sound for each pixel.
+`room_foley.gd` compares each shift snapshot with the last one. Joining a room or returning after a long gap starts with a quiet baseline. Nearby events use up to six positional voices with distance falloff and separate cooldowns. `footfalls.gd` alternates local footsteps every 0.83 m over interior floors, paving or grass. A position correction resets the stride. Fast repeated scrubbing does not create a sound for each pixel.
 
 `table_chatter.gd` uses 48 short murmurs built from fragments of the six bundled voices. The private local actor is reserved for actual guest dialogue. See [Actor import](ACTOR_IMPORT.md).
 
@@ -30,6 +30,7 @@ The dashboard and restaurant speakers share ten genres with ten songs each. Mix 
 With Python 3, NumPy and SoundFile, run these from the repository root as needed.
 
 - `python tools/audio/restaurant_foley.py` renders the 18 physical effects added for live shifts. Each file is checked after encoding.
+- `py -3.12 tools/audio/city_foley.py` renders 11 effects for steps, linen, plumbing and cutlery. Keep the Ogg files and their Godot import settings together.
 - `python tools/audio/table_murmurs.py` renders the separate table chatter bank from the six bundled banks.
 - `python tools/audio/compose.py` regenerates the score and original effects, including an unused legacy step file.
 - `python tools/audio/records.py` synthesizes the station library from the original charts and updates `radio_catalog.gd`. Keep the catalog and its Ogg files together so the durations match.

@@ -22,6 +22,10 @@ var driving:=true
 var lamps:=preload("res://scripts/car_headlights.gd").new()
 var bicycle:=false
 var frozen:=false
+var focused:bool:
+	get:return city.focused
+var sound_drive
+
 var paint:ShaderMaterial:
 	get:return city.paint
 var dealer:={"seated":true,"testing":false}
@@ -49,8 +53,45 @@ var speed:float:
 var destination:Dictionary:
 	get:return city.destination
 
+const Pilot=preload("res://scripts/city_autodrive.gd")
+var pilot:Pilot
+
 func can_auto() -> bool:
-	return false
+	return driving and not peer and not dealer.seated and cockpit.cabin_view.touch_display()
+
+func manual() -> void:
+	automatic=false
+	pilot=null
+
+func start_auto() -> void:
+	if not can_auto():
+		tell("Auto requires a built-in navigation display and the driver's seat.")
+		return
+	if not destination:
+		show_map()
+		return
+	if cockpit.cabin_view.door_open() or energy.empty() or city.stops.refuel.busy_hands():
+		tell("Close the doors and check your fuel or charge before driving.")
+		return
+	pilot=Pilot.new()
+	if not pilot.plan(city,destination):
+		tell(pilot.finish if pilot.finish else "No connected drive to that stop. Check Maps.")
+		manual()
+		return
+	automatic=true
+	orbit=0.
+	pitch=ROAD_PITCH
+	tell("Auto driving to "+str(destination.get("name","your stop"))+"   ·   Steer or brake to take over")
+
+func assistance(dt:float) -> Vector3:
+	if not destination or Vector2(destination.x,destination.z)!=pilot.goal or energy.empty() or cockpit.cabin_view.door_open():
+		manual()
+		return Vector3(0.,0.,1.)
+	var input:=pilot.advance(car,dt)
+	if pilot.finish:
+		tell(pilot.finish)
+		manual()
+	return input
 
 func tell(message:String) -> void:
 	city.tell(message)
@@ -106,6 +147,10 @@ func board() -> void:
 		# The network reports vehicle motion, not the driver's fuel account.
 		cockpit.cabin_view.cluster.energy_panel.hide()
 	exterior_model.hide()
+	# Own the mix with the occupied cabin, including passengers and road
+	# tests. A pending ride fitting has no voices until the player boards.
+	sound_drive=preload("res://scripts/driving_audio.gd").new()
+	sound_drive.setup(self,cockpit)
 
 func discard_fitting() -> void:
 	assert(not lamps.get_parent() and not cockpit.get_parent())
@@ -114,6 +159,8 @@ func discard_fitting() -> void:
 
 func leave() -> void:
 	driving=false
+	manual()
+	if is_instance_valid(sound_drive):sound_drive.silence()
 	if is_instance_valid(lamps):
 		lamps.hide()
 		lamps.queue_free()

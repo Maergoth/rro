@@ -131,7 +131,7 @@ func spin(amount:float) -> void:
 
 func location(p:Vector2,objects:Array=[]) -> Vector2i:
 	var pixel:=p*Vector2(surface.size)/size
-	var inverse:=model.transform.affine_inverse()
+	var inverse:=model.global_transform.affine_inverse()
 	var origin:=inverse*lens.project_ray_origin(pixel)
 	var dir:=inverse.basis*lens.project_ray_normal(pixel)
 	# The finished yard batches all models for rendering. Reuse the bounds
@@ -155,7 +155,7 @@ func location(p:Vector2,objects:Array=[]) -> Vector2i:
 func pixel(x:float,y:float) -> Vector2:
 	var p:=Vector2(x,y)
 	if model.address.has("snapshot"):p+=model.yard_origin
-	return lens.unproject_position(model.transform*Vector3(p.x,.025,p.y))*size/Vector2(surface.size)
+	return lens.unproject_position(model.global_transform*Vector3(p.x,.025,p.y))*size/Vector2(surface.size)
 
 func hold(item:Dictionary) -> void:
 	if is_instance_valid(ghost):ghost.free()

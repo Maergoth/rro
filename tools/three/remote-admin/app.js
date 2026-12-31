@@ -172,6 +172,7 @@ function permitted(action, player = null) {
   switch (action) {
     case "money": return true;
     case "skills": return Boolean(latest.id);
+    case "bring-car":
     case "respawn": return latest.id && latest.online && !latest.banned && !latest.respawnPending;
     case "kick": return latest.online;
     case "ban": return !latest.banned;
@@ -481,7 +482,7 @@ function performancePanel() {
 const loginReminder = browserLogin ? " A launcher update will ask you to sign in again." : "";
 const titles = {
   start:"Start server",stop:"Stop server",restart:"Restart & update","cancel-restart":"Cancel restart",
-  announce:"Announce",money:"Grant money",skills:"Grant skill points",respawn:"Return home",
+  announce:"Announce",money:"Grant money",skills:"Grant skill points",respawn:"Return home","bring-car":"Bring car",
   kick:"Kick",ban:"Ban account",unban:"Unban account"
 };
 const destructive = action => ["stop","kick","ban"].includes(action);
@@ -517,9 +518,8 @@ function openPlayer(player) {
   selected = player;
   operation = "";
   const actions = node("div",null,"actions");
-  for (const id of ["money","skills","respawn","kick",player.banned ? "unban" : "ban"]) {
+  for (const id of ["money","skills","bring-car","respawn","kick",player.banned ? "unban" : "ban"]) {
     const button = node("button",titles[id],destructive(id) ? "danger" : "");
-    if (id === "ban" || id === "unban") button.classList.add("wide");
     button.dataset.operation = id;
     button.onclick = () => edit(id, player);
     actions.append(button);
@@ -538,6 +538,7 @@ function impact(action, player) {
     announce:"Send a message to every connected player.",
     money:"Add funds to the shared account wallet for " + account + ".",
     skills:"Add skill points to " + name + ".",
+    "bring-car":"Park the selected car near " + name + ". They must be on foot. They stay where they are and pay nothing.",
     respawn:"End the current activity and send " + name + " home.",
     kick:"Sign " + account + " out of every session. They can sign in again.",
     ban:"Sign " + account + " out and block sign-in until an administrator removes the ban.",

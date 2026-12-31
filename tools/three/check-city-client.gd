@@ -29,11 +29,25 @@ class Client:
 			realtime=RroRealtimeClient.new()
 			add_child(realtime)
 			realtime.snapshot_received.connect(on_realtime_snapshot)
-		sound.library.clear()
+		if not sound.get_parent():add_child(sound)
 		theme=make_theme()
 
 # Guests can occupy the curb directly opposite the host. Choose a free
 # crossing along that curb. Every step still uses player and moving-car collision.
+func check_builder(city,view,surroundings) -> void:
+	assert(view.viewport_3d.find_world_3d()==city.district.get_world_3d())
+	assert(city.view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+	var local:Vector3=surroundings.local_player
+	var point:Vector3=view.room.to_global(local)
+	assert(Vector2(point.x,point.z).distance_to(city.player)<.01)
+	var angle:float=view.angle
+	for rotation in [0.,PI*.5]:
+		view.angle=angle+rotation
+		view.refresh_camera()
+		assert(view.on_floor(view.project_to_floor(local)).distance_to(local)<.02)
+	view.angle=angle
+	view.refresh_camera()
+
 func crossing_offset(city,door:Vector2) -> Vector2:
 	var front:Vector2=city.district.front
 	for d in 25:
@@ -239,6 +253,62 @@ func check_tower(city,market,lateral:bool) -> void:
 	while game.directory_view:await process_frame
 	print("Tokyo tower complete: stairs up and down, unit ",label," and return to ",lot.address)
 
+func check_games(city) -> void:
+	var lot:Dictionary=city.district.trip.unit
+	var tour=city.district.tours[lot.id]
+	var room=tour.rooms[0]
+	assert(enter_apartment(city,lot))
+	assert(walk(city,tour.point(Vector2(5.5,4.5))))
+	var use_piece=func(id:int):
+		var target:Vector3=room.room.to_global(room.targets["play-"+str(id)].get_center())
+		city.camera.look_at(target)
+		assert(city.furniture.target().get("item",{}).get("id")=="play-"+str(id),"Aim "+str(id)+" "+str(city.furniture.target().get("kind")))
+		key(KEY_E)
+	await create_timer(.5).timeout
+	for i in 3:
+		var at:Vector2=[Vector2(5.5,4.5),Vector2(3.2,3.9),Vector2(4.8,3.5)][i]
+		assert(walk(city,tour.point(at)))
+		city.update_camera()
+		use_piece.call(i)
+		while city.pending:await process_frame
+		var panel=city.furniture.parlor
+		assert(panel and city.blocked(),city.notice.text)
+		while panel.pending:await process_frame
+		assert(panel.machine and not panel.ended and not panel.machine.watching,panel.status.text)
+		var press:=InputEventKey.new()
+		press.keycode=KEY_SPACE
+		press.pressed=true
+		root.push_input(press,true)
+		assert(panel.machine.phase==panel.machine.WINDUP if i==2 else panel.machine.charging,"No input in "+panel.channel.sku)
+		await create_timer(.26).timeout
+		press=press.duplicate()
+		press.pressed=false
+		root.push_input(press,true)
+		print("Played ",panel.channel.sku," in the city home")
+		key(KEY_ESCAPE)
+		await process_frame
+		assert(not city.furniture.parlor and not city.blocked() and not game.game_menu)
+	use_piece.call(7)
+	while city.pending:await process_frame
+	assert(walk(city,tour.point(Vector2(5.7,5.3))))
+	city.update_camera()
+	var kitchen=city.furniture.kitchen
+	for i in [5,5,6,6,3]:
+		use_piece.call(i)
+		while city.pending or kitchen.ordering:await process_frame
+	assert(city.furniture.seated and kitchen.meal=="Herb omelet",city.notice.text)
+	await create_timer(.42).timeout
+	use_piece.call(4)
+	assert(city.furniture.seated and kitchen.plating and not kitchen.meal)
+	await process_frame
+	use_piece.call(4)
+	while kitchen.ordering:await process_frame
+	assert(not kitchen.cooked and city.furniture.seated and not kitchen.plating,city.notice.text)
+	key(KEY_W)
+	while city.furniture.rising:await process_frame
+	print("Games and seated breakfast complete")
+	await finish()
+
 func check_furniture(city) -> void:
 	var lot:Dictionary=city.district.trip.unit
 	assert(city.homes.size()==1 and city.homes[0].mine)
@@ -282,7 +352,13 @@ func check_furniture(city) -> void:
 	motion.relative=Vector2(150,0)
 	root.push_input(motion,true)
 	assert(not before.is_equal_approx(city.camera.rotation))
+	var eyes:Vector3=city.camera.global_position
 	key(KEY_E)
+	assert(city.furniture.rising and eyes.is_equal_approx(city.camera.global_position))
+	key(KEY_E)
+	await create_timer(.19).timeout
+	assert(city.furniture.rising and city.camera.global_position.distance_to(eyes)>.025)
+	while city.furniture.rising:await process_frame
 	assert(not city.furniture.active() and not city.pose("foot").has("homePose"))
 	pick.call("wardrobe")
 	var rail=city.furniture.closet
@@ -293,6 +369,7 @@ func check_furniture(city) -> void:
 	key(KEY_ESCAPE)
 	while rail.pending:await process_frame
 	assert(not rail.active and not game.directory_view)
+	while city.furniture.rising:await process_frame
 	pick.call("wardrobe")
 	while city.pending or rail.pending:await process_frame
 	assert(rail.active and rail.packed and rail.items==["top-1"])
@@ -318,6 +395,7 @@ func check_furniture(city) -> void:
 	assert(viewers.others.walker.generation==generation+1 and viewers.others.walker.style.top==1)
 	key(KEY_ESCAPE)
 	assert(not rail.active and not game.directory_view)
+	while city.furniture.rising:await process_frame
 	print("Wardrobe hung, packed and wore a shirt")
 	var original:Vector2=city.player
 	pick.call("bed")
@@ -337,6 +415,9 @@ func check_furniture(city) -> void:
 	peer.erase("homePose")
 	viewers.sync([peer])
 	viewers.animate(.03)
+	assert(sleeper.global_basis.y.y<.99)
+	for n in 18:viewers.animate(.03)
+	while city.furniture.rising:await process_frame
 	assert(sleeper.global_basis.y.y>.99 and not city.pose("foot").has("homePose"))
 	viewers.free()
 	print("Chair, fitting and rest poses reached the visiting avatar and cleared on standing")
@@ -533,6 +614,7 @@ func check_studio(city,id:String) -> void:
 	var editor=game.current_site
 	while editor.pending:await process_frame
 	assert(editor.plan and editor.tiles[address]==tile.surfaceId)
+	check_builder(city,editor.iso,editor.surroundings)
 	editor.apply_edit("floor",{"surfaceId":"ink-checker","area":{"x":address.x,"y":address.y,"width":1,"height":1}})
 	assert(editor.draft.dirty() and editor.tiles[address]=="ink-checker")
 	game.navigate_back()
@@ -632,6 +714,8 @@ func check_host(city) -> void:
 		# allow a second attempt with the current shift at the same stand.
 		street.observer.place.shiftId="expired-shift"
 		key(KEY_E)
+		assert(game.directory_view.channel=="host" and not game.joining_shift)
+		game.directory_view.page.get_node("BeSeated").pressed.emit()
 		assert(game.joining_shift)
 		while game.joining_shift:await process_frame
 		assert(not game.current_shift_id and not city.busy and city.connected)
@@ -639,6 +723,15 @@ func check_host(city) -> void:
 		assert_cast(room,cast)
 		street.observer.place.shiftId=shift
 	key(KEY_E)
+	if not OS.get_environment("RRO_TEST_WORK") or apply:
+		assert(game.directory_view.channel=="host" and not game.current_shift_id)
+		var prompt=game.directory_view
+		assert(prompt.page.get_node("BeSeated") and prompt.page.get_node("WorkHere"))
+		prompt.close()
+		await process_frame
+		assert(city.connected and not city.busy and not game.directory_view)
+		key(KEY_E)
+		game.directory_view.page.get_node("WorkHere" if apply else "BeSeated").pressed.emit()
 	if apply:
 		assert(game.directory_view and game.directory_view.employer.id==restaurant and not game.current_shift_id)
 		while game.directory_view.busy:await process_frame
@@ -705,6 +798,13 @@ func check_host(city) -> void:
 	assert(city.view.render_target_update_mode==SubViewport.UPDATE_DISABLED)
 	assert_cast(room,cast)
 	print("Seated as a guest")
+	var checkout=game.guest_controls
+	assert(checkout.checkout.visible and checkout.checkout.is_visible_in_tree())
+	checkout.checkout.pressed.emit()
+	await process_frame
+	assert(checkout.receipt.visible and game.current_floor.visits_blocked)
+	checkout.stay.pressed.emit()
+	assert(not checkout.card.visible and game.current_shift_id==shift)
 	game.open_game_menu()
 	game.directory_view.launcher.open_app("maps")
 	var atlas=game.directory_view.launcher.body
@@ -716,7 +816,8 @@ func check_host(city) -> void:
 	atlas.route.pressed.emit()
 	assert(game.phone_services.pending.place.id=="shore" and game.current_shift_id==shift)
 	game.directory_view.close()
-	game.request_leave_shift()
+	checkout.checkout.pressed.emit()
+	checkout.settle.pressed.emit()
 	while game.leaving_shift:await process_frame
 	assert(not game.current_shift_id)
 	while not is_instance_valid(game.city) or game.city.pending:await process_frame
@@ -1308,6 +1409,9 @@ func run() -> void:
 	if OS.get_environment("RRO_TEST_STOP"):
 		await check_stop(city,OS.get_environment("RRO_TEST_STOP"))
 		return
+	if OS.get_environment("RRO_TEST_FURNISH")=="games":
+		await check_games(city)
+		return
 	if OS.get_environment("RRO_TEST_FURNISH"):
 		await check_furniture(city)
 		return
@@ -1392,6 +1496,7 @@ func run() -> void:
 	while city.pending:await process_frame
 	var editor=city.builder
 	assert(editor and editor.building and editor.draft.state.home.parcel.lot==lot.lot)
+	check_builder(city,editor.view,editor.surroundings)
 	editor.draft.repaint(Rect2i(0,0,1,1),"ink-checker")
 	editor.refresh()
 	editor.save()
@@ -1426,13 +1531,25 @@ func run() -> void:
 	while city.pending:await process_frame
 	assert(city.driving(),city.notice.text)
 	assert(city.driver_seat and not city.car.exterior.visible)
+	var motor=city.driver_seat.sound_drive
+	city.driver_seat.update(.05)
+	motor._process(.05)
+	assert(motor.running and motor.layers[motor.MOTOR].playing,"City motor silent")
+	var stopped_at:Vector2=city.car.center
+	city.car.speed=1.6
+	city.focused=false
+	city._process(.05)
+	assert(city.car.speed>0. and city.car.speed<1.6 and stopped_at.distance_to(city.car.center)>.04,"Alt-Tab should coast")
+	city.focused=true
 	assert(city.camera.global_position.distance_to(city.driver_seat.cockpit.global_transform*city.driver_seat.cockpit.eye)<.01)
 	for i in 60:city.car.drive(Vector2.UP,false,1./120.)
-	for i in 28:city.car.drive(Vector2.ZERO,true,1./120.)
+	for i in 48:city.car.drive(Vector2.ZERO,true,1./120.)
+	assert(is_zero_approx(city.car.speed))
 	key(KEY_E)
 	while city.pending:await process_frame
 	assert(not city.driving(),city.notice.text)
 	while city.exit_motion:await process_frame
+	assert(not is_instance_valid(motor) or not motor.running)
 	print("City client round trip complete")
 	await finish()
 

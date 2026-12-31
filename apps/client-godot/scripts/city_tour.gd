@@ -202,9 +202,9 @@ func furnishing(camera:Camera3D,level:float,seat:="") -> Dictionary:
 	if kind not in ["wardrobe","bed","chair","sofa","armchair"]:
 		kind=Interactions.action_for(piece.definitionId,def)
 		if kind not in ["tv","dresser","washer","sink","toilet","floor-lamp","nightstand","shower","bath",
-				"fridge","range","table-two","coffee-table","plants"]:return {}
+				"fridge","range","table-two","coffee-table","plants"] and kind not in Interactions.ParlorArt.SIZES:return {}
 		if kind=="toilet" and model.has_node("InUse"):return {}
-	if seat and (kind!="tv" or not model.has_node("InUse/Screen")):return {}
+	if seat and kind not in ["table-two","coffee-table"] and (kind!="tv" or not model.has_node("InUse/Screen")):return {}
 	return {"kind":kind,"model":model,"room":view,"visit":resident,"item":piece}
 
 func point(cell:Vector2) -> Vector2:

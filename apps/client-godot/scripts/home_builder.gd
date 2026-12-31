@@ -90,9 +90,17 @@ var garden_target:=-1
 var garden:Garden
 var opened_as_editor:=false
 var from_ground:=false
+var ground_city
+var surroundings:=preload("res://scripts/build_surroundings.gd").new()
 var build_at:=Vector2.INF
 
 func frame_deed() -> void:
+	if ground_city:
+		view.zoom=1.16
+		view.pan=Vector3.ZERO
+		if draft.plan.get("sparse",false):view.zoom_min=minf(.24,6./maxi(draft.limit.size.x,draft.limit.size.y))
+		view.refresh_camera()
+		return
 	if not draft.plan.get("sparse",false):return
 	var metres:=Vector2(draft.limit.size)*.5
 	var point:=build_at if build_at.is_finite() else metres*.5
@@ -148,6 +156,9 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.show_behind_parent=true
 	view.setup(draft)
+	if ground_city:
+		surroundings.home(ground_city,view,draft)
+		build_at=Vector2(surroundings.local_player.x,surroundings.local_player.z)
 	view.floor_crossed.connect(cross_floor)
 	stage.draw.connect(draw_stage)
 	stage.gui_input.connect(stage_input)
@@ -354,9 +365,8 @@ func switch_view(first:bool) -> void:
 	controls.focus.visible=first
 	controls.entry.visible=first
 	controls.fit.visible=not first
-	# look_at() resolves its target in world coordinates. Drop the street
-	# transform before framing the plan, including for visiting builders.
-	if not first:view.room.transform=Transform3D.IDENTITY
+	if ground_city:surroundings.set_level(draft.level)
+	elif not first:view.room.transform=Transform3D.IDENTITY
 	stage.position=Vector2.ZERO if first else Vector2(0,83)
 	stage.size=Vector2(1600,900) if first else Vector2(1180 if building and not guest else 1600,741)
 	if not first:ensure_garden()
@@ -474,6 +484,7 @@ func _notification(what:int) -> void:
 	if draft.state:aim()
 
 func _exit_tree() -> void:
+	surroundings.release()
 	reset_drag()
 	unlock()
 
@@ -693,6 +704,7 @@ func refresh() -> void:
 	mark_item("")
 	if garden:garden.read_lot()
 	view.refresh()
+	surroundings.set_level(draft.level)
 	if building:access=draft.all_access_issue()
 	if building and catalog.draft:
 		catalog.refresh()
@@ -1503,6 +1515,7 @@ func draw_erase_price() -> void:
 	stage.draw_string(label_face,at+Vector2(12,22),text,HORIZONTAL_ALIGNMENT_LEFT,-1,16,PAPER)
 
 func draw_stage() -> void:
+	if not pending and not is_instance_valid(dialog):surroundings.draw_on(stage)
 	if editing_yard or not is_instance_valid(view) or closet.active or is_instance_valid(dialog) or pending:return
 	if view.eye_view:
 		if not looking:return

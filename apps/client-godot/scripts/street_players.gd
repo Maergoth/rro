@@ -662,8 +662,19 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 		_:
 			if g.has("handle"):carry_handle(g)
 			if not g.has("body"):return
-			if g.has("home_pose") and street.furniture.show_peer(g,dt):return
+			if g.has("home_pose") and street.furniture.show_peer(g,dt):
+				g.from_fixture=g.node.global_transform
+				g.rising=0.
+				return
 			if g.has("washing"):street.furniture.end_wash(g)
+			if g.has("from_fixture"):
+				var standing:Transform3D=g.node.global_transform
+				g.rising+=dt
+				if g.rising>=street.furniture.RISE_TIME or g.from_fixture.origin.distance_to(standing.origin)>5.:
+					g.erase("from_fixture")
+					g.erase("rising")
+				else:
+					g.node.global_transform=g.from_fixture.interpolate_with(standing,smoothstep(0.,street.furniture.RISE_TIME,g.rising))
 			g.stride=fposmod(float(g.stride)+moved/(Actor.STRIDE*ACTOR_SCALE),1.)
 			g.tick=float(g.tick)+dt
 			var gap:=point.distance_to(street.position_2d)

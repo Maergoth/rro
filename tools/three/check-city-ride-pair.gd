@@ -234,7 +234,7 @@ func approach_water(city,origin:Vector2) -> void:
 	# Apply thrust without taking keyboard focus. The running game owns
 	# movement, wheel contact, presence, gauges and incident delivery.
 	var cluster=city.driver_seat.cockpit.cabin_view.cluster
-	assert(cluster.speed.text=="0")
+	assert(cluster.last_speed==0 and cluster.speed.visible==cluster.digital)
 	var checked:=false
 	while city.driving() and not city.pending:
 		var distance:=origin.distance_to(city.car.center)
@@ -244,8 +244,8 @@ func approach_water(city,origin:Vector2) -> void:
 			assert(cluster.energy_panel.is_visible_in_tree())
 			assert(cluster.energy_label.text=="%d%%"%city.stops.energy.percent)
 			assert(cluster.last_speed==roundi(speed*(2.23694 if cluster.last_unit=="mph" else 3.6)))
-			assert(cluster.speed.text==str(cluster.last_speed) and cluster.gear.text!="P")
-			step("approach %s %s, %s, %s"%[cluster.speed.text,cluster.last_unit,cluster.gear.text,cluster.energy_label.text])
+			assert((cluster.speed.text==str(cluster.last_speed) if cluster.digital else cluster.speed.text=="") and cluster.gear.text!="P")
+			step("approach %s %s, %s, %s"%[cluster.last_speed,cluster.last_unit,cluster.gear.text,cluster.energy_label.text])
 			await cabin_frame(city,"approach",0)
 			checked=true
 		city.car.speed=move_toward(city.car.speed,11.8,8.*minf(city.get_process_delta_time(),.1))

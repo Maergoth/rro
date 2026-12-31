@@ -85,6 +85,37 @@ func run() -> void:
 		quit(1)
 		return
 	check(city.car.center.distance_to(relay)<.01 and city.player.distance_to(original)<.01,"Rejoin preserves tow and player location")
+	city.release()
+	game.read_local("phone",city.capture,{},city.camera)
+	if not await until(func():return game.directory_view and not game.directory_view.busy and game.directory_view.phone.lift==1.,"raise phone at Relay"):
+		quit(1)
+		return
+	panel=game.directory_view
+	panel.launcher.open_app("tow")
+	app=panel.launcher.body
+	await until(func():return not app.pending,"quote for home delivery")
+	await service_button(app,"tow")
+	check(app.buttons.has_all(["home","relay"]),"Both destinations available")
+	await service_button(app,"home")
+	await rotate_grip()
+	bounds(app)
+	check(app.home_lot==city.owned.lot and city.owned.address in app._detail("tow"),"Confirm the saved address")
+	await service_button(app,"cancel")
+	check(city.car.center==relay and game.bootstrap.character.cashCents==funds,"Cancelling home tow is free")
+	await service_button(app,"tow")
+	check(not app.home_lot,"New quote defaults to Relay")
+	await service_button(app,"home")
+	await service_button(app,"confirm")
+	funds-=price
+	var delivered:Vector2=city.car.center
+	check(delivered!=relay and city.owned.address in app.notice and city.destination.id=="car","Home tow reaches Maps")
+	check(game.bootstrap.character.cashCents==funds and city.player==original,"Home tow bills once, leaving the walker in place")
+	panel.close()
+	city=await arrive_at("resume")
+	if not city:
+		quit(1)
+		return
+	check(city.car.center.distance_to(delivered)<.01 and city.player.distance_to(original)<.01,"Rejoin preserves home delivery")
 	# Start a second leg with the saved EV parked at the actual home outlet.
 	city=await arrive_at("outlet")
 	if not city:

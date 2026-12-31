@@ -46,6 +46,7 @@ class RoomFrame extends Node3D:
 var room := RoomFrame.new()
 var dressing := Node3D.new()
 var lens := Camera3D.new()
+var plan_in_street:=false
 var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
 var street_catalog:Dictionary={}
@@ -137,7 +138,7 @@ func _update_eye_fixtures() -> void:
 		var wall:Node3D=span[0]
 		if eye_view:wall.visible=true
 		if wall.has_meta("cut_height"):
-			wall.scale.y=float(wall.get_meta("cut_height"))*(WALL_HEIGHT/.98 if eye_view else 1.)
+			wall.scale.y=float(wall.get_meta("cut_height"))*(wall_top()/.98 if eye_view else 1.)
 
 func eye_level(on:bool) -> void:
 	if eye_view==on:return
@@ -351,7 +352,15 @@ func _downlight(at:Vector3,tint:Color,energy:float,reach:float,angle_deg:float,w
 	light.spot_attenuation=1.15
 	light.light_energy=energy
 	light.light_color=tint
-	light.light_specular=.38
+	# Keep the dining dimmer independent of prep lighting. Blend the
+	# colour of the fixed lamps at the pass once, never as the eye moves.
+	var zone:=interiors.space_at(at)
+	if zone=="bar":
+		light.light_color=tint.lerp(Color("fff3da"),.36)
+		light.spot_angle=maxf(angle_deg,43.)
+	elif zone=="dining" and not wall and interiors.near_kitchen(at):
+		light.light_color=tint.lerp(Color("fff7ea"),.47)
+	light.light_specular=.62 if zone=="bar" else .38
 	light.shadow_bias=.025
 	light.shadow_normal_bias=.4
 	light.set_meta("base_energy",energy)
@@ -498,7 +507,11 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null,preview:Node3D=
 	if deferred:deferred.walls=job
 	else:_wall_slice(job,panels,preview,0)
 
+func wall_top(_preview:Node3D=null) -> float:
+	return WALL_HEIGHT
+
 func _wall_slice(job:Dictionary,panels,preview:Node3D,until:int) -> bool:
+	var top:=wall_top(preview)
 	var spans:Dictionary=job.spans
 	var cuts:Dictionary=job.cuts
 	var first_panel:int=job.cursor
@@ -529,7 +542,7 @@ func _wall_slice(job:Dictionary,panels,preview:Node3D,until:int) -> bool:
 			if panels and span.solid and width==.5:wall=panels.panel(preview,span.key,point,yaw,exterior)
 			else:wall=place(preview,span.key,point,yaw)
 			if exterior:commercial.facade.append(wall)
-			wall.scale=Vector3(width/.5,WALL_HEIGHT/float(library.index[span.key].max[2]),1.)
+			wall.scale=Vector3(width/.5,top/float(library.index[span.key].max[2]),1.)
 			if commercial:commercial.upper.back().spans.append([wall,normal])
 			continue
 		if panels and span.solid and width==.5:
@@ -538,9 +551,9 @@ func _wall_slice(job:Dictionary,panels,preview:Node3D,until:int) -> bool:
 		if exterior:commercial.facade.append(wall)
 		# Only cut down opaque dividers. The actual service lintel has to
 		# clear hair, and kitchen staff must remain visible across the wall.
-		var height:=.98 if inner and not span.open else WALL_HEIGHT
+		var height:=.98 if inner and not span.open else top
 		wall.scale=Vector3(width/.5,height/float(library.index[span.key].max[2]),1.)
-		if height<WALL_HEIGHT:wall.set_meta("cut_height",wall.scale.y)
+		if height<top:wall.set_meta("cut_height",wall.scale.y)
 		walls.append([wall,normal,inner])
 		if inner and span.open:
 			passages.append({"at":wall.position,"normal":normal,"across":wall.basis.x.normalized(),
@@ -803,7 +816,7 @@ func refresh_camera() -> void:
 	var distance:=maxf(55.,lens.size*h/w+24.)
 	lens.far=maxf(140.,distance*2.1)
 	lens.position=center+pan+back*distance
-	lens.look_at(center+pan,Vector3.UP)
+	lens.look_at(room.to_global(center+pan),Vector3.UP)
 	# Keep short screen-space shadows aligned with the sun during rotation.
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 	for segment in walls:segment[0].visible=segment[2] or segment[1].dot(back)<.01
@@ -814,7 +827,9 @@ func grid_to_screen(point: Vector2, elevation: float) -> Vector2:
 	return project_to_floor(Vector3(point.x * .5, elevation, point.y * .5))
 
 func project_to_floor(point: Vector3) -> Vector2:
-	var pixel := lens.unproject_position(point)
+	# Editor marks use lot coordinates. Staff, equipment and diners already
+	# pass world positions, including inside street-mounted restaurants.
+	var pixel := lens.unproject_position(room.to_global(point) if plan_in_street else point)
 	return pixel * size / Vector2(viewport_3d.size).max(Vector2.ONE)
 
 func on_floor(pixel: Vector2) -> Vector3:

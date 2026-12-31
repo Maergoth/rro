@@ -213,8 +213,10 @@ func close() -> void:
 	if focus:focus.kill()
 	if (street or is_instance_valid(room)) and is_instance_valid(lens()):
 		var camera:=lens()
-		camera.global_transform=lens_start
-		camera.fov=start_fov
+		if street:street.rise(lens_start,start_fov)
+		else:
+			camera.global_transform=lens_start
+			camera.fov=start_fov
 	if is_instance_valid(subject):subject.free()
 	cover=null
 	if is_instance_valid(cabinet):

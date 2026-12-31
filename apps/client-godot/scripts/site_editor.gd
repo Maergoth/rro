@@ -25,6 +25,8 @@ signal holding_piece(active:bool)
 const LABELS={"clear":"Clear land","build":"First room","space":"Parking","tabletop":"Tabletop","outdoor":"Patio","indoor":"Furniture","east":"East wing","south":"South wing"}
 signal edit(action: String,payload: Dictionary)
 var iso:=Room.new()
+var ground_city
+var surroundings:=preload("res://scripts/build_surroundings.gd").new()
 var walk:=preload("res://scripts/restaurant_build_view.gd").new()
 var blocked:Callable
 var fit:=preload("res://scripts/builder_fit.gd").new()
@@ -130,6 +132,7 @@ func suspend() -> void:
 	cancel()
 
 func _exit_tree() -> void:
+	surroundings.release()
 	walk.capture(false)
 
 func toggle_view() -> void:
@@ -189,6 +192,9 @@ func rebuild_projection() -> void:
 		if (axis==Vector2.RIGHT and start.y>0 and start.y<plan.height) or (axis==Vector2.DOWN and start.x>0 and start.x<plan.width):
 			dividers.append([start,start+axis,w.openingType in ["door","service-door","arch"]])
 	iso.update_snapshot({"layout":plan,"restaurant":{"name":venue_name,"frontage":plan.frontage}})
+	if ground_city:
+		if not surroundings.scene:surroundings.restaurant(ground_city,iso,venue_name)
+		surroundings.set_level(draft.level)
 	if iso.eye_view:walk.rebuild(self)
 	frame()
 	queue_redraw()
@@ -572,7 +578,7 @@ func rebuild_pins() -> void:
 		else:pin(Vector3(b.x,.02,z+(7.93 if b.space else 4.6)),"space",int(b.index),b.space)
 	for obj in plan.objects:
 		if obj.has("tabletop") and iso.placed.has(obj.id):
-			pin(iso.placed[obj.id].global_position+Vector3.UP*(obj.tabletop.height+.14),"tabletop",obj.id,obj.tabletop.sku)
+			pin(iso.room.to_local(iso.placed[obj.id].global_position)+Vector3.UP*(obj.tabletop.height+.14),"tabletop",obj.id,obj.tabletop.sku)
 	if plan.width==0:
 		pin(Vector3(2.,0,2.),"build",0,"")
 		return
@@ -1244,6 +1250,7 @@ func _draw() -> void:
 	rebuild_pins()
 	hover={} if choices or drag or brush else hit_at(pointer)
 	draw_work()
+	surroundings.draw_on(self)
 	if snap_visible and not drag and not brush:
 		for b in plan.parking:
 			if b.blocked or b.space:continue

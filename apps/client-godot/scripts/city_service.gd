@@ -322,13 +322,21 @@ func enter(id:String) -> void:
 	var staff:bool=job!=null and job.get("restaurantId")==id
 	var owner:bool=game.bootstrap.get("ownedRestaurants",[]).any(func(p):return p.id==id)
 	var plan:Dictionary=visit if visit.get("id")==id else {}
-	if plan.get("kind")=="apply" and not job and not owner:
-		city.release()
-		game.read_local("phone",city.capture,{},city.camera)
-		game.directory_view.launcher.open_app("jobs")
-		return
 	var crew:bool=plan.get("crew",false)
 	var working:bool=(staff or owner or crew) and plan.get("kind")!="dining"
+	if not working and not staff and not owner:
+		city.release()
+		game.read_local("host",city.capture,{"id":id,"name":district.trip.name,
+			"seating":observer.place.get("serving",false) or observer.place.get("isNpc",false),
+			"partySize":plan.get("partySize",1),"regionId":city.region},city.camera)
+		return
+	check_in(id,working,plan.get("role",job.roleId if staff else ""),crew)
+
+func check_in(id:String,working:=false,role:="",crew:=false) -> void:
+	if not city.connected or city.busy or id!=district.trip.restaurantId or not district.at_host(city.player,city.aim,city.tilt):
+		city.tell("Step back up to the host stand.")
+		return
+	var game=city.game
 	var place:=observer.place
 	if not working and not place.get("serving",false) and not place.get("isNpc",false):
 		city.tell("The host isn’t seating guests right now.")
@@ -337,11 +345,12 @@ func enter(id:String) -> void:
 	city.busy=true
 	if working:
 		city.release()
-		game.work_at_door(id,plan.get("role",job.roleId if staff else ""),crew)
+		game.work_at_door(id,role,crew)
 	elif place.get("serving",false):
 		join(place.shiftId)
 	else:
-		game.api.post_json("/v1/restaurants/%s/visit"%id,{"partySize":plan.get("partySize",1)},visit_received)
+		var count:int=visit.get("partySize",1) if visit.get("id")==id else 1
+		game.api.post_json("/v1/restaurants/%s/visit"%id,{"partySize":count},visit_received)
 
 func visit_received(ok:bool,data:Dictionary,_status:int) -> void:
 	if not is_instance_valid(city) or not city.connected:return

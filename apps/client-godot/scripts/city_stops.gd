@@ -264,9 +264,11 @@ func receipt(ok:bool,data:Dictionary,_code:int,clinic:bool) -> void:
 	elif clinic:tell("Physical %d / %d    Mental %d / %d"%[quote.physical,quote.physicalMax,quote.mental,quote.mentalMax])
 	else:tell("Your first task next shift earns bonus XP.")
 
-func tow(data:Dictionary) -> void:
+func tow(data:Dictionary,guide:=true) -> void:
 	var slot:Dictionary=data.cityParking
 	car.center=Vector2(slot.x,slot.z)
 	car.yaw=slot.yaw
 	car.align()
-	city.destination={"id":"car","kind":"car","name":"My car","x":slot.x,"z":slot.z}
+	if guide or not city.destination or city.destination.get("kind")=="car":
+		city.destination={"id":"car","kind":"car","name":"My car","x":slot.x,"z":slot.z}
+	city.car_relocated.emit()

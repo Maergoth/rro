@@ -23,6 +23,9 @@ var look_origin:=Vector2.ZERO
 var look_delta:=Vector2.ZERO
 var saving:=false
 var focus:Tween
+var rising:=false
+var parlor:Control
+const RISE_TIME:=.46
 
 func setup(host) -> void:
 	city=host
@@ -85,13 +88,17 @@ func sound(key:String) -> void:
 	if is_instance_valid(city.game.get("sound")):city.game.sound.play_effect(key)
 
 func active() -> bool:
-	return resting or seated or closet.active
+	return resting or seated or closet.active or rising
 
 func hint() -> String:
+	if rising:return ""
 	if saving:return "Saving your wake-up point…"
 	if closet.active:return closet.prompt
 	if seated and is_instance_valid(seat) and seat.has_meta("basin"):return "Click or move to step out and drain"
-	if seated and target():return "Wheel to change channel   ·   Click or move to get up"
+	if seated:
+		var item:=target()
+		if item.get("kind")=="tv":return "Wheel to change channel   ·   Click or move to get up"
+		if meal_target(item):return Bindings.hint("E    "+kitchen.aim(item.item,Vector2.ZERO)+"   ·   Move to stand")
 	if resting or seated:return "Click or move to get up"
 	var piece:=target()
 	if not piece:return ""
@@ -101,6 +108,12 @@ func hint() -> String:
 	if piece.kind=="wardrobe":return Bindings.hint("E    Open wardrobe")
 	if piece.kind in ["chair","sofa","armchair"]:return Bindings.hint("E    Sit down")
 	return Bindings.hint("E    "+controls(piece).aim(piece.item,Vector2.ZERO))
+
+func meal_target(item:Dictionary) -> bool:
+	if not seated or not is_instance_valid(seat) or seat.has_meta("basin") or item.get("kind") not in ["table-two","coffee-table"]:return false
+	var actions:=controls(item)
+	var plate:Node=item.model.get_node_or_null("InUse")
+	return (not plate and not actions.meal.is_empty()) or (plate!=null and plate==actions.plating and not actions.cooked.is_empty())
 
 func request_seat(body:Dictionary) -> void:
 	var piece:=target()
@@ -131,6 +144,15 @@ func use(confirmed:String) -> void:
 		return
 	visit=piece.visit.merged({"journey":city.journey})
 	if not valid():return
+	if piece.kind in Interactions.ParlorArt.SIZES:
+		if is_instance_valid(parlor):return
+		city.release()
+		parlor=preload("res://scripts/parlor.gd").new()
+		city.add_child(parlor)
+		parlor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		parlor.closed.connect(end_game,CONNECT_ONE_SHOT)
+		parlor.enter(city.game,visit.merged({"objectId":piece.item.id,"sku":piece.kind}))
+		return
 	if piece.kind=="wardrobe":
 		closet.room=piece.room
 		closet.toggle(piece.model)
@@ -192,7 +214,7 @@ func wash(piece:Dictionary,confirmed:String) -> void:
 		if not closet.shower(model):return
 		var jets:=controls(piece).new_effect(model)
 		Water.mount(jets,true)
-		sound("handwash")
+		if is_instance_valid(city.game.get("sound")):city.game.sound.fixture("shower",jets)
 		return
 	seat=model
 	seated=true
@@ -230,15 +252,35 @@ func focus_view(eyes:Vector3,angles:Vector2) -> void:
 	var look:=Basis(Vector3.UP,look_origin.x)*Basis(Vector3.RIGHT,look_origin.y)
 	focus=create_tween().set_trans(Tween.TRANS_SINE)
 	focus.tween_property(city.camera,"global_transform",Transform3D(look,eyes),.3)
-	sound("chair")
+	sound("splash" if seated and seat.has_meta("basin") else "linen" if resting else "chair")
+
+func end_game() -> void:
+	parlor=null
+	visit={}
+	city.capture()
+
+func rise(standing:Transform3D,fov:float) -> void:
+	if rising:return
+	if focus:focus.kill()
+	rising=true
+	city.elapsed=city.REPORT
+	focus=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).set_parallel()
+	focus.tween_property(city.camera,"global_transform",standing,RISE_TIME)
+	focus.tween_property(city.camera,"fov",fov,RISE_TIME)
+	focus.finished.connect(func():
+		rising=false
+		if city.connected:city.update_camera())
 
 func close() -> void:
+	if rising:return
 	if focus:focus.kill()
 	if closet.active:closet.close()
 	if seated and is_instance_valid(seat) and seat.has_meta("basin"):
 		var bath:=seat.get_node_or_null("InUse") as Bath
 		if bath:bath.drain()
-		sound("tap")
+		sound("splash")
+	elif seated:sound("chair")
+	elif resting:sound("linen")
 	if resting or seated:
 		resting=false
 		seated=false
@@ -246,12 +288,21 @@ func close() -> void:
 		city.elapsed=city.REPORT
 		seat=null
 		bed=null
-		city.update_camera()
+		rise(city.standing_camera(),city.camera.fov)
 	visit={}
 
 func handle(event:InputEvent) -> void:
-	if closet.active:closet.handle(event)
-	elif seated and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+	if rising:return
+	if closet.active:
+		closet.handle(event)
+		return
+	if seated and ((event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and Bindings.code(event)==KEY_E)):
+		var table:=target()
+		if meal_target(table):
+			kitchen.current=table.item
+			kitchen.interact()
+			return
+	if seated and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		tune(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
 	elif event is InputEventMouseMotion and not focus.is_running():
 		look_delta=(look_delta-event.relative*.0032).clamp(Vector2(-1.6,-1.1),Vector2(1.6,1.1))

@@ -412,6 +412,13 @@ func home_stats() -> Dictionary:
 		"furniture":placements.size(),"occupants":actors.size(),"lights":ray_lights.size(),
 		"shadow_atlas":viewport_3d.positional_shadow_atlas_size,"rt_mask":Video.rt_mask() if hardware.effect else 0}
 
+# Keep wall caps inside the slab. Both the live city and the editor's
+# landing previews use the same storey pitch, including stacked flats.
+func wall_top(preview:Node3D=null) -> float:
+	var above:=draft and (draft.level+1<draft.floors.size() or draft.steps.has_area() and not draft.level)
+	if preview:above=preview.position.y<0. or draft.level+2<draft.floors.size()
+	return WALL_HEIGHT-.028 if above or suspended_floor else WALL_HEIGHT
+
 func floor_base() -> Mesh:
 	# Only the ground floor needs the thick foundation. In a stack it
 	# would cover the ceiling and lamps of the room immediately below.
@@ -1114,7 +1121,7 @@ func stair_distance(origin:Vector3,ray:Vector3) -> float:
 func points_at_stairs(pixel:Vector2) -> bool:
 	if not draft.steps.has_area() or eye_view:return false
 	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)
-	return stair_distance(lens.project_ray_origin(uv),lens.project_ray_normal(uv))<INF
+	return stair_distance(room.to_local(lens.project_ray_origin(uv)),(room.global_basis.inverse()*lens.project_ray_normal(uv)).normalized())<INF
 
 func preview_stairs(at:Vector2i,paint:Material=null) -> void:
 	if not is_instance_valid(spiral):return
@@ -1145,7 +1152,7 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 	return target_from(origin,ray,wall_distance(),seat)
 
 func target_from(origin:Vector3,ray:Vector3,wall:float,seat:="") -> Dictionary:
-	# Only the TV remote is available while seated.
+	# Keep line of sight to a distant TV while ignoring the occupied chair.
 	var best:=minf(8. if seat else 2.65,wall)
 	var selected:Dictionary={}
 	var distance:=stair_distance(origin,ray)
@@ -1172,6 +1179,7 @@ func target_from(origin:Vector3,ray:Vector3,wall:float,seat:="") -> Dictionary:
 			best=origin.distance_to(hit)
 			selected=person
 	if selected and not selected.has("kind"):
+		if seat and best>1.8 and draft.catalog[selected.definitionId].category!="tv":return {}
 		return selected.merged({"kind":"furniture","name":draft.catalog[selected.definitionId].name})
 	return selected
 

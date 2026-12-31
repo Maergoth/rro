@@ -2,7 +2,7 @@ import {transaction} from "./database.js";
 import {towHome,vehicle} from "./commute.js";
 import {fuelSites} from "./district-lots.js";
 import {atCounter,cityServices} from "./city-services.js";
-import {cityPlayer,towToRelay} from "./city-presence.js";
+import {cityPlayer,towToRelay,towToResidence} from "./city-presence.js";
 import {readCar} from "./city-presence-store.js";
 import {cityLot,isCityLot} from "./city-world.js";
 import {inSharedRide} from "./shared-ride.js";
@@ -102,11 +102,14 @@ function dispenser(db:Database,id:string,session:string,body:Body,now:number,ene
 function requestTow(db:Database,id:string,session:string,body:Body,now:number,sku:string){
   mustBeOutside(db,id,now);
   const city=cityPlayer(db,id,now);
+  if(body.destination!==undefined&&body.destination!=="relay"&&body.destination!=="home")
+    throw new ApiError(400,"Choose a tow destination.");
   if(city||body.city){
     if(!city||city.session!==session||city.regionId!==body.regionId||city.mode!=="foot"||body.driving===true||inSharedRide(db,id,now))
       throw new ApiError(409,"Park and step out of your car before calling a tow.");
-    return towToRelay(db,id,sku,now);
+    return body.destination==="home"?towToResidence(db,id,sku,body.homeLot,now):towToRelay(db,id,sku,now);
   }
+  if(body.destination!==undefined)throw new ApiError(409,"Reopen roadside service in the current region.");
   const peer=streetPlayer(db,id,now);
   const {regionId}=body;
   // Parking clears the old driver report before the first foot report

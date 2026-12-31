@@ -37,9 +37,9 @@ export function command(body) {
       return {action,kind:body.kind}
     case 'player-action':{
       const operation=body.operation
-      if(!['money','skills','respawn','kick','ban','unban'].includes(operation))refuse('Choose a player action.')
+      if(!['money','skills','respawn','bring-car','kick','ban','unban'].includes(operation))refuse('Choose a player action.')
       const amount=operation==='money'?int('amount',1,100000000):operation==='skills'?int('amount',1,10000):0
-      return {action,operation,id:str('id',128,['skills','respawn'].includes(operation)),
+      return {action,operation,id:str('id',128,['skills','respawn','bring-car'].includes(operation)),
         accountId:str('accountId',128,true),amount,reason:str('reason',240)}
     }
     default:refuse('Unknown command.')

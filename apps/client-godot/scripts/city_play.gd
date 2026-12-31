@@ -50,6 +50,7 @@ var paint:ShaderMaterial
 var activity:={"window_scale":Vector3.ONE}
 var position_2d:Vector2:
 	get:return player
+var footsteps:=preload("res://scripts/footfalls.gd").new()
 var view:=SubViewport.new()
 var canvas:=preload("res://scripts/world_surface.gd").new()
 var hint:=Label.new()
@@ -86,9 +87,13 @@ var recovery_view:=PackedStringArray()
 var recovery_until:=0
 var arrival:Dictionary
 signal received
+signal car_relocated
+var delivery_ack:=""
 
 func report_impact() -> void:
 	pending=true
+	if driver_seat and is_instance_valid(driver_seat.sound_drive):
+		driver_seat.sound_drive.impact(absf(car.incident.speed)/19.)
 	var body:=pose("car").merged(car.incident,true)
 	car.incident={}
 	body.action="incident"
@@ -185,6 +190,7 @@ func setup(host,key:String,where:Dictionary={},started_journey:="") -> void:
 	furniture.setup(self)
 	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	view.own_world_3d=true
+	view.audio_listener_enable_3d=true
 	view.handle_input_locally=false
 	canvas.mount(view)
 	for label:Label in [guide,hint,notice,marker]:
@@ -535,9 +541,12 @@ func sync_parking(data:Dictionary) -> Array:
 	return nearby
 
 func apply_reply(data:Dictionary) -> void:
+	if data.get("carDelivery"):receive_car(data.carDelivery)
+	elif data.has("players"):delivery_ack=""
 	if stops.dealer and data.has("players"):stops.dealer.sync_displays(data.players,data.get("away",[]))
 	stops.angling.sync_chests(data.get("chests",[]))
 	if data.has("serverTime"):traffic.sync_time(int(data.serverTime))
+	var check_bay:bool=driver_seat and driver_seat.automatic and (data.has("homes") or (data.has("walks") and district.project.walks!=data.walks))
 	service.sync(data)
 	walkers.sync(data)
 	if data.has("commercial") and data.commercial!=commercial:
@@ -548,10 +557,19 @@ func apply_reply(data:Dictionary) -> void:
 	if data.has("homes"):
 		if data.homes!=homes:sync_homes(data.homes)
 		homes_revision=data.get("homesRevision","")
+	if check_bay and driver_seat.automatic and not driver_seat.pilot.review_parking(self):
+		driver_seat.manual()
+		tell("That frontage is now occupied. Take the wheel or choose another stop.")
 	if data.has("players") or data.has("parked"):
 		# Detach the passenger cabin before a parked driver becomes a pedestrian.
 		ride.sync(self,data)
 		peers.sync(sync_parking(data))
+
+func receive_car(delivery:Dictionary) -> void:
+	if delivery.token==delivery_ack or not car or driving() or vehicle.vehicle!=delivery.vehicle:return
+	delivery_ack=delivery.token
+	stops.tow({"cityParking":delivery},false)
+	tell("Your car is parked "+directions.distance(player.distance_to(car.center))+" away. Find it in Maps.",6.)
 
 func pose(mode:String) -> Dictionary:
 	var driving:=mode=="car"
@@ -561,6 +579,7 @@ func pose(mode:String) -> Dictionary:
 		"frontRoom":district.trip.restaurantId,"homesRevision":homes_revision,
 		"mode":mode,"x":at.x,"z":at.y,"y":y,"yaw":wrapf(car.yaw if driving else aim,-PI,PI),
 		"vehicle":vehicle.vehicle if driving else "","speed":car.speed if driving else 0.}
+	if delivery_ack:body.carDeliveryAck=delivery_ack
 	if stops.refuel.connected:
 		body.connected=true
 		body.trigger=stops.refuel.trigger
@@ -622,8 +641,8 @@ func driving() -> bool:
 func trial() -> bool:
 	return stops and stops.dealer and stops.dealer.seated
 
-func blocked() -> bool:
-	return exit_motion!=null or not focused or pending or busy or is_instance_valid(builder) or is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("video_panel")) or is_instance_valid(game.get("game_menu"))
+func blocked(require_focus:=true) -> bool:
+	return exit_motion!=null or is_instance_valid(furniture.parlor) or (require_focus and not focused) or pending or busy or is_instance_valid(builder) or is_instance_valid(game.get("directory_view")) or is_instance_valid(game.get("video_panel")) or is_instance_valid(game.get("game_menu"))
 
 func capture() -> void:
 	if connected and not blocked() and is_visible_in_tree() and not is_queued_for_deletion():captured=Pointer.capture(self)
@@ -676,6 +695,10 @@ func _unhandled_key_input(event:InputEvent) -> void:
 	if (ride.driver_id or ride.waiting) and key not in [KEY_E,KEY_M,KEY_P]:return
 	match key:
 		KEY_E:interact()
+		KEY_F:
+			if not driver_seat:return
+			if driver_seat.automatic:driver_seat.manual()
+			else:driver_seat.start_auto()
 		KEY_L:
 			var seat:=current_seat()
 			if not seat:return
@@ -888,8 +911,7 @@ func builder_ready(ok:bool,data:Dictionary,_code:int) -> void:
 	canvas.hide()
 	builder=Builder.new()
 	builder.from_ground=true
-	var half:=Vector2(owned.width,owned.depth)*.5
-	builder.build_at=half+(player-Vector2(owned.x,owned.z)-half)*float(owned.facing)
+	builder.ground_city=self
 	add_child(builder)
 	builder.closed.connect(finished)
 	builder.setup(game,data,true)
@@ -929,15 +951,25 @@ func _process(dt:float) -> void:
 		# still allow worker handoffs and the first view of the new block.
 		if blocked() or furniture.active() or furniture.saving:district.stream(player,false,true)
 		reveal_street(dt)
-	if furniture.active() and (not furniture.valid() or not focused):furniture.close()
-	if blocked():return
+	if is_instance_valid(furniture.parlor) and not furniture.valid():furniture.parlor.close()
+	if furniture.active() and not furniture.rising and (not furniture.valid() or not focused):furniture.close()
+	# Losing focus releases the controls. An occupied car still moves,
+	# reports its position and collides with the same traffic.
+	if blocked(not driving()):return
 	if furniture.active() or furniture.saving:
 		district.tick(player,minf(dt,.1),camera)
 		update_hud(dt)
 		return
-	var axes:=Vector2(float(Bindings.held(KEY_D))-float(Bindings.held(KEY_A)),float(Bindings.held(KEY_S))-float(Bindings.held(KEY_W))).limit_length()
+	var axes:=Vector2.ZERO if not focused else Vector2(float(Bindings.held(KEY_D))-float(Bindings.held(KEY_A)),float(Bindings.held(KEY_S))-float(Bindings.held(KEY_W))).limit_length()
 	if trial() and not stops.dealer.testing and axes.y:stops.dealer.launch()
 	var span:=minf(dt,.1)
+	var brake:=focused and Bindings.held(KEY_SPACE)
+	if driver_seat and driver_seat.automatic:
+		if brake or axes!=Vector2.ZERO:driver_seat.manual()
+		else:
+			var pedals:=driver_seat.assistance(span)
+			axes=Vector2(pedals.x,pedals.y)
+			brake=pedals.z>0.
 	var count:=maxi(1,ceili(span*120.))
 	var delta:=span/count
 	for i in count:
@@ -945,7 +977,7 @@ func _process(dt:float) -> void:
 			var empty:bool=stops.energy.empty()
 			var seat:=current_seat()
 			var stopped:bool=empty or (seat and seat.cockpit.cabin_view.door_open())
-			car.drive(Vector2(axes.x,0.) if stopped else axes,Bindings.held(KEY_SPACE) or stopped,delta)
+			car.drive(Vector2(axes.x,0.) if stopped else axes,brake or stopped,delta)
 			if car.incident:
 				report_impact()
 				break
@@ -957,6 +989,8 @@ func _process(dt:float) -> void:
 			if step.y:player=district.walk(player,Vector2(0.,step.y))
 			aim+=district.turn_delta
 			district.turn_delta=0.
+	if driving():footsteps.previous=Vector2.INF
+	else:footsteps.moved(player,game.get("sound"),district)
 	district.stream(player,false,true)
 	stops.stream()
 	update_camera()
@@ -1010,8 +1044,11 @@ func release_driver_seat() -> void:
 	driver_seat.leave()
 	driver_seat=null
 
+func standing_camera() -> Transform3D:
+	return district.global_transform*Transform3D(Basis.from_euler(Vector3(tilt,aim,0.)),Neighborhood.world(player,district.gallery+Neighborhood.EYE))
+
 func update_camera() -> void:
-	if exit_motion:return
+	if exit_motion or furniture.rising:return
 	if driver_seat and (not driving() or driver_seat.car!=car):release_driver_seat()
 	if hold_recovery_camera:return
 	if trial() and stops.dealer.cabin:
@@ -1059,8 +1096,7 @@ func update_hud(dt:float) -> void:
 	elif stops.hint:hint.text=Bindings.hint(stops.hint)
 	elif car and car.near_door(player):hint.text=Bindings.hint("E    Get in the car")
 	elif district.at_host(player,aim,tilt):
-		var apply_here:bool=service.visit.get("id")==district.trip.restaurantId and service.visit.get("kind")=="apply"
-		hint.text=Bindings.hint("E    Apply at the host stand" if apply_here else "E    Host stand        P    Phone")
+		hint.text=Bindings.hint("E    Host stand        P    Phone")
 	else:
 		var posted:=nearest_sign()
 		if posted:hint.text=Bindings.hint("E    Inspect the sign")+"    ·    "+posted.address
@@ -1082,7 +1118,7 @@ func route_guide() -> String:
 				destination={}
 				return ""
 			if cue:return cue
-	elif player.distance_to(Vector2(destination.x,destination.z))<2.5:
+	elif not (driver_seat and driver_seat.automatic) and player.distance_to(Vector2(destination.x,destination.z))<2.5:
 		destination={}
 		return ""
 	return directions.guide(player,car.yaw if driving() else aim,destination,driving())

@@ -29,6 +29,7 @@ var tabs:={}
 var cards:={}
 var categories:={}
 var category:="Walls"
+var by_room:Array[Dictionary]=[]
 var departments:Array[String]=["All furniture"]
 var department:=0
 var browse:Control
@@ -76,11 +77,21 @@ func setup(data:Draft,room,has_garden:=false) -> void:
 	button(browse,Rect2(0,0,48,42),"‹",browse_by.bind(-1),PALE,24)
 	button(browse,Rect2(317,0,48,42),"›",browse_by.bind(1),PALE,24)
 	section=UI.text(browse,Rect2(48,0,269,42),"",17,SEA,780,CENTER)
+	# Group across collections and price tiers. Keep the authored room,
+	# type and variant order without mutating the shared catalogue.
+	var rooms:={}
 	for def in draft.state.furniture:
 		var group:String=def.get("department","")
 		if group and not departments.has(group):departments.append(group)
+		if not rooms.has(group):rooms[group]={}
+		var kind:String=def.category
+		if not rooms[group].has(kind):rooms[group][kind]=[]
+		rooms[group][kind].append(def)
 		var slug:String=def.get("collection","")
 		if slug and slug not in collections:collections.append(slug)
+	by_room.clear()
+	for groups:Dictionary in rooms.values():
+		for variants:Array in groups.values():by_room.append_array(variants)
 	tabs.Sets.disabled=collections.is_empty()
 	scroll=ScrollContainer.new()
 	scroll.get_v_scroll_bar().value_changed.connect(func(_value):set_process(not pending.is_empty()))
@@ -173,7 +184,7 @@ func refresh() -> void:
 		note.text="Rental floors stay fixed. Lay a rug over the floor and arrange furniture on top."
 	else:
 		note.text="Buy on save. The first %d of each kind add their stat bonus."%draft.state.home.bonusSlots
-	for def in draft.state.furniture:
+	for def in by_room:
 		var stock:Array=inventory.get(def.id,[])
 		if stored and stock.is_empty():continue
 		if tab=="Rugs" and not def.get("carpet",false):continue

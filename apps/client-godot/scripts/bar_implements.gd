@@ -46,7 +46,7 @@ static func _scoopful() -> ArrayMesh:
 		var p:=Vector3(cos(angle)*.017,0.,sin(angle)*.017) if i<4 else Vector3.UP*.015
 		var basis:=Basis.from_euler(Vector3(.42*i,.67*i,.2*i))*Basis.from_scale(Vector3(.012,.01,.011))
 		batch.append_from(Optics.ice_chip(),0,Transform3D(basis,p))
-	batch.set_material(Optics.glass())
+	batch.set_material(Optics.ice())
 	_load=batch.commit()
 	return _load
 

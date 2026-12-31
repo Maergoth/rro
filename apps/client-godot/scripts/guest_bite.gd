@@ -43,6 +43,8 @@ func refresh(snapshot:Dictionary) -> void:
 	if more:
 		pending=0
 		if guest.handoff.is_empty() and guest.plate.visible and cooldown>Time.get_ticks_msec():
+			var sound=get_tree().get_first_node_in_group("rro_audio")
+			if sound:sound.play_effect("cutlery")
 			make_utensil()
 			elapsed=0.
 	if elapsed<0.:portion.set_shader_parameter("eaten",float(state.bites)/state.portions)

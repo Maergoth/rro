@@ -132,24 +132,6 @@ func _ready() -> void:
 	_map.material=material_map
 	resized.connect(_position)
 	mouse_exited.connect(_hover.bind(-1))
-	var credit:=LinkButton.new()
-	credit.text="OpenFreeMap  ·  © OpenMapTiles  ·  © OpenStreetMap contributors"
-	credit.uri="https://www.openstreetmap.org/copyright"
-	credit.tooltip_text="Map data under ODbL 1.0. View the source and license."
-	credit.add_theme_font_override("font",UI.font(660))
-	credit.add_theme_font_size_override("font_size",12)
-	for key in ["font_color","font_hover_color","font_pressed_color"]:
-		credit.add_theme_color_override(key,INK)
-	var plate:=Panel.new()
-	plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel",UI.box(Color("ffffffeb"),Color.TRANSPARENT,5))
-	add_child(plate)
-	plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	plate.grow_horizontal=Control.GROW_DIRECTION_BEGIN
-	plate.grow_vertical=Control.GROW_DIRECTION_BEGIN
-	plate.custom_minimum_size=credit.get_combined_minimum_size()+Vector2(14,5)
-	plate.add_child(credit)
-	credit.position=Vector2(7,2)
 
 func toolbar(parent: Control, at: Vector2, width: float) -> void:
 	var strip:=Control.new()

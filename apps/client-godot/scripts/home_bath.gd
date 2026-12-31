@@ -10,6 +10,7 @@ var animation:Tween
 var fill:=0.
 var draining:=false
 var full:=false
+var faucet:Node
 signal changed
 
 func run(profile:Dictionary,occupied:=false) -> void:
@@ -36,6 +37,10 @@ func run(profile:Dictionary,occupied:=false) -> void:
 		_level(1.)
 		return
 	Water.mount(tap,false)
+	faucet=Node.new()
+	add_child(faucet)
+	var sound=get_tree().get_first_node_in_group("rro_audio")
+	if sound:sound.fixture("bath_fill",faucet)
 	_level(0.)
 	animation=create_tween()
 	animation.tween_method(_level,0.,1.,4.)
@@ -52,7 +57,10 @@ func hint() -> String:
 func drain() -> void:
 	if draining:return
 	draining=true
-	animation.kill()
+	if animation:animation.kill()
+	if is_instance_valid(faucet):faucet.free()
+	var sound=get_tree().get_first_node_in_group("rro_audio")
+	if sound:sound.fixture("bath_drain",self)
 	tap.hide()
 	wet.set_shader_parameter("pour",0.)
 	animation=create_tween()

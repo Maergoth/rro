@@ -4,7 +4,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {signup} from "../dist/server/auth.js";
 import {getCity} from "../dist/server/city-world.js";
-import {cityPresence,cityPlayer,leaveCity,cityDrivers} from "../dist/server/city-presence.js";
+import {cityPresence,cityPlayer,leaveCity,cityDrivers,bringCityCar} from "../dist/server/city-presence.js";
 import {inSharedRide,sharedRide,rideNotice} from "../dist/server/shared-ride.js";
 import {bodySize} from "../dist/server/vehicle-geometry.js";
 import {readCar} from "../dist/server/city-presence-store.js";
@@ -113,6 +113,7 @@ test("a passenger shares the driver's footprint and damage, cannot drive, and ex
   assert.equal(w.accept().ride.driver,true);
   assert.equal(w.rider().ride.driver,false);
   assert.equal(w.state(b).mode,"passenger");
+  for(const id of [a,b])assert.throws(()=>bringCityCar(db,id,w.now),/on foot/);
   const seen=call(c,door(car));
   assert.deepEqual(seen.players.map(p=>p.id),[a]);
   assert.deepEqual([...cityDrivers(db,regionId,w.now).keys()],[a]);

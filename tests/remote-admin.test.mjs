@@ -70,11 +70,12 @@ test('remote commands keep all administration operations, Unicode, numeric units
   assert.deepEqual(decode(encode(command(restart))),restart)
   assert.equal(command({action:'accounts',page:1,search:'  Alicia  '}).search,'Alicia')
   for(const kind of ['server','startup','hitches'])assert.equal(command({action:'logs',kind}).kind,kind)
-  for(const operation of ['money','skills','kick','ban','unban','respawn']){
+  for(const operation of ['money','skills','kick','ban','unban','respawn','bring-car']){
     const grant=command({action:'player-action',operation,amount:354,id:'character',accountId:'account'})
     assert.equal(grant.amount,['money','skills'].includes(operation)?354:0)
   }
-  for(const bad of [{action:'restart',seconds:601},{action:'restart',seconds:'60'},{action:'announce',message:' '},
+  for(const bad of [{action:'player-action',operation:'bring-car',accountId:'a'},
+    {action:'restart',seconds:601},{action:'restart',seconds:'60'},{action:'announce',message:' '},
     {action:'accounts',page:-1},{action:'logs',kind:'../config.json'},{action:'run'},{action:'player-action',operation:'admin'},
     {action:'player-action',operation:'money',accountId:'a',amount:-1},{action:'player-action',operation:'skills',id:'x',accountId:'a',amount:10001}])
     assert.throws(()=>command(bad))

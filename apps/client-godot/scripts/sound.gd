@@ -9,8 +9,12 @@ const EFFECTS := ["tap","back","page","select","credit","complete","miss","door"
 	"chop","build","ceramic","glass","paper","sponge","splash","sizzle","pour","wrench","bin",
 	"scour","sweep","vacuum","fish_caught","soda_pour","bottle_pour","ice_drop","shaker",
 	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
-	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
-const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,"fish_caught":.72,
+	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print",
+	"paving_step0","paving_step1","grass_step0","grass_step1","floor_step0","floor_step1",
+	"linen","bath_fill","bath_drain","shower","cutlery"]
+const LEVEL := {"linen":.32,"cutlery":.34,"bath_fill":.29,"bath_drain":.29,"shower":.21,
+	"paving_step0":.23,"paving_step1":.27,"floor_step0":.22,"floor_step1":.22,"grass_step0":.18,"grass_step1":.18,
+	"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,"fish_caught":.72,
 	# The bottle recording has 6.4 dB more sustained energy than the valve.
 	"scour":.44,"sweep":.50,"vacuum":.36,"soda_pour":.33,"bottle_pour":.16,"ice_drop":.55,"shaker":.38,
 	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
@@ -37,6 +41,7 @@ var mix := 0.
 var gain := 0.
 var last_warning := ""
 var rng := RandomNumberGenerator.new()
+var fixtures:Array[AudioStreamPlayer]=[]
 var room_sources:Array[AudioStreamPlayer3D]=[]
 var duck:=1.
 var last_impact:=0
@@ -46,7 +51,7 @@ func _ready() -> void:
 	load_settings()
 	for key in MUSIC+EFFECTS:
 		var path:String=ROOT+key+".ogg"
-		var stream:=Records.clip(path,key in MUSIC)
+		var stream:=Records.clip(path,key in MUSIC or key=="shower")
 		if not stream:
 			push_warning("Missing sound "+key)
 			continue
@@ -151,7 +156,25 @@ func _process(delta: float) -> void:
 		old.volume_db=level("music",gain*(1.-mix)*duck)
 		if mix>=1.:old.stop()
 
+# Water follows the physical fixture and stops the instant it is put
+# away or the room closes. Don't borrow a one-shot voice for a loop.
+func fixture(key:String,mount:Node) -> void:
+	if not library.has(key) or not is_instance_valid(mount):return
+	var player:=AudioStreamPlayer.new()
+	player.stream=library[key]
+	player.set_meta("amount",LEVEL[key]*.47)
+	player.volume_db=level("effects",LEVEL[key]*.47*duck)
+	mount.add_child(player)
+	fixtures.append(player)
+	player.finished.connect(player.queue_free)
+	player.play()
+
 func _update_effects() -> void:
+	for i in range(fixtures.size()-1,-1,-1):
+		var source:=fixtures[i]
+		if not is_instance_valid(source) or not source.is_inside_tree():
+			fixtures.remove_at(i)
+		else:source.volume_db=level("effects",source.get_meta("amount")*duck)
 	for player in voices:
 		if player.playing:player.volume_db=level("effects",player.get_meta("amount",1.)*duck)
 	for i in range(room_sources.size()-1,-1,-1):
@@ -217,7 +240,7 @@ func play_effect(key: String) -> void:
 	var player:=voices[voice]
 	voice=(voice+1)%voices.size()
 	player.stream=library[key]
-	player.pitch_scale=rng.randf_range(.942,1.05) if key in ["chop","sponge","ceramic","paper","wrench","bin","build","splash","glass","rack_slide","glass_load","plate_load","wind","bucket","tool","fall","slip","bump","tray_drop","drink_drop"] else 1.
+	player.pitch_scale=rng.randf_range(.942,1.05) if "_step" in key or key in ["chop","sponge","ceramic","paper","wrench","bin","build","splash","glass","rack_slide","glass_load","plate_load","wind","bucket","tool","fall","slip","bump","tray_drop","drink_drop"] else 1.
 	var amount: float=LEVEL.get(key,1.)*.47
 	player.set_meta("amount",amount)
 	player.volume_db=level("effects",amount*duck)

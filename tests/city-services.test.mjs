@@ -11,10 +11,12 @@ import {newFight,fightStep,tickMs} from "../dist/server/fishing-fight.js";
 import {getCity} from "../dist/server/city-world.js";
 import {districtUtilities} from "../dist/server/district-lots.js";
 import {cityCarGround,cityWater,streetParking} from "../dist/server/city-ground.js";
-import {cityPresence} from "../dist/server/city-presence.js";
+import {cityPresence,cityPlayer,bringCityCar,leaveCity} from "../dist/server/city-presence.js";
+import {LocalPlayers} from "../dist/server/local-players.js";
+import {handles} from "../dist/server/forecourt.js";
 import {ensureCityPresence,readCar,saveCar,saveReturn} from "../dist/server/city-presence-store.js";
 import {healthCare} from "../dist/server/health-care.js";
-import {ensureResidence} from "../dist/server/housing.js";
+import {ensureResidence,chooseStartingHome,housing,housingCheckout} from "../dist/server/housing.js";
 import {DOCTOR_CENTS,spend} from "../dist/server/vitals.js";
 import {energyShop} from "../dist/server/energy-shop.js";
 import {pumpPrice} from "../dist/server/vehicle-energy.js";
@@ -340,6 +342,92 @@ for(const sku of [gas,ev])test("a parked "+sku+" can fill under observation, wit
   request("return-handle",{lease},1102);
   assert.equal(visible(call(other,standing,1150)),undefined);
   assert.equal(cash(),before-priceCents);
+});
+
+test("Bring car uses the active login, skips a pedestrian, updates Maps once and survives a reconnect",t=>{
+  const {db,id,other,now,clinic,cash}=fixture(t);
+  const admin=new LocalPlayers(db,null),before=cash();
+  const who=admin.list().find(p=>p.id===id);
+  const order={action:"bring-car",accountId:who.accountId,id};
+  const session=String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id);
+  const send=(actor,data,sessionId=actor===id?session:actor)=>cityPresence(db,actor,sessionId,
+    {action:"presence",regionId,revision:city.revision,...data},Date.now());
+  assert.throws(()=>admin.action(order),/enter the world/);
+  const site=city.ordinary.find(p=>p.model==="house"&&streetParking(city,{x:p.sign[0],z:p.sign[1]},1,35,true).length>2);
+  const [x,z]=site.sign,point={x,z,y:site.padCm*.01,yaw:0,mode:"foot"};
+  const first=streetParking(city,point,1,35,true)[0];
+  for(const [actor,at] of [[id,point],[other,first]]){
+    saveReturn(db).run(actor,regionId,city.revision,at.x,point.y,at.z,0);
+    const {spawn}=send(actor,{action:"start"});
+    send(actor,spawn);
+  }
+  const watcher={...point,...first};
+  saveCar(db).run(id,gas,regionId,city.revision,clinic.x,clinic.z,0);
+  assert.throws(()=>admin.action({...order,accountId:admin.list().find(p=>p.id===other).accountId}),/Account/);
+  assert.throws(()=>bringCityCar(db,other,Date.now()),/no car/);
+  assert.throws(()=>bringCityCar(db,id,now+30000),/current location/);
+  handles.set(db,new Map([[id,{at:Date.now()}]]));
+  assert.throws(()=>admin.action(order),/nozzle/);
+  handles.delete(db);
+  const reply=admin.action({...order,x:clinic.x,z:clinic.z,amount:9999});
+  assert.match(reply.message,/parked .*No charge/);
+  const parked={...readCar(db).get(id,gas,regionId,city.revision)};
+  assert.ok(Math.hypot(parked.x-x,parked.z-z)<35);
+  assert.ok(Math.hypot(parked.x-first.x,parked.z-first.z)>3);
+  cityCarGround(city,vehicleAt(parked,gas),true);
+  assert.throws(()=>admin.action(order),/already parked/);
+  const delivery=send(id,point).carDelivery;
+  assert.deepEqual(delivery,{...parked,token:delivery.token,vehicle:gas});
+  assert.ok(delivery.token);
+  assert.deepEqual(send(id,{...point,carDeliveryAck:"old"}).carDelivery,delivery);
+  const nearby=send(other,watcher);
+  assert.equal(nearby.carDelivery,undefined);
+  assert.equal(nearby.parked.filter(p=>p.id===id&&p.x===parked.x&&p.z===parked.z).length,1);
+  assert.equal(send(id,{...point,carDeliveryAck:delivery.token}).carDelivery,undefined);
+  const back=send(id,{action:"start"});
+  assert.equal(back.vehicle.x,parked.x);
+  assert.equal(back.vehicle.z,parked.z);
+  assert.equal(back.spawn.x,x);
+  assert.equal(back.spawn.z,z);
+  assert.equal(cash(),before);
+});
+
+for(const kind of ["house","studio"])test("home tow validates the address and price, parking at a "+kind+" without moving the walker",t=>{
+  const {db,id,now,arrive,clinic,cash}=fixture(t);
+  const site=city.ordinary.find(p=>p.model===kind&&(kind==="studio"||!p.lateral&&p.width>=21.1&&p.hasGarage!==false));
+  assert.ok(site);
+  if(kind==="studio"){
+    train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+    db.prepare("UPDATE characters SET cash_cents=20000000 WHERE id=?").run(id);
+    const offer=housing(db,id,regionId,undefined,undefined,site.shape,site.lot);
+    chooseStartingHome(db,id,{regionId,action:"visit",area:site.area,parcel:offer.streetParcel},now);
+    const send=data=>cityPresence(db,id,id,{regionId,revision:city.revision,...data},now);
+    const {spawn}=send({action:"start"});
+    send({action:"presence",...spawn});
+    housingCheckout(db,id,id,{regionId,action:"rent",listingId:kind,area:site.area,version:offer.version,
+      expectedCents:-offer.listings[0].rentCents,parcel:offer.streetParcel,move:true,apartmentFloor:1},now);
+    leaveCity(db,id);
+    saveCar(db).run(id,gas,regionId,city.revision,clinic.x+6,clinic.z,0);
+  }else ensureResidence(db,id,now,regionId,site.area,site);
+  arrive(id,clinic,clinic.x,clinic.z);
+  const service=body=>energyShop(db,id,id,{action:"tow",regionId,city:true,sku:gas,revision:0,meters:0,
+    priceCents:750,destination:"home",homeLot:site.lot,...body},now);
+  const before=cash(),saved=()=>({...readCar(db).get(id,gas,regionId,city.revision)}),initial=saved();
+  assert.throws(()=>service({destination:"custom"}),/destination/);
+  assert.throws(()=>service({homeLot:site.lot+1}),/current home/);
+  assert.throws(()=>service({priceCents:1}),/price/);
+  assert.deepEqual(saved(),initial);
+  assert.equal(cash(),before);
+  const delivery=service({});
+  assert.equal(cash(),before-750);
+  assert.ok(delivery.stationName.endsWith(site.address));
+  assert.deepEqual(saved(),delivery.cityParking);
+  cityCarGround(city,vehicleAt(saved(),gas),true);
+  if(kind==="house")assert.match(delivery.stationName,/garage/);
+  else assert.ok(Math.hypot(saved().x-site.sign[0],saved().z-site.sign[1])<=110);
+  assert.equal(cityPlayer(db,id,now).x,clinic.x);
+  assert.throws(()=>service({revision:delivery.energy.revision}),/already parked/);
+  assert.equal(cash(),before-750);
 });
 
 test("tow updates the current city parking row, never the compact parking table",t=>{

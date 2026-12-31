@@ -335,7 +335,7 @@ func _draw_page(keep_scroll:=false) -> void:
 	var right:VBoxContainer=sheets[1]
 	var meta:="SEAT %d   /   PARTY OF %d"%[visit.seat,visit.size] if visit.has("seat") else "PARTY OF %d"%visit.size
 	if visit.stage!="seating":meta=str(visit.tableLabel).to_upper()+"     /     "+meta
-	_text(right,meta,17,RUST,CENTER,780)
+	_text(right,meta+"     /     Wallet "+_price(visit.balance),17,RUST,CENTER,780)
 	_rule(right)
 	_text(right,"Your selection" if chosen else "Your check" if visit.lines or page=="bill" else "Welcome",37,INK,CENTER,680,true)
 	if warning:_text(right,warning,18,RUST,CENTER,680)
@@ -374,7 +374,7 @@ func _draw_page(keep_scroll:=false) -> void:
 	var row:=_row(foot)
 	var bill:=_button(row,"Check   "+_price(visit.total),_open.bind("bill"),page=="bill",16)
 	bill.name="ViewCheck"
-	_text(row,"Wallet  "+_price(visit.balance),16,MID,CENTER)
+	if game.get("guest_controls"):_button(row,"Pay & leave",game.guest_controls.review_check,true,16).name="ReviewCheckout"
 	_button(row,Bindings.hint("Lower   [M]"),toggle_book,false,16).name="LowerMenu"
 	reprint()
 

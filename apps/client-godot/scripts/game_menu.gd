@@ -45,7 +45,7 @@ func _display(destination:="") -> void:
 		card.remove_child(child)
 		child.queue_free()
 	buttons.clear()
-	var h:=338 if confirm else 416
+	var h:=338 if confirm else 478
 	card.offset_left=-222
 	card.offset_right=222
 	card.offset_top=-h*.5
@@ -68,6 +68,16 @@ func _display(destination:="") -> void:
 		_button("Main menu",_display.bind("title"),238)
 		_button("Quit to desktop",_display.bind("quit"),308)
 		UI.text(card,Rect2(12,370,420,27),"The world stays live",15,UI.DIM,540,CENTER)
+		UI.text(card,Rect2(12,402,420,22),"Map data from OpenFreeMap and © OpenMapTiles",14,UI.DIM,540,CENTER)
+		var source:=LinkButton.new()
+		source.name="MapCredits"
+		source.text="© OpenStreetMap contributors · ODbL 1.0"
+		source.uri="https://www.openstreetmap.org/copyright"
+		source.add_theme_font_override("font",UI.font(580))
+		source.add_theme_font_size_override("font_size",15)
+		source.add_theme_color_override("font_color",Color("9be2da"))
+		card.add_child(source)
+		source.position=Vector2((444.-source.get_combined_minimum_size().x)*.5,428.)
 
 func refresh_ui_scale() -> void:
 	if card.size.x<=0 or card.size.y<=0:return

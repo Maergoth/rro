@@ -12,6 +12,7 @@ const Look=preload("res://runtime3d/look_render.gd")
 static var _coat:ShaderMaterial
 static var _clear:StandardMaterial3D
 static var _chip:ArrayMesh
+static var _ice:ShaderMaterial
 
 static func coat() -> ShaderMaterial:
 	if _coat:return _coat
@@ -76,6 +77,13 @@ static func turn(tool:SurfaceTool,origin:Vector3,profile:Array,paint:Color,finis
 				tool.set_normal(normals[index])
 				tool.add_vertex(vertices[index])
 
+static func ice() -> ShaderMaterial:
+	if not _ice:
+		_ice=ShaderMaterial.new()
+		_ice.resource_name="Cut ice"
+		_ice.shader=preload("res://scripts/bar_ice.gdshader")
+	return _ice
+
 ## A softened octagonal cut. The thick cloudy centre, cool glassy walls
 ## and clear upper bevel are built once and shared by bin and blender.
 static func ice_chip() -> ArrayMesh:
@@ -120,7 +128,7 @@ static func ice_chip() -> ArrayMesh:
 				tool.set_color(tone)
 				tool.set_normal(normals[index].lerp(face,.61).normalized())
 				tool.add_vertex(points[index])
-	tool.set_material(glass())
+	tool.set_material(ice())
 	tool.index()
 	_chip=tool.commit()
 	return _chip

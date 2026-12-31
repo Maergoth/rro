@@ -43,6 +43,8 @@ func refresh(snapshot:Dictionary) -> void:
 			guest.glass.rest=guest.glass.transform
 			side=signf(guest.glass.position.x)
 			if side==0.:side=1.
+			var sound=get_tree().get_first_node_in_group("rro_audio")
+			if sound:sound.play_effect("ice_drop" if next.get("ice",false) else "glass")
 			_make_hand()
 			elapsed=0.
 	state=next

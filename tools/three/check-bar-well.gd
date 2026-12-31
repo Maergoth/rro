@@ -42,7 +42,7 @@ func check_optics(model:Node3D) -> void:
 	var glass:MeshInstance3D=model.get_node("WellGlass")
 	var ice:MeshInstance3D=model.get_node("IceCubes")
 	for mesh in [glass.mesh,ice.mesh,optics.ice_chip()]:
-		assert(mesh.get_surface_count()==1 and mesh.surface_get_material(0)==optics.glass())
+		assert(mesh.get_surface_count()==1 and mesh.surface_get_material(0)==(optics.glass() if mesh==glass.mesh else optics.ice()))
 		assert(optics.glass().transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
 		var arrays:Array=mesh.surface_get_arrays(0)
 		var low:=1.
@@ -53,6 +53,8 @@ func check_optics(model:Node3D) -> void:
 		assert(low<.5 and high<1. and high-low>.2)
 		var p:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 		var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+		if mesh==ice.mesh:
+			for n in normals:assert(absf(n.length()-1.)<.002)
 		var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
 		for i in range(0,indices.size(),3):
 			var a:=indices[i]
@@ -65,7 +67,7 @@ func check_optics(model:Node3D) -> void:
 	var full:=ice.mesh.surface_get_arrays(0)
 	for count in range(35,0,-1):
 		art._ice_state(model,{"remaining":count})
-		assert(ice.visible and ice.mesh.surface_get_material(0)==optics.glass())
+		assert(ice.visible and ice.mesh.surface_get_material(0)==optics.ice())
 		var stock:=ice.mesh.surface_get_arrays(0)
 		for slot in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_INDEX]:
 			assert(stock[slot]==full[slot].slice(0,full[slot].size()*count/36))

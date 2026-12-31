@@ -312,13 +312,6 @@ func instrument_panel(t,day:float) -> void:
 		path.append(Vector3(.221*sin(a),.127*pow(maxf(cos(a),0.),.48)-.006,0))
 	if design.family not in ["glass","scuttle","wing","pod"]:
 		t.sweep(path,PackedVector2Array([Vector2(-.019,-.18),Vector2(-.021,.001),Vector2(-.013,.019),Vector2(.003,.019),Vector2(.007,.004),Vector2(.003,-.174)]),INK)
-	# Place the fuel gauge above the driver's outer vent, clear of the
-	# rotating rim, hands, dial rings and the centre-stack phone cradle.
-	t.place(Vector3(-.294,1.007,-.424),-.41,.40)
-	t.plate(Vector3(0,-.024,-.078),.127,.105,.166,PAD,.022)
-	t.plate(Vector3(0,0,.006),.114,.061,.013,design.chrome,.012)
-	t.plate(Vector3(0,0,.012),.108,.055,.009,BLACK,.010)
-	cluster.energy_panel.transform=cluster.transform.affine_inverse()*t.frame*Transform3D(Basis.from_scale(Vector3(1.13,1.13,1.)),Vector3.BACK*.018)
 
 func touch_display() -> bool:
 	return Design.built_in_tablet(design.recipe,design.price)
@@ -633,7 +626,7 @@ func action_text(view) -> String:
 		"route":
 			if view.automatic:return "Take control"
 			if view.destination and view.can_auto():return "Drive automatically"
-			return "Show Celsius" if media.fahrenheit else "Show Fahrenheit"
+			return "Choose a destination" if not view.destination else "Show directions"
 		"beams":return "Switch on low beams" if not lights else "Switch to high beams" if not high_beams else "Switch off headlights"
 		"door0","door1":
 			var i:=int(focus[-1])
@@ -728,8 +721,7 @@ func operate(view) -> void:
 			if view.automatic:view.manual()
 			elif view.destination and view.can_auto():view.start_auto()
 			else:
-				media.fahrenheit=not media.fahrenheit
-				media.update_labels()
+				view.hud.show_map()
 		"horn":audio.horn()
 		"beams":cycle_lights(view,false)
 
@@ -759,7 +751,7 @@ func update(view,dt:float) -> void:
 	mirrors.update(view,dt)
 	focus="" if view.arrival or view.choosing or view.hud.map_open else available(view)
 	hint=action_text(view)
-	var mode:="°C" if media.fahrenheit else "°F"
+	var mode:="MAP"
 	if view.automatic:mode="MANUAL"
 	elif view.destination and view.can_auto():mode="AUTO"
 	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
