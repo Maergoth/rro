@@ -3,9 +3,13 @@ extends Node3D
 ## normal first-person camera still own facing, movement and collision.
 const Animal=preload("res://scripts/street_animals.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
+const CROWN:=.128
+const MAX_RISE:=.35
+const REACH:=1.3
 var hand:MeshInstance3D
 var arm:MeshInstance3D
 var pet:Animal
+var eye_height:float
 var time:=0.
 var start:Vector2
 var lowered:=0.
@@ -30,23 +34,31 @@ func reach(target:Animal,character:Dictionary,at:Vector2) -> void:
 	add_child(hand)
 	add_child(arm)
 	pet=target
+	# Fit to the animal once, so a lifted chin or a step doesn't bob the
+	# camera. Leave room above the crown for the hand and the taller ears.
+	eye_height=pet.head_height()+CROWN*pet.scale.y+.34
 	start=at
 	hide()
 
 func update_view(city) -> bool:
 	if not is_instance_valid(pet) or city.driving() or city.ride.driver_id or city.exit_motion or city.furniture.active() or city.busy or city.player.distance_squared_to(start)>.24:return false
 	var camera:Camera3D=city.camera
-	var crown:=pet.head.global_position+Vector3.UP*.128*pet.scale.y
+	var base:Vector3=pet.get_parent().position
+	# A step off the curb or back from an outstretched arm can end a
+	# stroke before the general movement limit. Allow a little drift.
+	if absf(base.y-city.district.gallery)>MAX_RISE+.05 or city.player.distance_to(Vector2(base.x,base.z))>REACH+.1:return false
+	var crown:=pet.head.global_position+Vector3.UP*CROWN*pet.scale.y
 	if (crown-camera.global_position).normalized().dot(-camera.global_basis.z)<.64:return false
 	var amount:=smoothstep(0.,.36,time)*(1.-smoothstep(1.37,1.8,time))
 	var fore:=Vector3.FORWARD.rotated(Vector3.UP,city.aim)
 	var right:=Vector3.RIGHT.rotated(Vector3.UP,city.aim)
 	# Lower into a crouch, stroke between the ears and withdraw. Always
 	# compute relative to this frame's original standing camera.
-	var base:Vector3=pet.get_parent().position
-	var crouch:=clampf(camera.position.y-base.y-.68,0.,.84)
+	var crouch:=clampf(camera.position.y-base.y-eye_height,0.,.84)
 	lowered=crouch*amount
-	var reach_distance:=minf(.39,start.distance_to(Vector2(base.x,base.z))*.36)
+	# Preserve space for the muzzle as the animal turns to face us.
+	var gap:=(base-camera.position).dot(fore)-pet.head.position.z*pet.scale.z
+	var reach_distance:=clampf((gap-.18)*.65,0.,.39)
 	lean=fore*(amount*reach_distance)
 	camera.position+=Vector3.DOWN*lowered+lean
 	var local_crown:Vector3=city.district.to_local(crown)

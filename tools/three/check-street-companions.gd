@@ -95,10 +95,24 @@ func check_reach(pet:Animal,id:String,samples:Dictionary) -> void:
 	city.district.wall=true
 	assert(not walkers.greet())
 	city.district.wall=false
+	city.district.gallery=.6
+	assert(not walkers.greet())
+	city.district.gallery=0.
 	assert(walkers.greeting().begins_with("E    Pet") and walkers.greet())
 	assert(not walkers.greet() and g.has("reaction"))
 	walkers.hand.time=.8
-	assert(walkers.hand.update_view(city))
+	city.player=Vector2(0.,.46)
+	assert(not walkers.hand.update_view(city))
+	# A small step toward the dog is still within reach. Keep the view
+	# above its head and the palm, even before movement cancels the stroke.
+	for gap:float in [.53,.65,.84,1.22,1.]:
+		city.player=Vector2(0.,gap-1.)
+		city.camera.position=Vector3(0.,1.6,city.player.y)
+		city.camera.look_at(pet.head.global_position)
+		city.tilt=city.camera.rotation.x
+		assert(walkers.hand.update_view(city))
+		assert(city.camera.global_position.y-pet.head.global_position.y>.128*pet.scale.y+.25,str(pet.name))
+		assert(city.camera.global_position.distance_to(walkers.hand.hand.global_position)>.21,str(pet.name))
 	assert(walkers.hand.hand.global_position.distance_to(pet.head.global_position)<.26)
 	assert(walkers.hand.arm.transform.is_finite())
 	assert(pet.fur.local_stroke and pet.fur.crown and walkers.hand.hand.layers & Animal.Radiance.LAYER)

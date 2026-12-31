@@ -288,13 +288,13 @@ func target() -> Dictionary:
 		var pet:=g.has("pet")
 		if not pet and not g.has("body") or g.has("reaction"):continue
 		var d:Vector2=g.point-city.player
-		if d.length_squared()>(1.69 if pet else 8.41):continue
+		if d.is_zero_approx() or d.length_squared()>(Stroke.REACH*Stroke.REACH if pet else 8.41):continue
 		var delta:Vector3=g.node.position-city.camera.position
 		delta.y+=g.pet.head_height() if pet else 1.26
 		var ray:Vector3=-city.camera.basis.z
 		var miss:=delta.cross(ray).length()
 		if ray.dot(delta)<.05 or miss>(.44 if pet else .56) or miss>=score:continue
-		if absf(g.height-city.district.gallery)>.66:continue
+		if absf(g.height-city.district.gallery)>(Stroke.MAX_RISE if pet else .66):continue
 		var valid:=true
 		for i in range(1,ceili(d.length()/.1)):
 			var sample:Vector2=city.player+d.normalized()*(i*.1)
