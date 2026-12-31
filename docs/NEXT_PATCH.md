@@ -65,6 +65,21 @@ These changes are on the development line after 46.1. The checks below used isol
 | Street layout and traffic | The same check used the current Kanto survey. Its 49 sampled pages contained 20 signal heads, 246 stop signs, 84 hydrants and 114 cable spans. All 102,344 lane checks passed. Auto waited through a red light and resumed. See [vehicle checks](performance/CITY_VEHICLES.md) for local queues. |
 | Foot routes and towers | `check-city-walkers.mjs` covered 13 regions, 65 routes, 68 visits, 87 crossings, 82 commutes, 24 carpools, 51 blocked walks and 876 sidewalk samples. `check-tokyo-frontage.mjs` covered 117 Kanto, 54 Kansai and 31 Gulf Coast towers. Both scripts are under `tools/three`. |
 | Local play paths | `node tools/three/check-city-client.mjs` covered a moving crowd at 8 Coral Road, a wave, a fall and recovery, and the home plan. A 42 cm rise reproduced a 43.5 cm return error near the end of the fall. Blending back to the route height reduced it to under 3 cm with 50 ms left and under 1 mm at handoff on both uphill and downhill tests. Separate runs with `--studio` and `--ride` covered Harbor Light Grill and a driver and passenger. `node tools/validate-godot-project.mjs` passed after the phone help changes. |
+| Lighting and materials | `check-street-sun.gd` passed daylight, weather, room rotation, shadow masks, streaming, indirect light and midnight checks. `check-normal-pages.gd` covered three shared texture arrays, 15 joints, seven quality combinations and unloading. A headless probe checked 45 street shader fields and the coat inputs for motion, stroke and hand position. GPU compilation and appearance still need a rendered check. |
+| Terrain regression | `check-city-terrain.gd` passed on the 13 regional planning snapshots, covering 743,243 deeds, 733,051 walks, 29,674 drives, 650 venues and 8,371 sampled streets with crossings. These snapshots predate the current server map. |
+
+**Tokyo animal walks.** Approach either end on the public sidewalk, look down and press **E** when prompted. These are household walks sampled on the isolated Kanto map. The animal may be elsewhere along the route, and timing and occupancy can change which visits appear.
+
+| Animal | Start | Other end |
+| --- | --- | --- |
+| Shiba | 6 Takada Station Avenue | 16 Takada Station Avenue |
+| Beagle | 16 Kibogaoka Way | 24 Kibogaoka Way |
+| Sheepdog | 50 Torii Market Road | 41 Torii Market Road |
+| Ginger tabby | 27 Ariake Canal Drive | 15 Ariake Canal Drive |
+| Tuxedo cat | 48 Ariake Tower Way | 62 Ariake Tower Way |
+| Siamese cat | 1 Shinden Hill Lane | 13 Ume Garden Avenue |
+
+Two local observers checked 315 routes in six areas. They agreed on all six animals. Replaying the same stroke on the second observer let the original reaction finish without restarting it. Repeat this check on separate PCs after the update.
 
 **First encounter cost.** Generating an animal's shape synchronously took 4.61–6.53 ms in a cold headless run. The street now builds the arrays on a worker and installs the finished parts in short steps. Two runs measured longest main-thread assembly steps of 0.36–0.62 ms across the six types and under 0.07 ms for the returning tabby. The interruption check removed the walker during preparation and left no animal attached. This excludes GPU uploads, shader compilation and rendered frame time.
 
