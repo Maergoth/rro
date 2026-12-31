@@ -78,7 +78,7 @@ Read [R&R Feedback → Game to-do](https://docs.google.com/document/d/11b_U4LugX
 
 ### Replaying the working tree
 
-For the connected regions, follow [the property test sequence](CITY_PROPERTY.md#checks-on-develop) with an isolated profile. The final geography checks cover all 13 apartment-to-shore round trips, 130 venue approaches and 801,944 directed lanes. Connected checks use a temporary server. Repeat the Portland purchase and editing path after changes to survey data. The packaged checks below predate this regional work.
+For the connected regions, follow [the property test sequence](CITY_PROPERTY.md#construction-checks) with an isolated profile. The final geography checks cover all 13 apartment-to-shore round trips, 130 venue approaches and 801,944 directed lanes. Connected checks use a temporary server. Repeat the Portland purchase and editing path after changes to survey data. The packaged checks below predate this regional work.
 
 Run the server build, stage the models and set `GODOT` to the console executable. The game suite passed 1,514 tests across 190 files with the private voice bank enabled. After adding passenger support, all 71 targeted commute, presence, dining room and NPC delivery tests passed. The seven separate Windows launcher and updater suites were outside the game run. The content, project and art checks passed, including a later check of 437 client scripts with zero analyzer errors or warnings. Repeat high-level routes after changing more than one subsystem.
 

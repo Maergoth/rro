@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { standaloneGuide } from "../tools/standalone-guide.mjs";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -9,6 +10,24 @@ import { createHttpServer } from "../dist/server/http-server.js";
 import { LiveService } from "../dist/server/live-service.js";
 
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("standalone guides resolve supporting material at the packaged revision", () => {
+  const revision = "a".repeat(40);
+  const base = `https://github.com/Maergoth/rro/blob/${revision}/`;
+  for (const name of ["GAME_README.md", "SERVER_README.md"]) {
+    const guide = standaloneGuide(name, revision);
+    assert.ok(guide.includes(base + "docs/WINDOWS_RELEASES.md"));
+    for (const [, link] of guide.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (link.startsWith(base)) assert.ok(text(link.slice(base.length).split("#")[0]));
+      else {
+        assert.ok(link.startsWith("https://") || link.startsWith("#"), link);
+        assert.ok(text("docs/" + name).includes(`](${link})`));
+      }
+    }
+  }
+  assert.ok(standaloneGuide("GAME_README.md", revision).includes(base + ".github/workflows/playtest-windows.yml"));
+  assert.ok(standaloneGuide("SERVER_README.md", revision).includes("](#developer-operation)"));
+});
 
 test("local server control requires the per-run token and accepts graceful shutdown", async () => {
   const registry = loadContent();

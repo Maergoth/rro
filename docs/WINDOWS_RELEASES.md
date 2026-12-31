@@ -2,12 +2,12 @@
 
 ## Windows playtest channel
 
-The following links use the reusable [Build 21.1 launchers](https://github.com/Maergoth/rro/releases/tag/playtest-50657744802-1). They update themselves from the newest complete Windows release on GitHub. Check the host separately to see which build is running.
+The following links use the reusable [Build 46.1 launchers](https://github.com/Maergoth/rro/releases/tag/playtest-52886699490-1). They update themselves from the newest complete Windows release on GitHub. Check the host separately to see which build is running.
 
 | Who | First download | Getting an update |
 | --- | --- | --- |
-| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) | Close the game and reopen the launcher. Saved installations start five seconds after updates finish by default. |
-| Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
+| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Client.exe) | Close the game and reopen the launcher. Saved installations start five seconds after updates finish by default. |
+| Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
 
 Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`.
 
@@ -17,9 +17,11 @@ To manage a saved client, open **Rush & Revenue Online Settings** from Start, ho
 
 ### Comparing versions
 
-Read the top right of either launcher. Both show the game version from `package.json` and the same Windows build number. For example, **v0.2.0-alpha.2 · Build 42.1** means workflow run number 42, attempt 1. A retry becomes 42.2. Client-only and server-only changes both rebuild the pair. The GitHub release title and the Windows Product version use the equivalent `0.2.0-alpha.2+build.42.1`. The longer release tag uses the run ID.
+Read the top right of either launcher. Both show the game version from `package.json` and the same Windows build number. For example, **v0.3.0-alpha.3 · Build 46.1** means workflow run number 46, attempt 1. A retry becomes 46.2. Client-only and server-only changes both rebuild the pair. The GitHub release title and the Windows Product version use the equivalent `0.3.0-alpha.3+build.46.1`. The longer release tag uses the run ID.
 
 An additional **Installed** or **Running** line means the launcher and local package differ, or the older package predates version stamps. Restart the world through the panel and reopen the client to apply updates. Publishing alone leaves a running world on its current version.
+
+The world code after 46.1 reads the server's own `rro-release.json` when it starts. The `build` field of `GET /health` is the running build number, such as `"46.1"`, or `null` if the stamp is missing or malformed. The published 46.1 response omits this field. An online status alone cannot identify the running build. After an approved update compare the health response with **Running** in the panel and join with the matching client.
 
 ### Rehearse a clean installation
 

@@ -122,7 +122,7 @@ The [walk test](../tools/three/check-city-walk.gd) starts in the fifth bay with 
 
 ## Run the local route
 
-This is a reproducible local driving exercise with simulated guests. For purchases, shared keys and live hosts use the [connected checks](CITY_PROPERTY.md#checks-on-develop).
+This is a reproducible local driving exercise with simulated guests. For purchases, shared keys and live hosts use the [connected checks](CITY_PROPERTY.md#construction-checks).
 
 After generating the proposals above, set `GODOT` to the Godot 4.4 console executable and run `node tools/three/check-city-route.mjs` from the repository root. Append one or more hub IDs, for example `us-mid-atlantic gb-london`, to limit the driving portion. All checks use a separate profile and run headlessly. They require the normal staged game assets.
 

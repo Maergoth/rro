@@ -2,13 +2,13 @@
 
 ## Play the Windows build
 
-1. Download [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe). Pick an installation folder and optionally select **Create desktop shortcut**. Choose **Install & play**. The launcher downloads the client and looks up the public world.
+1. Download [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Client.exe). Pick an installation folder and optionally select **Create desktop shortcut**. Choose **Install & play**. The launcher downloads the client and looks up the public world.
 2. Create an account with a username, email and password, or log in. The character creator opens if you have no finished characters. Otherwise choose a character from your roster. Character names belong in the creator.
-3. Reopen the same launcher to update and play. It checks for and installs launcher and game updates before the five-second countdown starts. Choose **Play** to start the prepared game immediately or **Cancel** to stay in the launcher this time. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe). A server restart disconnects players after its own countdown.
+3. Reopen the same launcher to update and play. It checks for and installs launcher and game updates before the five-second countdown starts. Choose **Play** to start the prepared game immediately or **Cancel** to stay in the launcher this time. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Server.exe). A server restart disconnects players after its own countdown.
 
 To open the launcher without starting the game, hold **Shift** while opening it or choose **Rush & Revenue Online Settings** in the Start menu. You can turn off **Launch automatically on open** or run **Full file scan** to repair missing or damaged files. The scan needs an internet connection and leaves you in the launcher.
 
-Windows includes the regular and NVIDIA Vulkan runtimes. Supported systems start with Vulkan and DLSS Quality unless a saved choice takes precedence. Open **Options** at the title or **Settings → Graphics & display** in the game. See [graphics settings](CAREER.md#graphics-and-display), [Windows releases](WINDOWS_RELEASES.md) or [Linux setup](LINUX.md).
+Windows requires Vulkan. The launcher selects the regular or NVIDIA runtime automatically. If Vulkan fails to start, check the driver message and update your graphics driver. On supported systems DLSS starts at Quality unless a saved choice takes precedence. Open **Options** at the title or **Settings → Graphics & display** in the game. See [graphics settings](CAREER.md#graphics-and-display), [Windows releases](WINDOWS_RELEASES.md) or [Linux setup](LINUX.md).
 
 ## Know which package you have
 
@@ -24,16 +24,16 @@ Windows includes the regular and NVIDIA Vulkan runtimes. Supported systems start
 
 1. **Create a character.** Choose an appearance and name. Compare seven jobs and their three specializations. Dotted outlines suggest two stats and a skill. Allocate five points above the starting stat values of five, then select one starting passive. **Create & play** saves your build. The first character is free. Each additional character costs $1,000 from the shared account. All characters share the original $5,000.
 2. **Visit Motor Row.** Inspect six offers in person. Try the controls from inside, take a test drive or take the free used bike. Compare cash and loan payments before confirming. The Canto - Pip costs $400 up front and $43.75 per full month at the introductory cash price. The Bracken - Jetty costs $500 and $28.15 a month. The bike costs 15 Physical Health at clock-in. See [vehicle terms](CAREER.md#shop-for-a-car).
-3. **Choose a home from your vehicle.** Live with parents for 2% of shift income, rent, buy or build. Select **Shop Homes** to see **FOR SALE** signs while you travel. Walk up to a sign and press **E** to review that address. For your own place, choose Standard, Wide, Deep, L-shaped or Full block and check the price before moving. Your first address sets your work region. The newspaper is on the ground outside the front door. Use it or a home computer to look up jobs and buy gear, groceries or a phone. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
-4. **Get to work.** Board your parked vehicle and select **Look for job** to route to a restaurant. Walk through the front door and press **E** inside to see vacancies and apply. Once employed, choose work as your destination. Choose manual driving or automatic travel. Walk inside and press **E** to pick a duty and clock in.
+3. **Choose a home from your vehicle.** Live with parents for 2% of shift income, rent, buy or build. Select **Shop homes** to see **FOR SALE** signs while you travel. Walk up to a sign and press **E** to review that address. For your own place, choose Standard, Wide, Deep, L-shaped or Full block and check the price before moving. Your first address sets your work region. The newspaper is on the ground outside the front door. Use it or a home computer to look up jobs and buy gear, groceries or a phone. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
+4. **Get to work.** Board your parked vehicle and select **Look for job** to route to a restaurant. Walk to the host stand, press **E** and choose **Work here** to see openings and apply. Choose **Be seated** to dine instead. Once employed, choose work as your destination. Choose manual driving or automatic travel. Walk inside and press **E** to pick a duty and clock in.
 5. **Learn a station.** During prep or service, walk up to an empty dining table with your hands free. Press **E** to sit and **T** for **Training**. Keep the table while trying more drills. Close the drill and press **E** to stand and free the table. The first successful exercise per shift refills your rested XP to 1,000.
-6. **Work a shift.** Walk up to a table or station, aim at it and press **E** or click. The [activity guide](ACTIVITIES.md) explains each task. When finished, clock out to see personal performance and reviews. Go outside on foot to find your parked vehicle.
+6. **Work a shift.** Walk up to a table or station, aim at it and press **E** or click. The [activity guide](ACTIVITIES.md) explains each task. When finished, face the host stand and hold **F** to clock out and see your performance and reviews. Go outside on foot to find your parked vehicle.
 
 Returning players resume an active shift or visit first. Otherwise the game checks the saved home, street or vehicle location. Losing access to a friend’s home may send you back to your own. Your parked vehicle has its own saved position.
 
 ## Controls
 
-Open **Options → Graphics → Edit UI** to scale the interface or move and resize individual panels. Press **Tab → Edit UI** on shift to customize your role. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) covers snapping, shortcuts and filters. Use **I → Fishing** in the shared Inventory to review your gear.
+Open **Options → Graphics → Edit UI** to scale the interface or move and resize individual panels. Select **Shift** to adjust the layout for your role. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) covers snapping, shortcuts and filters. Use **I → Fishing** in the shared Inventory to review your gear.
 
 In the character list, **My data → Choose folder & save** exports [your account records](CAREER.md#export-your-account-data) to a private JSON file. It contains your email and purchase history. Keep it separate from files you share.
 
@@ -41,9 +41,10 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 | --- | --- |
 | Walk, steer and look | **WASD** and mouse. **Shift** runs, sprints on the bike or accelerates a car to its model limit. |
 | Use a furnishing or exit your home | Face it and click or press **F**. |
-| Board a vehicle | **E** or click on foot. To exit a stopped car, open the door and walk toward it. |
-| Navigate | **M** for the map. Right-click a street to set a destination. **F** toggles automatic travel on a route. At a house, approach a door and press **E** to enter. |
-| Request a ride | Click another driver’s stopped car. The driver accepts with **Y** or declines with **N**. |
+| Board a vehicle | **E** or click on foot. To get out, stop clear of the travel lanes and crossings, leave room for the door and press **E**. |
+| Navigate | **M** for the map. With a phone or tablet, right-click a street to set a destination. In a car with built-in navigation, **F** toggles Auto on a route. At a house, approach a door and press **E** to enter. |
+| Request a ride | Aim at another driver’s stopped car and press **E** or click. The driver accepts with **Y** or declines with **N**. |
+| Greet a passerby | Face a pedestrian and press **E** to wave. To pet a cat or dog, step close and look down for the **E** prompt. Step away to stop. |
 | Use a phone | **P** when you own one. Put it away to return to play. |
 | On duty | **E** or click to interact, **C** to see your character, **N** for your private notepad, **Tab** for shift controls. |
 | As a diner | **M** for the menu when available, **R** to call the server, **F** to stand or return to your seat. |
@@ -55,7 +56,7 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 - [Travel and rides](CAREER.md#choose-a-destination) with nearby players, parked vehicles, passenger controls and live access changes.
 - [Home visits](CAREER.md#invite-friends) with single visits, keys and optional permission to rearrange furniture. Group up in the same home and ride together or go separately.
 - A phone with friend requests, private messages, a friends-only photo feed and seven arcade games. Kite Post, Glass Kiln, Pearl Tide and Salt Crypt have run-specific upgrades and serverwide leaderboards. The original three games are under **Classics**. The clock keeps running during a shift.
-- [Dining out](CAREER.md#at-a-restaurant-as-a-guest) with up to two player diners per shift. Invite a second diner before ordering. Wait for the server’s arrival to order each course. Click served food and drinks to eat and sip. Each player pays for their own order. Standing up leaves the one-hour dining limit in force.
+- [Dining out](CAREER.md#at-a-restaurant-as-a-guest) with up to two player diners per shift. Invite a second diner before ordering. Wait for the server’s arrival to order each course. Click served food and drinks to eat and sip. Each player pays for their own order. Select **Pay & leave** at any time to review your check, then **Leave restaurant**. Standing up alone leaves your table open.
 - [Eight-ball, nine-ball, darts and pinball](design/PARLOR.md) with shared results and optional agreed wagers.
 - Restaurant jobs, transferable skills, gear, home and business ownership, construction, payroll, supplies and NPC coverage. See the [playtest report](design/PLAYTEST-DEC20.md) for tested behavior and limits.
 
@@ -65,7 +66,7 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 
 **Orders.** With service tablets, select the table, enter each seat’s items and send the course together. Looking down at a tablet or pad breaks eye contact. Without a tablet, take your own notes and enter the order at a fixed POS. Closing the notepad saves it privately on the server. Sending an order is a separate action. See [notes and POS](CAREER.md#notes-and-pos).
 
-**Drinks and food.** Carry one item by hand or take a small or large tray from the kitchen pass or drinks station. Aim at a glass or ticket to collect it. Drag items into balance and press **E**. At the table, drag food and drinks to guests in the overhead view. At the bar, put each glass and its ticket on the same numbered pad or drag the glass to the edge of the screen to walk it out. A glass a guest refuses stays on the tray. Finish a split round within one minute of the first handoff to avoid a split-delivery penalty. Use **Recook** at the heated pass for a replacement, then pick it up and deliver it to the original seat. See [bartending](design/BARTENDER.md) and [kitchen timing](CAREER.md#cook-several-orders-at-once).
+**Drinks and food.** Carry one item by hand or take a small or large tray from the kitchen pass or drinks station. Aim at a glass or ticket to collect it. Drag items into balance and press **E**. At the table, drag food and drinks to guests in the overhead view. At the bar, drag a finished glass to the hand icon to carry it or match it to a ticket on a numbered pad. Drag a bad pour to the sink to start over. Verify ID before serving alcohol. Ring in a drink served ahead of the sale on that guest’s check. A glass a guest refuses stays on the tray. Finish a split round within one minute of the first handoff to avoid a split-delivery penalty. Use **Recook** at the heated pass for a replacement, then pick it up and deliver it to the original seat. See [bartending](design/BARTENDER.md) and [kitchen timing](CAREER.md#cook-several-orders-at-once).
 
 **Service recovery.** Clear dishes, clean spills with the mop bucket and restock stations. Work goes on while you help another station. Claiming a new task can release unfinished work to the crew. Active pans keep cooking.
 

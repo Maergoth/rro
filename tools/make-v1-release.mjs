@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { standaloneGuide } from "./standalone-guide.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const RELEASE = resolve(ROOT, "release");
@@ -107,7 +108,7 @@ try {
   copy(resolve(ROOT, "config/server.v1.json"), resolve(serverRoot, "config/server.v1.json"));
   copy(windowsNode, resolve(serverRoot, "runtime/node.exe"));
   for (const launcher of ["Start RRO Server.vbs", "Stop RRO Server.vbs", "RRO Server Control.hta"]) copy(resolve(ROOT, "launchers/windows-v1", launcher), resolve(serverRoot, launcher));
-  copy(resolve(ROOT, "docs/SERVER_README.md"), resolve(serverRoot, "SERVER_README.md"));
+  write(resolve(serverRoot, "SERVER_README.md"), standaloneGuide("SERVER_README.md"));
   copy(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), resolve(serverRoot, "THIRD_PARTY_NOTICES.md"));
   write(resolve(serverRoot, "package.json"), `${JSON.stringify({ name: "rush-revenue-online-server", version: VERSION, private: true, type: "module", engines: { node: ">=24.0.0" } }, null, 2)}\n`);
   write(resolve(serverRoot, "data/README.txt"), "Persistent rro-v1.sqlite world data is created here. Back up this folder while the server is stopped.\r\n");
@@ -155,7 +156,7 @@ try {
     mkdirSync(gameRoot, { recursive: true });
     copy(gameExe, resolve(gameRoot, "Rush & Revenue Online.exe"));
     for (const launcher of ["Play Rush and Revenue Online.vbs", "Rush and Revenue Launcher.hta"]) copy(resolve(ROOT, "launchers/windows-v1", launcher), resolve(gameRoot, launcher));
-    copy(resolve(ROOT, "docs/GAME_README.md"), resolve(gameRoot, "GAME_README.md"));
+    write(resolve(gameRoot, "GAME_README.md"), standaloneGuide("GAME_README.md"));
     copy(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), resolve(gameRoot, "THIRD_PARTY_NOTICES.md"));
     const gameZip = resolve(RELEASE, `RRO-Game-Client-${VERSION}-windows-x64.zip`);
     zipDirectory(gameParent, gameName, gameZip);
@@ -167,7 +168,7 @@ try {
     mkdirSync(clientRoot, { recursive: true });
     copy(resolve(ROOT, "apps/client-godot"), resolve(clientRoot, "client-source"), clientSourceFilter);
     for (const launcher of ["Play Rush and Revenue Online.vbs", "Rush and Revenue Launcher.hta"]) copy(resolve(ROOT, "launchers/windows-v1", launcher), resolve(clientRoot, launcher));
-    copy(resolve(ROOT, "docs/GAME_README.md"), resolve(clientRoot, "GAME_README.md"));
+    write(resolve(clientRoot, "GAME_README.md"), standaloneGuide("GAME_README.md"));
     write(resolve(clientRoot, "NATIVE_EXPORT_REQUIRED.txt"), "No Godot executable was available in the build environment, so this archive is deliberately labeled source. It is not a fake runtime build. Use Godot 4.4.1+ and the included Windows Desktop export preset, or run the tagged GitHub release workflow.\r\n");
     const clientZip = resolve(RELEASE, `RRO-Godot-Client-Source-${VERSION}.zip`);
     zipDirectory(clientParent, clientName, clientZip);
