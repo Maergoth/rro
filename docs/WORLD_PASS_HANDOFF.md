@@ -4,6 +4,12 @@ The [regional atlas](CITY_GEOGRAPHY.md) and [property guide](CITY_PROPERTY.md) c
 
 See the [native 4K city replay and art review](CITY_FRAME_PLAN.md) and [furnished home plans](HOME_PLANS.md) for the current work.
 
+## December 31 handoff
+
+Start at 6 Takada Station Avenue, walk to 18 Haruno Crossing Way, then reverse the route. Watch the first corner, the sidewalk by apartment doors and the transition from a distant animal to a close stroke. Try leaving midway through the reach. Repeat after rain and at night. For a vehicle check, follow Auto through a sign and a signal before inviting a passenger. See [street life](CITY_GEOGRAPHY.md#street-life) and the [restart handoff](NEXT_PATCH.md#december-31-restart-handoff).
+
+Build the server first, then run `node tools/three/check-street-life.mjs` with Godot available. This uses the current server atlas, including paved parcels missing from older planning exports. It checks geometry, motion, route schedules and traffic rules headlessly. It cannot establish how the first turn feels, how fur catches light, how the mix sounds or how another PC sees a reaction. Earlier GPU captures in this file predate these changes.
+
 ## Vulkan desktop and Tokyo frame pacing
 
 Windows and Linux play use Forward+ on Vulkan. Play selects the runtime automatically. Existing renderer preferences are ignored and removed on the next display save. Keep the quality presets and device feature checks independent of startup. The [standard engine](https://github.com/godotengine/godot/blob/4.4.1-stable/drivers/vulkan/rendering_context_driver_vulkan.cpp#L615-L627) and [NVIDIA build](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/drivers/vulkan/rendering_context_driver_vulkan.cpp#L646-L660) request Vulkan 1.2 with a legacy path for a 1.0 loader. The 5090 reported driver support for 1.4.357. A minimum supported GPU still needs a real hardware test.

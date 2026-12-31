@@ -8,6 +8,8 @@ const People=preload("res://scripts/street_players.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Retirement=preload("res://scripts/worker_retirement.gd")
 const RANGE:float=Routes.RANGE
+const Animal=preload("res://scripts/street_animals.gd")
+const Tumble=preload("res://scripts/street_tumble.gd")
 const INTERVAL:=.1
 const UNSET:=Vector2i(-999,-999)
 
@@ -74,6 +76,13 @@ class Pedestrians extends People:
 		if chosen:queue.push_front(queue.pop_at(chosen))
 
 	func start(g:Dictionary) -> void:
+		var coat:=Animal.variety(g.id)
+		if coat>=0:
+			var pet:=Animal.new()
+			pet.setup(coat)
+			g.node.add_child(pet)
+			g.pet=pet
+			return
 		super.start(g)
 		# Decode the selected outfit in one background task. Installation
 		# and rig attachment still advance one slice per rendered frame.
@@ -107,7 +116,7 @@ class Pedestrians extends People:
 		if queue and not upcoming:
 			var forward:=Vector2.UP.rotated(-street.aim) if check_rear else Vector2.ZERO
 			prioritize(street.player,forward)
-			if job.has("parts") and others.has(queue[0]):
+			if job.has("parts") and others.has(queue[0]) and Animal.variety(queue[0])<0:
 				var parts:=Actor.outfit(others[queue[0]].style)
 				var outfit:=Import.new(parts)
 				outfit.trace=clothing_trace
@@ -121,6 +130,36 @@ class Pedestrians extends People:
 			if forward.distance_squared_to(upcoming.forward)>.35 or street.player.distance_squared_to(upcoming.at)>64.:
 				prioritize(street.player,forward,true)
 		super.animate(dt)
+
+	func advance(g:Dictionary,dt:float,now:float) -> void:
+		var before:Vector2=g.point
+		super.advance(g,dt,now)
+		if not g.has("node"):return
+		var touch:=0.
+		if g.has("reaction"):
+			var r:Dictionary=g.reaction
+			r.elapsed+=dt
+			var t:float=r.elapsed
+			if r.has("fall"):
+				if t<Tumble.END:
+					r.fall.show_pose(g,t)
+					return
+				g.body.pose(0,0.)
+				g.erase("reaction")
+			elif t<1.8:
+				var turn:=smoothstep(0.,.27,t)*(1.-smoothstep(1.32,1.8,t))
+				g.node.rotation.y=lerp_angle(g.node.rotation.y,r.face,turn)
+				if g.has("pet"):
+					touch=t
+					if t>=.33 and t-dt<.33:
+						preload("res://scripts/street_animal_audio.gd").respond(g.pet.head,g.pet.kind<3)
+				else:
+					g.body.pose(0,0.)
+					g.body.react("wave",t-.1)
+			else:g.erase("reaction")
+		if g.has("pet"):
+			g.pet.walk(dt,before.distance_to(g.point),g.pace,touch)
+			g.pet.groom(dt,g.point.distance_to(street.player),touch)
 
 	func foot_surface(point:Vector2,height:float) -> float:
 		# Home walks stop outside on the porch. Use the same terrain
@@ -139,6 +178,17 @@ class Pedestrians extends People:
 		return offset.dot(back)<10. or offset.dot(next_back)<10.
 
 var people:=Pedestrians.new()
+const Birds=preload("res://scripts/street_birds.gd")
+var flock:Birds
+const Stroke=preload("res://scripts/street_pet_hand.gd")
+var hand:Stroke
+var rise:=Vector2.ZERO
+var rise_time:=0.
+var rise_lean:=Vector3.ZERO
+var outbox:Array[Dictionary]=[]
+var seen:={}
+var cooldowns:={}
+var sequence:=0
 var city
 var paths:={}
 var commutes:Array[Dictionary]=[]
@@ -155,6 +205,8 @@ var visible:Array[Vector2]=[]
 func setup(control) -> void:
 	city=control
 	city.add_child(people)
+	flock=Birds.new()
+	city.district.add_child(flock)
 	people.watch_frontage(city)
 	people.tree_exiting.connect(cancel_visits,CONNECT_ONE_SHOT)
 
@@ -166,7 +218,123 @@ func sync(data:Dictionary) -> void:
 	if not data.has("serverTime"):return
 	var stamp:=float(data.serverTime)*.001
 	clock=stamp if absf(stamp-clock)>.75 else lerpf(clock,stamp,.15)
+	for entry:Dictionary in data.get("players",[]):
+		for event:Dictionary in entry.get("streetEvents",[]):
+			var token:=str(entry.id)+"/"+str(event.at)+"/"+str(event.seq)
+			if seen.has(token):continue
+			var g:Dictionary=people.others.get(event.walker,{})
+			if not g or not (g.has("body") or g.has("pet")):continue
+			if g.point.distance_squared_to(Vector2(event.x,event.z))>16.:continue
+			seen[token]=clock+5.
+			react(g,event,maxf(0.,stamp-float(event.at)*.001))
+	for event:Dictionary in data.get("streetAck",[]):
+		for sent in outbox:
+			if sent.seq==event.seq:
+				if event.get("cost",0.)>0.:city.tell("Pedestrian hit   ·   −%d mental health"%event.cost)
+				outbox.erase(sent)
+				break
 	if data.has("clock"):local_offset=Residents.local_time(data.clock,stamp)-stamp
+
+func attach(report:Dictionary) -> void:
+	if outbox:report.streetEvents=outbox.duplicate()
+
+func react(g:Dictionary,event:Dictionary,age:=0.) -> void:
+	var towards:=Vector2(event.dx,event.dz)
+	if event.speed>0.:
+		if not g.has("body") or age>=Tumble.END or cooldowns.has(g.id):return
+		var tumble:=Tumble.new()
+		tumble.launch(g,towards,event.speed,city.district.ground)
+		g.reaction={"elapsed":age,"fall":tumble}
+		cooldowns[g.id]=clock+4.
+	elif not g.has("reaction") and age<1.8:
+		g.reaction={"elapsed":age,"face":atan2(towards.x,towards.y)}
+
+func send(g:Dictionary,towards:Vector2,speed:=0.) -> void:
+	sequence+=1
+	var event:={"seq":sequence,"walker":g.id,"x":g.point.x,"z":g.point.y,
+		"dx":towards.x,"dz":towards.y,"speed":speed}
+	react(g,event)
+	if outbox.size()<8:outbox.append(event)
+	city.elapsed=city.REPORT
+
+func target() -> Dictionary:
+	var best:={}
+	var score:=INF
+	for g:Dictionary in people.others.values():
+		var pet:=g.has("pet")
+		if not pet and not g.has("body") or g.has("reaction"):continue
+		var d:Vector2=g.point-city.player
+		if d.length_squared()>(1.69 if pet else 8.41):continue
+		var delta:Vector3=g.node.position-city.camera.position
+		delta.y+=g.pet.head_height() if pet else 1.26
+		var ray:Vector3=-city.camera.basis.z
+		var miss:=delta.cross(ray).length()
+		if ray.dot(delta)<.05 or miss>(.44 if pet else .56) or miss>=score:continue
+		if absf(g.height-city.district.gallery)>.66:continue
+		var valid:=true
+		for i in range(1,ceili(d.length()/.1)):
+			var sample:Vector2=city.player+d.normalized()*(i*.1)
+			if not city.district.clear_at(sample,sample,.06) or vehicle_blocks(sample):
+				valid=false
+				break
+		if valid:
+			score=miss
+			best=g
+	return best
+
+func greet() -> bool:
+	var g:=target()
+	if not g:return false
+	send(g,g.point.direction_to(city.player))
+	if g.has("pet"):
+		end_stroke()
+		hand=Stroke.new()
+		city.district.add_child(hand)
+		hand.reach(g.pet,city.game.bootstrap.character,city.player)
+		city.tell(Animal.NAMES[g.pet.kind]+"   ·   "+("Purrs" if g.pet.kind<3 else "Wags its tail"),1.8)
+	return true
+
+func pet_camera() -> void:
+	if hand:
+		if hand.update_view(city):return
+		end_stroke()
+	if rise_time>0.:
+		# Ease back to eye height on a turn, a lost target or a step
+		# away. Release the forward lean at the same rate as the crouch.
+		# The player's position and yaw stay under their control.
+		var blend:=smoothstep(0.,.28,rise_time)
+		city.camera.position+=(rise_lean-Vector3.UP*rise.x)*blend
+		city.camera.rotation.x+=rise.y*blend
+
+func end_stroke() -> void:
+	if not is_instance_valid(hand):return
+	if is_instance_valid(hand.pet):hand.pet.fur.press(Vector3.ZERO,0.)
+	rise=Vector2(hand.lowered,hand.pitch)
+	rise_lean=hand.lean
+	rise_time=.28
+	hand.hide()
+	hand.queue_free()
+	hand=null
+
+func greeting() -> String:
+	var g:=target()
+	if not g:return ""
+	return "E    Pet "+Animal.NAMES[g.pet.kind].to_lower() if g.has("pet") else "E    Wave hello"
+
+# Sweep the leading bumper (rear when reversing) from last to current
+# position. Never turn a stationary overlap or a different floor into a hit.
+static func contact(from:Vector2,to:Vector2,heading:Vector2,size:Vector2,p:Vector2) -> bool:
+	var distance:=(to-from).dot(heading)
+	if distance<=.00001:return false
+	var along:=(p-from).dot(heading)-size.x*.5
+	return along>=-.24 and along<=distance+.24 and absf((p-from).cross(heading))<=size.y*.5+.17
+
+func bumper(from:Vector2,car) -> void:
+	if absf(car.speed)<2. or from==car.center:return
+	var heading:Vector2=car.direction()*signf(car.speed)
+	for g:Dictionary in people.others.values():
+		if not g.has("body") or cooldowns.has(g.id) or absf(g.height-car.position.y)>1.:continue
+		if contact(from,car.center,heading,car.size,g.point):send(g,heading,absf(car.speed))
 
 func obstacles() -> Array[Vector2]:
 	return visible
@@ -338,7 +506,8 @@ func update(record:Dictionary,rows:Array,span:float) -> void:
 	if near_door and not street.trip.room.layout.has("site"):street.dining.lobby.hold=.42
 	var indoors:bool=street.plan.restaurant_bounds.has_point(p)
 	var blocked:bool=not indoors and not near_door and not street.clear_at(p,p,.25)
-	if waiting(location) or blocked or vehicle_blocks(p) or (not worker and following(record.id,p,location.yaw,span)):
+	var reacting:bool=people.others.get(record.id,{}).has("reaction")
+	if reacting or waiting(location) or blocked or vehicle_blocks(p) or (not worker and following(record.id,p,location.yaw,span)):
 		record.delay+=span
 		if not people.others.has(record.id):return
 		location=at_time(record,seconds)
@@ -356,8 +525,17 @@ func update(record:Dictionary,rows:Array,span:float) -> void:
 
 func step(dt:float) -> void:
 	clock+=dt
+	if flock:flock.fly(clock,city.player,city.district.gallery,city.district)
+	if rise_time>0.:rise_time=maxf(0.,rise_time-dt)
+	if hand:
+		hand.time+=dt
+		if hand.time>=1.8 or city.blocked() or city.driving() or city.ride.driver_id or city.furniture.active():
+			end_stroke()
 	next-=dt
 	if next<=0.:
+		for cache in [seen,cooldowns]:
+			for key in cache.keys():
+				if cache[key]<=clock:cache.erase(key)
 		var span:=INTERVAL-next
 		next=INTERVAL
 		destinations()

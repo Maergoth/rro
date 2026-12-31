@@ -77,6 +77,16 @@ The table compares survey `8266ca10939d42c4` with this one. Each occupied addres
 The survey camera samples a furnished walk-up near working restaurants to keep captures repeatable. Players select a home by address. A new character starts at the selected home. A returning character resumes at the saved location when available.
 
 
+## Street life
+
+Crowds follow household visits and commutes. A mapped apartment tower of nine or more storeys can contribute a second household. Dense pages can schedule up to 16 errands. A deterministic draw replaces about one in 31 local visits with a cat or dog. Commuters keep their routes. A returning animal keeps its coat. Small flocks cross above nearby roofs at intervals.
+
+Approach on foot and aim at a pedestrian or animal. Press **E** when the greeting or pet prompt appears. Look away or walk away to break off a stroke. The six coats are ginger tabby, tuxedo, Siamese, Shiba, beagle and sheepdog. Close up, the fur bends with motion, wind and touch. The game prepares its geometry in the background within 18 metres and stops simulating the coat beyond 10.5 metres.
+
+Waves, strokes and pedestrian falls use brief events in the existing presence reports. A nearby client plays the reaction if the same walker is loaded close to the reported location. The reaching hand belongs to the local view. A moving vehicle can knock a pedestrian down with either bumper. The world checks the driver's movement and contact location, ignores duplicate reports and applies any Mental Health cost to the driver. Pedestrians get back up and resume their routes. The world does not simulate individual hairs, birds or limbs.
+
+Look for utility cables, service boxes, pipes, grates and hydrants along the street. Local traffic and Auto share the junction rules. Recent rain leaves water in low spots on the road. The region samples up to 55 minutes of weather history in three-minute increments, so reconnecting after a shower keeps the same drying conditions.
+
 ## Phone Maps and driving directions
 
 Open Maps with **M** on the street. Search for a business or an address, tap a marker or right-click a dry spot to drop a pin. The phone previews the route before it starts. Indoor Maps can save the same destination for when you step outside. While driving, the corner map turns with the car and the scroll wheel changes its scale. Open Maps again to end the route. Directions continue on foot when you get out. A listing takes you to its roadside sign for a tour or purchase.

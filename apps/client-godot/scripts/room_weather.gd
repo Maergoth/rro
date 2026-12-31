@@ -55,6 +55,8 @@ func setup(env:Environment) -> void:
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
 	_sample({})
 
+var standing_water:=0.
+
 func _sample(service:Dictionary,local_hour:float=-1.) -> void:
 	var local:String=service.get("localTime","12:00")
 	var hour:=float(local.get_slice(":",0))+float(local.get_slice(":",1))/60. if local.contains(":") else 12.
@@ -64,6 +66,7 @@ func _sample(service:Dictionary,local_hour:float=-1.) -> void:
 	var setting:=float(forecast.get("sunset",18.))
 	cloud=clampf(float(forecast.get("cloud",0.)),0.,1.)
 	rain=clampf(float(forecast.get("rain",0.)),0.,1.)
+	standing_water=clampf(float(forecast.get("standingWater",rain)),rain,1.)
 	var phase:=clampf((hour-rise)/maxf(1.,setting-rise),0.,1.)
 	var arc:=phase*PI
 	if hour<rise or hour>setting:

@@ -3,13 +3,14 @@ extends RefCounted
 ## and its light share one position and retire with the surrounding block.
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 # Outside a 2.64 m parking bay, inside the nearer walking lane at 7.85 m.
-# Both bases also clear vehicles saved at the previous 5.8 m curb offset.
-const OFFSET:=7.25
+# Allow for the diagonal of the collision square at a skew crossing.
+# Even the wide planter clears the outer edge of the bay at 6.72 m.
+const OFFSET:=7.18
 const SIZE:=640
 const PITCH:=1.25
 const HALF:=SIZE*PITCH*.5
 const FOOT:=.32
-const TREE_OFFSET:=7.26
+const TREE_OFFSET:=OFFSET
 const Grove=preload("res://scripts/street_grove.gd")
 const IRON:="283749"+Tag.METAL
 const COLLAR:="ad8051"+Tag.BRUSHED
@@ -39,7 +40,7 @@ static func clear(survey,p:Vector2,edge:int) -> bool:
 				if p.distance_to(q)<absf(profile.x)+.54:return false
 	return true
 
-static func layout(survey,bounds:Rect2,trees:Array=[],plant:=false) -> Array[Vector4]:
+static func layout(survey,bounds:Rect2,trees:Array=[],plant:=false,services:Variant=null) -> Array[Vector4]:
 	var posts:Array[Vector4]=[]
 	if not survey or not survey.edges:return posts
 	var reach:=bounds.size.length()*.5+TREE_OFFSET
@@ -73,6 +74,25 @@ static func layout(survey,bounds:Rect2,trees:Array=[],plant:=false) -> Array[Vec
 				var p:Vector2=a+along*distance+axis*OFFSET
 				if bounds.has_point(p) and clear(survey,p,id):
 					posts.append(Vector4(p.x,p.y,-axis.x,-axis.y))
+					if services==null:continue
+					# Hydrants occupy a clear spot in the existing fixture strip.
+					var hydrant:=p+along*1.32
+					if hash([id,i,side])%7==0 and bounds.has_point(hydrant) and minf(absf(distance+1.32-marks.z),absf(distance+1.32-marks.w))>2.4 and clear(survey,hydrant,id):
+						services.append({"p":hydrant,"dir":along,"hydrant":true})
+					# Suspend wires only between two real supports on the
+					# same kerb. Recheck the far end even across page seams.
+					if side<0. and (plant or id%3==1):
+						for signum:float in [-1.,1.]:
+							var next:=distance+step*signum
+							if next<0. or next>=length or minf(absf(next-marks.z),absf(next-marks.w))<2.55:continue
+							var q:=a+along*next+axis*OFFSET
+							if not clear(survey,q,id):continue
+							if signum<0.:
+								services.append({"p":p,"dir":along,"mast":true})
+							else:
+								services.append({"p":p,"dir":along,"wire":q})
+								if i==0 or minf(absf(distance-step-marks.z),absf(distance-step-marks.w))<2.55 or not clear(survey,a+along*(distance-step)+axis*OFFSET,id):
+									services.append({"p":p,"dir":along,"mast":true})
 	return posts
 
 # Ginkgos are trained above head height. Their fan opens parallel to the
@@ -136,6 +156,48 @@ static func part(block,frame:Basis,p:Vector2,y:float,w:float,h:float,d:float,swa
 
 # Bake a soft footprint with the same worker as indirect light. The ground
 # reads only the alpha channel. Neighbouring pools blend at their edges.
+static func utility(block,ground,item:Dictionary) -> void:
+	var p:Vector2=item.p
+	var y:float=ground.height_at(p)
+	var along:Vector2=item.dir
+	var out:=along.orthogonal()
+	var frame:=Basis(Vector3.UP,-along.angle())
+	if item.has("hydrant"):
+		var red:="bf4531"+Tag.ENAMEL
+		var brass:="d09a54"+Tag.BRUSHED
+		for angle in [0.,PI*.25]:
+			var axis:=frame*Basis(Vector3.UP,angle)
+			part(block,axis,p,y+.058,.266,.155,.266,IRON)
+			part(block,axis,p,y+.41,.193,.71,.193,red)
+			part(block,axis,p,y+.69,.231,.08,.231,brass)
+			part(block,axis,p,y+.794,.139,.072,.139,red)
+		for s:float in [-1.,1.]:
+			part(block,frame,p+along*s*.122,y+.49,.142,.114,.143,red)
+			part(block,frame,p+along*s*.196,y+.49,.037,.138,.144,brass)
+			part(block,frame,p+along*s*.222,y+.49,.028,.062,.062,IRON)
+		part(block,frame,p,y+.841,.059,.072,.059,brass)
+		return
+	if item.has("mast"):
+		part(block,frame,p,y+6.35,.116,2.44,.116,"62656b"+Tag.METAL)
+		part(block,frame,p,y+7.21,.114,.12,1.21,IRON)
+		part(block,frame,p+out*.143,y+6.18,.28,.59,.27,"858784"+Tag.BRUSHED)
+		for offset:float in [-.42,0.,.42]:
+			part(block,frame,p+out*offset,y+7.35,.095,.198,.093,"abbbba"+Tag.TILE)
+			part(block,frame,p+out*offset,y+7.45,.082,.055,.086,IRON)
+		return
+	var q:Vector2=item.wire
+	var end_y:float=ground.height_at(q)
+	for offset:float in [-.42,0.,.42]:
+		var from:=Vector3(p.x,y+7.45,p.y)+Vector3(out.x,0.,out.y)*offset
+		var to:=Vector3(q.x,end_y+7.45,q.y)+Vector3(out.x,0.,out.y)*offset
+		var a:=from
+		for i in range(1,7):
+			var t:float=i/6.
+			var b:Vector3=from.lerp(to,t)-Vector3.UP*(t*(1.-t)*(2.47+offset))
+			var axis:=Basis.looking_at(b-a)*Basis.from_scale(Vector3(.024,.024,a.distance_to(b)+.012))
+			block._boxes.append([Transform3D(axis,(a+b)*.5),"28323c"])
+			a=b
+
 static func stamp() -> Image:
 	var cookie:=Image.create(15,15,false,Image.FORMAT_LA8)
 	for z in 15:

@@ -12,6 +12,9 @@ var ack:=0
 const Seat=preload("res://scripts/city_trial_seat.gd")
 const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
 var fitting:Fitting
+var preview:=""
+var focus_time:=0.
+var looking_away:=0.
 var seat:Seat
 var stopped:=false
 
@@ -31,6 +34,7 @@ class Fitting:
 
 	func _init(city,who:String,other:Dictionary) -> void:
 		driver=who
+		look=other.duplicate(true)
 		parts.append(Seat.Cockpit.parts_for(Seat.Cockpit.visible_outfit(other,false),false))
 		parts.append(Seat.Cockpit.parts_for(Seat.Cockpit.visible_outfit(city.game.bootstrap.character,true),true))
 		imports=Outfit.new(parts[0]+parts[1])
@@ -96,15 +100,41 @@ class Fitting:
 
 func cancel_fitting() -> void:
 	fitting=null
+	preview=""
+	focus_time=0.
+	looking_away=0.
+
+# Use the same reticle hit as the invitation hint. Only the two outfits
+# are read ahead. No second cabin, seat reservation or network traffic.
+func anticipate(city,who:String,dt:float) -> void:
+	if (fitting and not preview) or waiting or queued or request or driver_id:return
+	if not who:
+		if preview:
+			looking_away+=dt
+			if looking_away>.55:cancel_fitting()
+		return
+	if who!=preview:
+		cancel_fitting()
+		preview=who
+	looking_away=0.
+	focus_time+=minf(dt,.08)
+	if fitting or focus_time<.18:return
+	var g:Dictionary=city.peers.others.get(who,{})
+	if g.has("appearance"):fitting=Fitting.new(city,who,g.appearance)
 
 func prepare_step(city) -> void:
 	var g:Dictionary=city.peers.others.get(fitting.driver,{})
 	if driver_id:return
+	if preview and (city.blocked(false) or city.driving() or city.furniture.active() or g.get("appearance")!=fitting.look):
+		cancel_fitting()
+		return
 	if g.get("mode")!="car" or not g.get("stopped") or not is_instance_valid(g.get("model")) \
 			or city.player.distance_squared_to(g.point)>36. or (fitting.prepared and not fitting.matches(g)):
 		cancel_fitting()
 		return
-	fitting.stage(city,g)
+	if preview:
+		if looking_away<=.05 and fitting.index<fitting.parts.size():fitting.advance(city.vehicle_renderer)
+	else:fitting.stage(city,g)
 
 func target(city) -> String:
 	if waiting or request or companion or city.driving() or city.furniture.active() or city.stops.refuel.busy_hands():return ""
@@ -125,6 +155,8 @@ func interact(city) -> bool:
 	# Only the two invited outfits need decoding. The scene still fits
 	# the latest driver and passenger at acceptance, even if interrupted.
 	var other:Dictionary=city.peers.others.get(driver,{})
+	if fitting and (fitting.driver!=driver or other.get("appearance")!=fitting.look):cancel_fitting()
+	preview=""
 	if other.has("appearance") and not fitting:
 		fitting=Fitting.new(city,driver,other.appearance)
 	return true
@@ -154,7 +186,7 @@ func sync(city,data:Dictionary) -> void:
 	applicant=state.get("name","") if request else ""
 	companion=state.get("name","") if state.has("driver") else ""
 	driver_id=state.driverId if state.get("driver",true)==false else ""
-	if fitting and not waiting and not queued and not driver_id:cancel_fitting()
+	if fitting and not preview and not waiting and not queued and not driver_id:cancel_fitting()
 	if seat and not data.has("rideExit") and (not driver_id or seat.peer.get("id")!=driver_id):
 		seat.leave()
 		seat=null
@@ -222,7 +254,7 @@ func follow(city,dt:float) -> void:
 	city.district.tick(city.player,minf(dt,.1),city.camera)
 	city.update_hud(dt)
 
-func hint(city) -> String:
+func hint(city,dt:=0.) -> String:
 	if applicant:return applicant+" wants a ride    ·    Y   Accept     N   Decline"
 	if waiting:return Bindings.hint("Waiting for driver    ·    E    Cancel request")
 	if driver_id:
@@ -231,5 +263,7 @@ func hint(city) -> String:
 			if cab.focus=="door1":return Bindings.hint("E    Get out") if stopped else "Wait for the driver to stop."
 			if cab.hint:return cab.hint
 		return "Riding with "+companion+(Bindings.hint("    ·    E    Get out") if stopped else "    ·    Wait for a stop")
-	if target(city):return Bindings.hint("E    Ask for a ride")
+	var who:=target(city)
+	if dt>0.:anticipate(city,who if not city.blocked(false) else "",dt)
+	if who:return Bindings.hint("E    Ask for a ride")
 	return ""

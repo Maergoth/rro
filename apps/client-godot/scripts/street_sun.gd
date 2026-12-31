@@ -213,6 +213,7 @@ func set_weather(material:ShaderMaterial,distant:=false) -> void:
 	if not distant:
 		material.set_shader_parameter("bounce_quality",last_lighting)
 		material.set_shader_parameter("rain_amount",weather.rain)
+		material.set_shader_parameter("standing_water",weather.standing_water)
 		material.set_shader_parameter("sun_maps",key.shadow_enabled)
 		material.set_shader_parameter("sun_reach",Vector2(key.directional_shadow_fade_start,1.)*key.directional_shadow_max_distance)
 

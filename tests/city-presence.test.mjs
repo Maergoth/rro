@@ -432,6 +432,42 @@ test("diners occupy real public bays and curb space, stay put across views and r
 });
 
 
+test("only a moving driver loses mental health once per pedestrian, with reactions visible nearby",t=>{
+  const w=world(t,true);
+  w.car(w.a);
+  const car=w.start(w.a).vehicle;
+  w.start(w.b);
+  w.board(car);
+  w.tick(40000);
+  w.call(w.b,{...exit(car),x:car.x+8});
+  const dx=-Math.sin(car.yaw),dz=-Math.cos(car.yaw);
+  const event={walker:"porch/visit",seq:1,dx,dz,x:car.x+dx*2,z:car.z+dz*2,speed:9};
+  const read=()=>w.db.prepare("SELECT body,focus FROM character_vitals WHERE character_id=?").get(w.a);
+  const before=read();
+  const drive={...driving(car),x:car.x+dx,z:car.z+dz,speed:9,streetEvents:[event]};
+  w.tick(200);
+  assert.equal(w.call(w.a,drive).streetAck[0].cost,7);
+  assert.equal(read().focus,(before?.focus??100)-7);
+  assert.equal(read().body,before?.body??100);
+  const again=w.call(w.a,drive);
+  assert.equal(again.streetAck[0].cost,7);
+  const other=w.call(w.b,{...exit(car),x:car.x+8,streetEvents:[event]});
+  assert.equal(other.streetAck[0].cost,0);
+  assert.equal(other.players.find(p=>p.id===w.a).streetEvents.length,1);
+  w.tick(250);
+  const more=w.call(w.a,{...drive,x:car.x+dx*2,z:car.z+dz*2,streetEvents:[
+    {...event,seq:2},{...event,seq:3,x:car.x+50,walker:"distant"},{...event,seq:4,speed:99,walker:"fast"}]});
+  assert.deepEqual(more.streetAck.map(a=>a.cost),[0,0,0]);
+  assert.equal(read().focus,(before?.focus??100)-7);
+  w.tick(3200);
+  const viewer={...exit(car),x:car.x+8};
+  const wave={...event,seq:2,x:viewer.x-1,z:viewer.z,speed:0};
+  assert.equal(w.call(w.b,{...viewer,streetEvents:[wave]}).players.find(p=>p.id===w.a).streetEvents,undefined);
+  assert.equal(w.call(w.a,{...drive,streetEvents:[]}).players.find(p=>p.id===w.b).streetEvents[0].speed,0);
+  w.reopen();
+  assert.equal(read().focus,(before?.focus??100)-7);
+});
+
 test("regional impacts and verified open water recover the driver and owned car exactly once",t=>{
   const w=world(t,true);
   w.car(w.a);

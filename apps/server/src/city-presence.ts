@@ -1,3 +1,4 @@
+import {encounters,visibleEvents,type Activity} from "./street-encounters.js";
 import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {transaction} from "./database.js";
@@ -67,6 +68,7 @@ type Car=Position&{id:string,vehicle:string,paintSeed:number,damage:number};
 type Entry=Pose&{
   session:string,journey:string|undefined,regionId:string,revision:string,at:number,credit:number,checkpoint:number,
   name:string,look:ReturnType<typeof characterLook>,mode:"foot"|"car"|"passenger",vehicle:string,
+  street?:Activity,
   pickup?:Pose,landing?:{reason:string;at:number},
   delivery?:Position&{token:string,vehicle:string},
   paintSeed:number,damage:number,speed:number,reported:boolean,visiting?:boolean,
@@ -160,7 +162,8 @@ function nearby(db:Database,id:string,city:City,p:Entry){
         lane:Math.sign(car.x-site.x),connected:!!q.connected,trigger:!!q.trigger});
     }
     const activity=p.visiting&&q.homePose?visibleHomePose(db,id,other,q.homePose,p.at):undefined;
-    players.push({id:other,x,y,z,yaw,mode,name,look,vehicle,paintSeed,damage,speed,ageMs,forecourt,
+    const streetEvents=visibleEvents(q.street,p.at);
+    players.push({...(streetEvents?.length?{streetEvents}:{}),id:other,x,y,z,yaw,mode,name,look,vehicle,paintSeed,damage,speed,ageMs,forecourt,
       ...(mode==="car"&&!q.trial&&Math.abs(speed)<=.05?
         (citySeat(db,other,p.at)?{occupied:true}:{stopped:true}):{}),
       ...(q.trial?{display:{shop:q.trial.shop,bay:q.trial.bay}}:{}),
@@ -774,5 +777,7 @@ export function cityPresence(db:Database,id:string,session:string,data:Input,now
     cityConsent(db,id,session,city.region,data.ride,now);
   }
   if(p.mode==="car")driverReport(db,id,p);
-  return nearby(db,id,city,p);
+  const streetAck=encounters(db,id,prior,p,data.streetEvents);
+  const reply=nearby(db,id,city,p);
+  return streetAck?{...reply,streetAck}:reply;
 }

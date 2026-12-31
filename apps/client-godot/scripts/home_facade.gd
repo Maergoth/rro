@@ -400,6 +400,10 @@ func finish_shell(roof:String,covered:bool,door_x:float) -> void:
 	kit.pivot=Transform3D.IDENTITY
 
 func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pitch:=0.) -> void:
+	# Only wall panels get the siding grain. Preserve the authored colours
+	# and material codes of trim, glass and the separate interior lining.
+	if tint==wall and kit.address.get("cityLot",false) and not custom(kit.address):
+		tint.a8=205
 	kit.part("box",x,y,z,w,h,d,tint,roll,pitch)
 
 func inside(level:Dictionary,steps:Rect2i,upper:bool,above:bool) -> void:

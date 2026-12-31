@@ -6,6 +6,7 @@ uniform int bounce_quality=0;
 uniform bool district_sun=false;
 uniform float sun_power=1.;
 uniform float rain_amount=0.;
+uniform float standing_water=0.;
 uniform bool sun_maps=false;
 uniform vec2 sun_reach=vec2(0.,1.);
 

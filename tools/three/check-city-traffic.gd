@@ -224,6 +224,101 @@ func inspect_vehicle(flow:Traffic) -> void:
 	check(cars.all(func(n):return not is_instance_valid(n)),"Retired traffic retained")
 	check(not process_frame.is_connected(flow.city.district._drain_visuals),"Idle street cleanup still active")
 
+func check_neighbours(flow:Traffic) -> void:
+	const Crowd=preload("res://scripts/city_walkers.gd")
+	var sites:={}
+	var pages:={}
+	for lot:Dictionary in flow.city.district.project.ordinary:
+		if lot.model=="plot":continue
+		var page:=Survey.tile_at(Vector2(lot.x,lot.z))
+		if not pages.has(page):pages[page]=[]
+		pages[page].append(lot)
+		if lot.get("address") in ["18 Haruno Crossing Way","6 Takada Station Avenue"]:
+			sites[lot.address]=Survey.Survey.home_walk(lot)
+	check(sites.size()==2,"Tokyo walk lost a reference address")
+	for address:String in sites:
+		var at:Vector2=sites[address]
+		var planner:=Crowd.Visits.new()
+		planner.tile=Survey.tile_at(at)
+		planner.survey=flow.survey
+		for z in range(-1,2):
+			for x in range(-1,2):
+				var page:Vector2i=planner.tile+Vector2i(x,z)
+				if pages.has(page):planner.homes.append(pages[page])
+		planner.run()
+		var minimum:=1000
+		var total:=0
+		for t in 24:
+			var count:=0
+			for trip:Dictionary in planner.paths.values():
+				var loc:=Crowd.at_time(trip,STAMP*.001+t*5.)
+				if at.distance_squared_to(loc.point)<60.*60. and Crowd.Animal.variety(trip.id)<0:count+=1
+			minimum=mini(minimum,count)
+			total+=count
+		print(address," real local paths ",planner.paths.size()," scheduled within 60 m minimum ",minimum," mean ",snappedf(total/24.,.1))
+		check(minimum>0,"Empty reference walk at "+address)
+
+func check_fittings(flow:Traffic) -> void:
+	var layers=preload("res://scripts/city_block_interiors.gd")
+	var junction=Traffic.Junction
+	var checked_signals:={}
+	var centers:={}
+	var stops:=0
+	var signals:=0
+	var hydrants:=0
+	var spans:=[]
+	var poles:={}
+	var street=flow.city.district
+	var block={"_boxes":[]}
+	# Check both edges of the page seams, including sleeves and
+	# neighbouring spans whose far pole belongs to the next page.
+	var start:Vector2i=Survey.tile_at(flow.city.player)
+	for x in range(-3,4):
+		for z in range(-3,4):
+			var bounds:=Rect2(Vector2(start+Vector2i(x,z))*160.,Vector2(160.,160.))
+			var f:Dictionary=layers.fixtures(street,bounds)
+			for post:Vector4 in f.posts:
+				centers[Vector2(post.x,post.y)]=true
+			for item:Dictionary in f.services:
+				var p:Vector2=item.p
+				check(bounds.has_point(p),"Fixture owned by wrong page")
+				if item.has("group"):
+					if item.group==junction.STOP:stops+=1
+					else:
+						signals+=1
+						if not checked_signals.has(item.center):
+							checked_signals[item.center]=true
+							var pairs:=[0,0]
+							for approach_id:int in flow.survey.edges_near(item.center,1.):
+								var link:Array=flow.survey.edges[approach_id]
+								for end in 2:
+									if flow.survey.nodes[link[end]]!=item.center:continue
+									var other:=Traffic.Junction.approach(flow.survey,approach_id,end,flow.side)
+									if other and other.group<2:pairs[other.group]+=1
+							check(pairs==[2,2],"Incomplete signal at "+str(item.center))
+					check(item.dir.dot(item.center-p)>9.,"Reversed stop assembly")
+					junction.build(block,item,0.,true)
+				else:
+					if item.has("wire"):spans.append(item)
+					elif item.has("mast"):poles[p]=true
+					else:hydrants+=1
+					layers.Lanterns.utility(block,street.ground,item)
+				if item.has("group") or item.has("hydrant"):
+					check(f.solids.any(func(r):return r.has_point(p)),"Guard missing at post")
+	for item:Dictionary in spans:
+		check(poles.has(item.p) and centers.has(item.p),"Wire has no launch mast")
+		if Rect2(Vector2(start-Vector2i(3,3))*160.,Vector2(1120.,1120.)).has_point(item.wire):
+			check(poles.keys().any(func(p):return p.distance_to(item.wire)<.01),"Wire has no end mast")
+	for box in block._boxes:
+		check(box[0].is_finite() and box[0].basis.determinant()>0.,"Invalid street prop transform")
+	print("Tokyo street fixtures, signals ",signals," stops ",stops," hydrants ",hydrants," spans ",spans.size())
+	check(signals>0 and stops>0 and hydrants>0 and spans.size()>0,"Missing street services")
+	for t in 160:
+		check(junction.phase(t*.1,0)!=junction.GREEN or junction.phase(t*.1,1)!=junction.GREEN,"Conflicting greens")
+	var hold:={}
+	check(junction.must_wait(junction.STOP,1.,.1,0.,hold) and not junction.must_wait(junction.STOP,1.9,.1,0.,hold),"Stop dwell")
+	check(junction.must_wait(0,8.,2.,1.,{}) and not junction.must_wait(0,1.,2.,1.,{}),"Red released or green stopped")
+
 func check_auto(flow:Traffic) -> void:
 	var city=flow.city
 	var district=city.district
@@ -253,6 +348,19 @@ func check_auto(flow:Traffic) -> void:
 		var pilot:=preload("res://scripts/city_autodrive.gd").new()
 		if not pilot.plan(city,{"x":destination.x,"z":destination.y}):continue
 		if absf((pilot.points[-1]-a).dot(shoulder)-Survey.Survey.BAY_OFFSET)>.01:continue
+		if not driven:
+			var light:=preload("res://scripts/city_autodrive.gd").new()
+			light.flow=flow
+			light.points=PackedVector2Array([car.center,car.center+axis*45.])
+			light.controls[1]={"group":0,"line":18.,"center":car.center+axis*18.27}
+			var previous_time:=flow.time
+			for frame in 400:
+				flow.time=8.+frame/60.
+				var stop:=light.advance(car,1./60.)
+				check(stop.z==1. and stop.y==0. and not light.finish,"Auto released early or timed out at red")
+			flow.time=16.1
+			check(light.advance(car,1./60.).y<0. and not light.controls,"Auto failed to pull away on green")
+			flow.time=previous_time
 		# Move a renter in after the route was chosen. Only this side of
 		# the road should be lost, and a new plan must find another spot.
 		var bay:Vector2=pilot.points[-1]
@@ -316,6 +424,10 @@ func run() -> void:
 		{"model":"house","x":161,"z":161},{"model":"studio","x":1,"z":1}]})
 	check(weights[Vector2i(1,1)]==4 and weights[Vector2i(0,0)]==3 and weights.size()==7,"Traffic should follow households and skip vacant lots")
 	var directory:=ProjectSettings.globalize_path("res://").path_join("../../run/city-elevation/proposals/")
+	# The planning exports predate urban paving. For street fittings use
+	# the active server atlas with the same road graph in a private folder.
+	var atlas:=OS.get_environment("RRO_TRAFFIC_ATLAS")
+	if atlas:directory=atlas+"/"
 	var files:=DirAccess.get_files_at(directory)
 	var surveys:=0
 	for name in files:
@@ -329,6 +441,9 @@ func run() -> void:
 		inspect(flow,project)
 		if project.region=="us-gulf-coast":await inspect_vehicle(flow)
 		if project.region=="jp-kanto":
+			if atlas:
+				check_neighbours(flow)
+				check_fittings(flow)
 			check_city_queues(flow)
 			check_districts(flow)
 			check_auto(flow)

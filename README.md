@@ -1,6 +1,6 @@
 # Rush & Revenue Online
 
-**Windows playtest** · [Client launcher](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) · [Server control panel](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) · [All releases](https://github.com/Maergoth/rro/releases)
+**Windows playtest** · [Client launcher](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Client.exe) · [Server control panel](https://github.com/Maergoth/rro/releases/download/playtest-52886699490-1/RRO-Server.exe) · [All releases](https://github.com/Maergoth/rro/releases)
 
 Players can reopen their launcher to update and play. Hold **Shift** while opening it for settings and **Full file scan**. Both apps fetch the newest complete Windows release. Hosts control when to restart a running world through the server panel.
 
@@ -38,7 +38,9 @@ Run `node tools/menu/serve.mjs` and open [the local menu book](http://127.0.0.1:
 
 After saving a new character, choose a vehicle at Motor Row, then a home on the map. Select family housing, rent, buy or build on a lot. Shop through the newspaper, a computer or a purchased phone. Returning characters resume from their saved location when it is accessible. Their parked vehicle has its own saved position.
 
-Leave home on foot and get into your car or onto your bike to open **Where to?** Choose **Manual** or **Automatic** for a trip, or drive freely without a destination. At a house, walk to a door and press **E** to enter. Press **M** for the map and right-click for a custom stop. Equipped cars have navigation. A phone can use the dashboard mount. Click an occupied, stopped car to ask for a ride. Passengers can use the map and phone while moving.
+Walk up to your vehicle and press **E**. Drive freely or press **M** to pick a destination. A built-in navigation display also supports **F** for Auto. Press **F** again, steer or brake to take over. Face another player’s stopped car and press **E** to ask for a ride. The driver answers with **Y** or **N**. On foot, use **Utilities → Tow** on your phone to send your car to the nearest Relay or to your home. The tow moves the car and leaves you where you are.
+
+**On develop after 46.1** you can face a pedestrian and press **E** to wave. If you spot a cat or dog, step close, look down and press **E** when the pet prompt appears. Watch for crosswalks, signals and stop signs when driving. Hitting a pedestrian costs Mental Health.
 
 The street shows nearby players in your block and its eight neighbors. A change to your home invitations or keys refreshes the map and destination list with the next successful street update. Choose a role and clock in at work. After a meal or shift, walk outside to the parked vehicle.
 
@@ -48,9 +50,9 @@ At home, click a furnishing to use it. With edit permission, **B** enters build 
 
 ## Visit a restaurant
 
-Choose **Dine out** and travel to the restaurant. The host seats your party. Two authenticated diners can share a table by invitation. Each controls their own order and payment. You can leave your chair to explore, watch or [play a game](docs/design/PARLOR.md) and come back within the one-hour visit.
+Visit the host stand. At a restaurant where you don’t work, choose **Be seated** to dine or **Work here** to apply. Two authenticated diners can share a table by invitation. Each controls their own order and payment. You can leave your chair to explore, watch or [play a game](docs/design/PARLOR.md) and come back within the one-hour visit.
 
-Choose your course from the in-world menu when the server arrives. The server acknowledges the order. Click a delivered drink to sip or a dish to take a bite. Pace yourself with cold and hot drinks. You can request attention, order a refill or ask for the check. A qualifying paid main at another restaurant can [boost personal XP](docs/design/PLAYTEST-DEC20.md#what-players-will-see).
+Choose your course from the in-world menu when the server arrives. The server acknowledges the order. Click a delivered drink to sip or a dish to take a bite. Pace yourself with cold and hot drinks. You can request attention or order a refill. To finish at any time, choose **Pay & leave**, review your check and select **Leave restaurant**. Undelivered items are refunded when the check closes. A qualifying paid main at another restaurant can [boost personal XP](docs/design/PLAYTEST-DEC20.md#what-players-will-see).
 
 For the implementation contract, pacing and verification steps, see [Dining visits](docs/design/ALPHA-SERVICE.md#dining-visits).
 
@@ -469,7 +471,7 @@ If an archive is named `RRO-Godot-Client-Source-…`, it is intentionally a deve
 | Move furniture | Pointer tool, drag the placed object |
 | Rotate | Right click or `R` |
 | Task play | Follow the on-screen prompt. Esc or Return ticket releases unfinished work. |
-| Exit | **Clock out** ends your shift and stops further charges for your time. |
+| Exit | Return to the host stand and hold **F** to clock out. This ends your shift and stops further charges for your time. |
 
 The native client does not expose a browser context menu and cannot drag the whole application page. Pan, paint, placement, drag, and rotation are scoped to the restaurant canvas.
 

@@ -104,6 +104,8 @@ func build(block,lot:Dictionary,place:Dictionary) -> void:
 	accent="205f56"+Tag.WOOD if exterior.get("wallColorId") in ["sky","terracotta","cream","gold"] else "375c7b"+Tag.WOOD
 	var floors:=int(place.get("apartmentStories",plan.levels.size()))
 	cornice(floors*H)
+	var seed_value:=hash(str(lot.get("id",origin))+"/services")
+	var bays:=[]
 	for i in floors:
 		var row:int=i%plan.levels.size()
 		var panes:=PackedInt32Array(plan.levels[row].windows[2])
@@ -125,7 +127,46 @@ func build(block,lot:Dictionary,place:Dictionary) -> void:
 				if panes.has(start):window((a+b)*.5,i*H,b-a)
 				elif region.begins_with("gb-") and b-a>.25:
 					part((a+b)*.5,i*H+H*.5,.082,b-a-.054,H-.11,.094,wall+Tag.BRICK)
+			# Save only full-height masonry piers on the first storey.
+			# Keep a clear strip beside the door, garage and stair approach.
+			if not i and not gaps.has(start) and not doors.has(start) and not panes.has(start) and b-a>.83:
+				var x:float=a+.42 if a+b<width else b-.42
+				if absf(x-entry)>1.27 and (not place.has("apartmentStories") or x<entry-1.6):
+					bays.append(x)
 			start=end
+	if bays and seed_value%5!=0:
+		services(bays[(seed_value>>5)%bays.size()],seed_value)
+
+func services(x:float,variation:int) -> void:
+	# A two-piece utility cabinet with a recessed glass meter, terminals,
+	# return bends and pipe saddles. Conduit ends in the masonry below
+	# the cornice rather than running up through an upstairs window.
+	var steel:="829297"+Tag.BRUSHED
+	var conduit:="a9aea4"+Tag.METAL if variation%2 else "936548"+Tag.METAL
+	var lid:="9ca998"+Tag.ENAMEL if variation%3 else "556c76"+Tag.ENAMEL
+	var y:=1.25+.11*((variation>>8)%4)
+	var s:=1. if variation%2 else -1.
+	for offset in [.22,.31]:
+		var cx:float=x+s*offset
+		var tall:bool=offset<.26
+		var pipe_top:=H-.27 if tall else y+.37
+		part(cx,pipe_top*.5,.196,.042 if tall else .029,pipe_top,.039,conduit)
+		part(cx,pipe_top,.145,.046,.054,.146,conduit)
+		for j in range(1,ceili(pipe_top/.75)):
+			part(cx,.75*j,.17,.064,.037,.111,IRON)
+			part(cx,.75*j,.231,.056,.035,.014,steel)
+	if variation%4==0:return
+	x-=s*.07
+	part(x,y,.183,.356,.5,.142,IRON)
+	part(x,y,.259,.329,.462,.029,lid)
+	part(x,y+.065,.283,.228,.149,.03,steel)
+	part(x,y+.065,.301,.191,.119,.02,"213745"+Tag.METAL)
+	part(x-.017,y+.082,.312,.118,.036,.009,"b6ccba"+Tag.TILE)
+	for j in 3:part(x,y-.074-j*.031,.276,.161,.014,.012,IRON)
+	part(x+s*.146,y-.066,.287,.014,.076,.032,steel)
+	for hand:float in [-1.,1.]:
+		part(x+hand*.092,(y-.25)*.5,.179,.038,y-.25,.038,steel)
+		part(x+hand*.092,y-.268,.179,.059,.055,.057,IRON)
 
 func cornice(top:float) -> void:
 	var x:=width*.5

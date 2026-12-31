@@ -606,7 +606,15 @@ func check_ride(driver) -> void:
 	await dashboard(driver)
 	rider.tilt=-.36
 	while not rider.ride.target(rider):await process_frame
+	var who:String=rider.ride.target(rider)
+	for i in 4:rider.ride.anticipate(rider,who,.06)
+	assert(rider.ride.fitting and rider.ride.preview==who and not rider.ride.queued)
+	rider.ride.anticipate(rider,"",.6)
+	assert(not rider.ride.fitting and not rider.ride.preview)
+	for i in 4:rider.ride.anticipate(rider,who,.06)
+	var preview:WeakRef=weakref(rider.ride.fitting)
 	rider.interact()
+	assert(rider.ride.fitting!=null and rider.ride.fitting==preview.get_ref() and not rider.ride.preview)
 	while not driver.ride.applicant:await process_frame
 	assert(driver.ride.applicant=="AJones")
 	var yes:=InputEventKey.new()
@@ -916,6 +924,56 @@ func check_addresses(city,atlas,parcel:Dictionary) -> void:
 		if target.has("restaurantId"):assert(atlas.chosen.id==target.restaurantId)
 		else:assert(atlas.chosen.id==target.id or atlas.chosen.id==target.id+"/gate")
 	print("Checked property, restaurant and street search for ",parcel.address)
+
+class RaisedCurb:
+	var start:Vector3
+	var grade:=.42
+	func height_at(p:Vector2) -> float:
+		return start.y+grade*smoothstep(0.,1.8,p.x-start.x)
+
+func check_passerby(city) -> void:
+	var walkers=city.walkers
+	var crowd=walkers.people
+	var g:Dictionary=crowd.others.values().filter(func(p):return p.has("body") and p.pace>.45)[0]
+	var root_pose:Transform3D=g.node.transform
+	var curb:=RaisedCurb.new()
+	curb.start=root_pose.origin
+	check_recovery(g,city.district.ground,root_pose)
+	for grade in [.42,-.42]:
+		curb.grade=grade
+		check_recovery(g,curb,root_pose)
+	check_wave(walkers,g,crowd)
+
+func check_recovery(g:Dictionary,terrain,root_pose:Transform3D) -> void:
+	var t=preload("res://scripts/street_tumble.gd").new()
+	t.launch(g,Vector2.RIGHT,13.,terrain)
+	var high:=0.
+	var low:=INF
+	for frame in 169:
+		g.node.transform=root_pose
+		t.show_pose(g,frame/60.)
+		high=maxf(high,t.joints[0].y-t.base.y)
+		low=minf(low,t.joints[0].y-t.floor_y)
+		assert(g.node.transform.is_finite() and t.joints[1].is_finite())
+	var drift:float=g.node.position.distance_to(root_pose.origin)
+	print("Street tumble peak ",high," clearance ",low," return error ",drift," change in grade ",t.floor_y-t.base.y)
+	assert(high>1.12 and low<.58 and drift<.08)
+	g.node.transform=root_pose
+	t.show_pose(g,t.END)
+	assert(g.node.position.distance_to(root_pose.origin)<.001)
+	g.node.transform=root_pose
+	g.body.pose(0,0.)
+
+func check_wave(walkers,g:Dictionary,crowd) -> void:
+	var wrist:int=g.body.bind.Hand_L[0]
+	g.body.pose(0,0.)
+	var down:Vector3=g.body.rig.get_bone_global_pose(wrist).origin
+	walkers.react(g,{"speed":0.,"dx":1.,"dz":0.})
+	crowd.advance(g,.75,Time.get_ticks_msec()*.001)
+	assert(g.body.rig.get_bone_global_pose(wrist).origin.distance_to(down)>.22)
+	crowd.advance(g,1.3,Time.get_ticks_msec()*.001)
+	assert(not g.has("reaction"))
+	print("Street wave, tumble and recovery passed")
 
 func check_navigation(city,atlas) -> void:
 	var nav=city.directions
@@ -1488,6 +1546,7 @@ func run() -> void:
 	assert(walkers.paths.has("court") and walkers.paths.has(lot.id))
 	assert(walkers.obstacles().size()==walkers.people.others.size())
 	print("Walking pedestrians ",walkers.obstacles().size())
+	check_passerby(city)
 	key(KEY_M)
 	atlas=game.directory_view.launcher.body
 	assert(atlas.city==city and atlas.places.size()>=city.parcels.size())

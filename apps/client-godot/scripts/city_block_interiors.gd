@@ -3,6 +3,7 @@ extends RefCounted
 ## footprint, a solid perimeter, a masonry base, shaded windows, roof
 ## access, parapets and plant. No fabricated listings or private rooms.
 const Lots=preload("res://scripts/city_infill.gd")
+const Junction=preload("res://scripts/city_junction.gd")
 const Lanterns=preload("res://scripts/city_lanterns.gd")
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
 const ZINC:="707880"+Tag.METAL
@@ -38,24 +39,47 @@ func release_guard(city,key:Vector2i) -> void:
 	guard.queue_free()
 	guards.erase(key)
 
+# Publish the same bases in the immediate collision guard and the finished
+# page. Wire spans and mast extensions reuse the lamp's original footprint.
+static func fixtures(city,bounds:Rect2) -> Dictionary:
+	var trees:Array[Vector4]=[]
+	var services:=[]
+	var survey=city.ground.survey
+	var japan:bool=city.region.begins_with("jp-")
+	var side:=-1 if japan or city.region.begins_with("gb-") else 1
+	var posts:=Lanterns.layout(survey,bounds,trees,japan,services)
+	if survey:
+		for edge in survey.edges_near(bounds.get_center(),bounds.size.length()*.5+20.):
+			for end in 2:
+				if not bounds.grow(19.).has_point(survey.nodes[survey.edges[edge][end]]):continue
+				var item:=Junction.approach(survey,edge,end,side)
+				if item and bounds.has_point(item.p):
+					item.side=side
+					services.append(item)
+	var solids:Array[Rect2]=[]
+	for item:Dictionary in services:
+		if item.has("group") or item.has("hydrant"):
+			solids.append(Rect2(item.p-Vector2.ONE*.16,Vector2.ONE*.32))
+	return {"trees":trees,"posts":posts,"services":services,"solids":solids}
+
 func reserve(city,key:Vector2i) -> void:
 	# Cars and walking use the same rectangles. On a tow, publish only
 	# those rectangles up front. No roofs, materials or GPU upload here.
 	if guards.has(key):return
 	var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
 	var plots:=Lots.footprints(city,key)
-	var trees:Array[Vector4]=[]
-	var posts:=Lanterns.layout(city.ground.survey,bounds,trees,city.region.begins_with("jp-"))
-	if not plots and not posts and not trees:
+	var props:=fixtures(city,bounds)
+	if not plots and not props.posts and not props.trees and not props.services:
 		live[key]=null
 		return
 	var guard=city.make_block(0.,"service-guard/"+str(key))
 	guard.city_bounds=bounds.grow(Lanterns.FOOT*.5)
 	guard.solids.append_array(plots)
-	for post:Vector4 in posts+trees:
+	guard.solids.append_array(props.solids)
+	for post:Vector4 in props.posts+props.trees:
 		var foot:Vector2=Vector2.ONE*Lanterns.FOOT
 		guard.solids.append(Rect2(Vector2(post.x,post.y)-foot*.5,foot))
-	guards[key]={"block":guard,"posts":posts,"trees":trees}
+	guards[key]={"block":guard,"props":props}
 
 func stream(city,at:Vector2,sliced:bool) -> void:
 	var moved:=at.distance_to(focus)
@@ -68,7 +92,7 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			if distance_to_page(key)<RANGE+54.:continue
 			if live[key]:
 				var block=live[key]
-				roofs-=block.solids.size()-block.lamp_points.size()
+				roofs-=int(block.get_meta("infill_count",0))
 				city.buildings.erase(block)
 				city.retire_visual(block)
 			live.erase(key)
@@ -92,14 +116,15 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			var key:Vector2i=pending.pop_back()
 			var plots:=Lots.footprints(city,key)
 			var bounds:=Rect2(Vector2(key)*Lots.SPAN,Vector2.ONE*Lots.SPAN)
-			var trees:Array[Vector4]=[]
-			if guards.has(key):trees=guards[key].trees.duplicate()
-			var posts:Array[Vector4]=guards[key].posts.duplicate() if guards.has(key) else Lanterns.layout(city.ground.survey,bounds,trees,city.region.begins_with("jp-"))
-			if plots or posts or trees:
+			var props:Dictionary=guards[key].props if guards.has(key) else fixtures(city,bounds)
+			if plots or props.posts or props.trees or props.services:
 				var block=city.make_block(0.,"service/"+str(key))
 				block.city_bounds=bounds.grow(Lanterns.FOOT*.5)
 				city.buildings.erase(block)
-				stage={"key":key,"block":block,"plots":plots,"i":0,"posts":posts,"trees":trees}
+				block.set_meta("infill_count",plots.size())
+				block.solids.append_array(props.solids)
+				stage={"key":key,"block":block,"plots":plots,"i":0,"posts":props.posts.duplicate(),
+					"trees":props.trees.duplicate(),"services":props.services.duplicate()}
 			else:live[key]=null
 		elif stage.i<stage.plots.size():
 			build(city,stage.block,stage.plots[stage.i])
@@ -108,6 +133,11 @@ func stream(city,at:Vector2,sliced:bool) -> void:
 			var post:Vector4=stage.posts.pop_back()
 			var y:float=city.ground.height_at(Vector2(post.x,post.y))
 			Lanterns.build(stage.block,post,y,city.region.begins_with("jp-"))
+		elif stage.services:
+			var item:Dictionary=stage.services.pop_back()
+			if item.has("group"):
+				Junction.build(stage.block,item,city.ground.height_at(item.p),city.region.begins_with("jp-"))
+			else:Lanterns.utility(stage.block,city.ground,item)
 		elif stage.trees:
 			var tree:Vector4=stage.trees.pop_back()
 			Lanterns.ginkgo(stage.block,tree,city.ground.height_at(Vector2(tree.x,tree.y)))

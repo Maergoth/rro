@@ -8,6 +8,9 @@ var blocked_time:=0.
 var reversing:=false
 var finish:=""
 var curb_side:=Vector2.ZERO
+const Junction=preload("res://scripts/city_junction.gd")
+var controls:={}
+var flow
 const Survey=preload("res://scripts/city_survey.gd")
 
 func review_parking(city) -> bool:
@@ -43,6 +46,8 @@ func parking_end(city,route:PackedVector2Array) -> Vector2:
 	return Vector2.INF
 
 func plan(city,stop:Dictionary) -> bool:
+	flow=city.traffic
+	controls.clear()
 	var nav=city.directions
 	var start:Vector2=city.car.center
 	goal=Vector2(stop.x,stop.z)
@@ -83,6 +88,15 @@ func plan(city,stop:Dictionary) -> bool:
 			add(curb)
 			continue
 		add(b-forward*trim+lane)
+		if i<route.size()-1:
+			var survey=flow.survey
+			for edge in survey.streets.get(survey.page(b),[]):
+				var link:Array=survey.edges[edge]
+				for finish_index in 2:
+					if survey.nodes[link[finish_index]].distance_squared_to(b)>.01:continue
+					if survey.nodes[link[1-finish_index]].direction_to(b).dot(forward)<.994:continue
+					var rule:=Junction.approach(survey,edge,finish_index,flow.side)
+					if rule:controls[points.size()-1]=rule
 	for point in approach:add(point)
 	if points.size()<2 or start.distance_to(points[-1])<2.:return false
 	var to_first:=start.direction_to(points[1])
@@ -134,9 +148,19 @@ func advance(car,dt:float) -> Vector3:
 			break
 		if check>=ahead:break
 		check=minf(check+1.6,ahead)
+	# Stop on the approach, behind the crossing. A red light is a
+	# planned wait and must never time out the driver's assistance.
+	var waiting:=false
+	if not reversing and controls.has(index):
+		var rule:Dictionary=controls[index]
+		var gap:float=here.distance_to(rule.center)-rule.line
+		if Junction.must_wait(rule.group,flow.time,gap,speed,rule):
+			limit=minf(limit,sqrt(12.*maxf(0.,gap-.36)))
+			waiting=gap<2.
+		elif gap<1.:controls.erase(index)
 	if remaining<.85:limit=0.
 	if not clear:limit=0.
-	blocked_time=blocked_time+dt if speed<.15 else 0.
+	blocked_time=blocked_time+dt if speed<.15 and not waiting else 0.
 	if blocked_time>6. or here.distance_to(Geometry2D.get_closest_point_to_segment(here,points[index-1],points[index]))>10.:
 		finish="Auto paused. Take the wheel to rejoin the route."
 		return Vector3(0,0,1)

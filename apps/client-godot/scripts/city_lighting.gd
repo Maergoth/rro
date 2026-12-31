@@ -21,6 +21,7 @@ var sources:={}
 var pending:={}
 var focus:=Vector2i(99999,99999)
 var last_sun:=Vector3.INF
+var last_water:=-1.
 var last_weather:=Vector3.INF
 var camera:Camera3D
 var strokes:ShaderMaterial
@@ -59,6 +60,7 @@ func aim_contacts() -> void:
 
 func sync_sun() -> void:
 	var sky:=light.weather
+	last_water=sky.standing_water
 	last_weather=Vector3(sky.daylight,sky.cloud,sky.rain)
 	last_sun=sky.sun
 	light.sample_key()
@@ -158,7 +160,7 @@ func publish() -> void:
 func update(at:Vector2,rolling:=false) -> void:
 	if not light.key:return
 	var sky:=light.weather
-	if last_sun!=sky.sun or last_weather!=Vector3(sky.daylight,sky.cloud,sky.rain) or light.last_quality!=Video.values.get("shadows",2) or light.last_lighting!=Video.values.get("lighting",2) or light.last_reflections!=Video.values.get("reflections",0):
+	if last_water!=sky.standing_water or last_sun!=sky.sun or last_weather!=Vector3(sky.daylight,sky.cloud,sky.rain) or light.last_quality!=Video.values.get("shadows",2) or light.last_lighting!=Video.values.get("lighting",2) or light.last_reflections!=Video.values.get("reflections",0):
 		sync_sun()
 	var center:=Vector2i((at/Radiance.SPAN).floor())
 	var field:Radiance=light.field

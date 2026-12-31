@@ -128,7 +128,9 @@ func check_tile_change(street:Street) -> void:
 	for i in 18:sample[i]={"model":"studio","stories":20}
 	check(Routes.visit_limit(sample)==8,"Tower sidewalks should carry more visits")
 	for i in 32:sample[i]={"model":"studio","stories":20}
-	check(Routes.visit_limit(sample)==12,"High-rise visitor budget")
+	check(Routes.visit_limit(sample)==12,"Ordinary apartment visitor budget")
+	for lot:Dictionary in sample:lot.tower=true
+	check(Routes.visit_limit(sample)==16,"Mapped tower visitor budget")
 	var turn:=People.journey("test",PackedVector2Array([Vector2.ZERO,Vector2(160.,1.),Vector2(0.,4.)]))
 	check(turn.reach.has_point(Vector2(160.,113.4)) and not turn.reach.has_point(Vector2(390.,4.)),"Shortcut clipped a bend or its sidewalk offset")
 	# Deeds are grouped by street. An early exit after eight pairs in
@@ -227,7 +229,7 @@ func check_pools(street:Street,traffic) -> void:
 	local.city={"district":street,"player":Vector2.ZERO,"car":driver,"peers":{"others":{
 		"observer":{"mode":"foot","point":Vector2.ZERO}}},"traffic":Flow.new()}
 	remote.city={"district":street,"player":Vector2.ZERO,"car":null,"peers":{"others":{
-		"driver":{"mode":"car","point":Vector2.ZERO,"heading":0.,"size":Vector3(1.9,1.4,4.4)}}},"traffic":Flow.new()}
+		"driver":{"mode":"car","halted":true,"yaw":0.,"target":Vector2.ZERO,"point":Vector2.ZERO,"heading":0.,"size":Vector3(1.9,1.4,4.4)}}},"traffic":Flow.new()}
 	local.city.traffic.setup(local.city)
 	remote.city.traffic.setup(remote.city)
 	for worker in crew:
@@ -268,10 +270,16 @@ func check_pools(street:Street,traffic) -> void:
 			check(car.point.is_equal_approx(initial),"Did not yield "+worker.id)
 			traffic.serve(record,start+leg.duration+2.1,.1)
 			check(record.delay>0.,"Ignored local queue "+worker.id)
-			for i in ceili(leg.duration*10.)+60:
+			# Keep both clocks and the ride assignment alive while the car
+			# brakes, waits for signals and pulls in at the destination.
+			for i in ceili(leg.duration*10.)+450:
+				traffic.time+=.1
+				traffic.serve(record,start+leg.duration+2.1+float(i)*.1,.1)
+				traffic.reserve()
 				traffic.advance(car,[],.1)
+				if car.get("stop",INF)<.05 and car.pace<.05:break
 			check(car.point.distance_to(drop.point)<7.5 and car.pace<.05,"Missed curbside stop "+worker.id)
-			traffic.serve(record,start+leg.duration+4.5,.1)
+			traffic.serve(record,start+leg.duration+4.5+record.delay,.1)
 			check(not car.has("crew") and not car.has("stop"),"Car still occupied "+worker.id)
 			record.delay=0.
 			traffic.cars.clear()
@@ -297,6 +305,7 @@ func place_players(a:People,b:People,point:Vector2) -> void:
 	a.city.player=point
 	a.city.car.center=point
 	b.city.peers.others.driver.point=point
+	b.city.peers.others.driver.target=point
 	b.city.player=point+Vector2(16.,19.)
 	a.city.peers.others.observer.point=b.city.player
 
@@ -339,7 +348,13 @@ func check_observers(a:People,b:People,record:Dictionary) -> void:
 		for i in 2:
 			var flow:Flow=pair[i].city.traffic
 			flow.serve(jobs[i],midway,.1)
-			check(flow.cars.is_empty(),"Spawned inside stopped driver "+id)
+			# A parallel car may queue behind a stopped driver on a late join.
+			# Neither observer should ever see bodies intersect.
+			if not flow.cars.is_empty():
+				var queued:Dictionary=flow.cars.values()[0]
+				check(Flow.queued_behind(p-queued.point,queued.dir,queued.span,Vector2.UP,a.city.car.size) and queued.pace==0.,"Spawned inside stopped driver "+id)
+			if i==0:shared=flow.cars.keys()
+			else:check(flow.cars.keys()==shared,"Different stopped driver queues "+id)
 			flow.cars.clear()
 			jobs[i].delay=0.
 		place_players(a,b,p+Vector2(15.,10.))
@@ -456,6 +471,11 @@ func check_leg(street:Street,a:Vector2,b:Vector2) -> void:
 			check(false,"Road or water "+label+" at "+str(p))
 			break
 		if p.distance_to(street.service_door)>1.65 and not street.plan.restaurant_bounds.has_point(p) and not street.clear_at(p,p,.25):
+			for block in street.buildings:
+				if block.city_bounds.has_area() and not block.city_bounds.grow(.25).has_point(p):continue
+				var q:=Street.flat(block.transform.affine_inverse()*Street.world(p))
+				for solid:Rect2 in block.solids:
+					if solid.grow(.25).has_point(q):print("Blocked by ",block.name," ",solid," near ",q)
 			check(false,"Obstructed path "+label+" at "+str(p))
 			break
 

@@ -118,6 +118,31 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 	float bars=stripe(abs(mod(curb+.45,.9)-.45)-.245)*stripe(curb-5.65);
 	street=mix(street,asphalt,stripe(lateral-1.95)*stripe(curb-.28));
 	street=mix(street,vec3(.976,.956,.873),.96*bars*stripe(lateral-1.65));
+	// Hairline slab fractures stay inside a single panel. Their secondary
+	// branches meet the main break and soften to subpixel coverage at range.
+	if(curb>6.22 && curb<9.94 && length(eye)<19. && junction>9. && lateral>2.3){
+		vec2 slab=vec2(curb,phase)*.5;
+		float pick=fract(dot(floor(slab),vec2(.6311,.38713)));
+		if(pick<.21){
+			vec2 q=fract(slab);
+			if(pick<.1)q=q.yx;
+			float x=q.x;
+			float trace=.27+pick+.29*x+.042*sin(x*17.+pick*70.)+.016*sin(x*54.)+.005*sin(x*143.);
+			float crack=abs(q.y-trace);
+			if(x>.42)crack=min(crack,abs(q.y-trace+(x-.42)*1.39-.017*sin((x-.42)*47.)));
+			float aa=clamp(.00027*length(eye),.0009,.009);
+			street*=1.-.54*(1.-smoothstep(.0009,.0017+aa,crack))*min(1.,.002/aa)*(1.-smoothstep(11.,19.,length(eye)));
+		}
+	}
+	// Flush storm inlet with a bevelled cast frame and a row of open slots.
+	// Keep it on flat asphalt away from crossing paint and bridge joints.
+	if(curb>5.32 && curb<5.85 && junction>13. && lateral>3. && (flags&8)==0 && length(eye)<31.){
+		vec2 drain=vec2(curb-5.59,mod(phase+13.,26.)-13.);
+		float rim=max(abs(drain.x)-.199,abs(drain.y)-.394);
+		float slots=stripe(abs(mod(drain.y+.034,.068)-.034)-.019)*stripe(rim+.041);
+		float metal=.29+.11*stripe(abs(rim+.015)-.009)-.209*slots-.13*stripe(abs(rim)-.011);
+		street=mix(street,vec3(.86,.91,.95)*metal,stripe(rim-.013)*(1.-smoothstep(18.,31.,length(eye))));
+	}
 	// A bridge's outer walk has a raised-looking kerb and expansion joints.
 	if((flags&8)!=0){
 		float joint=stripe(abs(mod(phase+2.,4.)-2.)-.026);

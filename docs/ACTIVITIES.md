@@ -8,7 +8,7 @@ Walk the floor in first person with **WASD**. Aim at a table or station. Approac
 
 The shared header follows you at home, on the street, at a table and on shift. Use **C** for your character or **I** for Inventory, including **Fishing** and **Catch**. Open **Tab** to see the controls for your current activity.
 
-Open **Graphics → Edit UI** in Options, or **Tab → Edit UI** on a shift. **Overall scale** changes the size of the interface. Choose **Shift**, **Street**, **Home**, **Dining** or **Bag** to adjust individual panels. The header is shared across activities. Both scale controls cover 75% to 150%. Large panels shrink to fit small screens.
+Open **Graphics → Edit UI** in Options. **Overall scale** changes the size of the interface. Choose **Shift**, **Street**, **Home**, **Dining** or **Bag** to adjust individual panels. The header is shared across activities. Both scale controls cover 75% to 150%. Large panels shrink to fit small screens.
 
 Drag a panel across the grid. Mint guides mark edges and red guides mark the center as it snaps into alignment. Hold **Alt** to drag freely. The arrow keys nudge by one pixel, or ten with **Shift**. Resize with the mouse wheel, the gold corner grip or **−** and **+**. Use **Move panel** to get the controls out of your way.
 

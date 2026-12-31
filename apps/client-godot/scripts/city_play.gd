@@ -303,14 +303,17 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	else:capture()
 
 func build_district(data:Dictionary) -> void:
-	# Overlap the first four vehicle effects with world setup. This
+	# Overlap one-time street effects with world setup. This
 	# synchronous loading section has no yields or early returns.
 	const CarAudio=preload("res://scripts/car_audio.gd")
 	var mixer=get_tree().get_first_node_in_group("rro_audio")
 	var samples:={}
 	var audio_job:=-1
-	if mixer and not mixer.library.has(CarAudio.HORN):
-		audio_job=WorkerThreadPool.add_task(CarAudio.synthesize.bind(samples),false,"Vehicle effects")
+	const Pets=preload("res://scripts/street_animal_audio.gd")
+	if mixer:
+		var vehicles:bool=not mixer.library.has(CarAudio.HORN)
+		var animals:bool=not mixer.library.has(Pets.PURR)
+		if vehicles or animals:audio_job=WorkerThreadPool.add_task(Pets.prepare.bind(samples,vehicles,animals),false,"Street effects")
 	revision=data.revision
 	district=Neighborhood.new()
 	view.add_child(district)
@@ -605,6 +608,7 @@ func report() -> void:
 	elapsed=0.
 	var body:=pose("car" if driving() else "foot")
 	ride.attach(body)
+	walkers.attach(body)
 	game.api.request_json(PATH,HTTPClient.METHOD_POST,body,reported.bind(journey),true)
 
 func reported(ok:bool,data:Dictionary,_status:int,source:String) -> void:
@@ -798,6 +802,7 @@ func interact(pointer:=false) -> void:
 		transaction("park",exit)
 	elif furniture.target():transaction("furniture")
 	elif stops.interact(pointer):return
+	elif not pointer and walkers.greet():return
 	elif car and car.near_door(player):
 		transaction("board")
 	elif district.at_host(player,aim,tilt):
@@ -977,6 +982,7 @@ func _process(dt:float) -> void:
 			brake=pedals.z>0.
 	var count:=maxi(1,ceili(span*120.))
 	var delta:=span/count
+	var bumper_start:=car.center if driving() else Vector2.ZERO
 	for i in count:
 		if driving():
 			var empty:bool=stops.energy.empty()
@@ -994,7 +1000,9 @@ func _process(dt:float) -> void:
 			if step.y:player=district.walk(player,Vector2(0.,step.y))
 			aim+=district.turn_delta
 			district.turn_delta=0.
-	if driving():footsteps.previous=Vector2.INF
+	if driving():
+		walkers.bumper(bumper_start,car)
+		footsteps.previous=Vector2.INF
 	else:footsteps.moved(player,game.get("sound"),district)
 	district.stream(player,false,true)
 	stops.stream()
@@ -1062,6 +1070,7 @@ func update_camera() -> void:
 	if not driving():
 		camera.position=Neighborhood.world(player,district.gallery+Neighborhood.EYE)
 		camera.rotation=Vector3(tilt,aim,0.)
+		walkers.pet_camera()
 		return
 	if not driver_seat:
 		var spec:=Vehicle.Preparation.select_model(Vehicle.Preparation.catalogue().items,vehicle.get("vehicle",""))
@@ -1083,13 +1092,14 @@ func update_hud(dt:float) -> void:
 	remaining-=dt
 	if remaining<=0.:notice.text=""
 	marker.visible=not furniture.active()
-	var ride_hint:=ride.hint(self)
+	var ride_hint:=ride.hint(self,dt)
 	if ride_hint:
 		hint.text=ride_hint
 		guide.text=""
 		return
 	stops.refresh()
 	var action:=furniture.hint()
+	var hello:="" if driving() or action or stops.hint or furniture.active() else walkers.greeting()
 	if driving():
 		var gauge:=("Battery" if stops.energy.electric else "Fuel")+" %d%%"%stops.energy.percent
 		if stops.energy.empty():gauge=stops.energy.recovery_hint()
@@ -1099,6 +1109,7 @@ func update_hud(dt:float) -> void:
 		if seat and seat.cockpit.cabin_view.hint:hint.text=seat.cockpit.cabin_view.hint
 	elif action or furniture.active():hint.text=action
 	elif stops.hint:hint.text=Bindings.hint(stops.hint)
+	elif hello:hint.text=Bindings.hint(hello)
 	elif car and car.near_door(player):hint.text=Bindings.hint("E    Get in the car")
 	elif district.at_host(player,aim,tilt):
 		hint.text=Bindings.hint("E    Host stand        P    Phone")

@@ -32,6 +32,8 @@ var households:={}
 var venues:={}
 var side:=1
 var cars:={}
+const Junction=preload("res://scripts/city_junction.gd")
+var lights:=Vector2(-1.,-1.)
 var junctions:={}
 var junction_exits:={}
 var fleet:Array[Dictionary]=[]
@@ -70,6 +72,12 @@ class Circuit:
 	var crossings:=PackedVector2Array()
 	var approaches:=PackedFloat64Array()
 	var stops:=PackedFloat32Array()
+	var controls:=PackedInt32Array()
+
+	func rule(d:float) -> int:
+		if not controls:return -1
+		var i:int=approaches.bsearch(d)
+		return controls[0 if i==approaches.size() else i]
 
 	func stop_line(d:float) -> float:
 		if not stops:return 11.
@@ -208,13 +216,15 @@ func circuit(lane:int) -> Circuit:
 		var a:=dest-forward*trim+offset
 		path.append(a)
 		if gates[node]:
+			var control:=Junction.approach(survey,i>>1,1-(i&1),side)
+			path.controls.append(control.get("group",Junction.FREE))
 			path.crossings.append(dest)
 			path.approaches.append(path.length)
 			# A longer stop line needs enough room behind it to clear the
 			# preceding turn. Short junction pairs share the original gate.
 			var marks:=survey.markings[i>>1]
 			var zebra:=distance-marks.w if (i&1)==0 else marks.z
-			path.stops.append(18. if distance>=42. and absf(zebra-13.)<.2 else clampf(distance-9.25,8.,11.))
+			path.stops.append(control.get("line",18. if distance>=42. and absf(zebra-13.)<.2 else clampf(distance-9.25,8.,11.)))
 		var out:=following[i]
 		var target:=survey.nodes[survey.edges[out>>1][1-(out&1)]]
 		var next:=dest.direction_to(target)
@@ -508,6 +518,10 @@ func _exit_tree() -> void:
 
 func tick(dt:float) -> void:
 	time+=dt
+	var phase:=Vector2(Junction.phase(time,0),Junction.phase(time,1))
+	if phase!=lights:
+		lights=phase
+		if city.district.get("paint"):city.district.paint.set_shader_parameter("signal_phase",lights)
 	refresh-=dt
 	if refresh<=0.:
 		populate(city.player)
@@ -585,7 +599,13 @@ func reserve() -> void:
 		if car.get("approach")!=center:
 			car.approach=center
 			car.arrival=time
+			car.erase("stopped_at")
 		if reservation(center)!=Vector2.INF:continue
+		var rule:int=car.path.rule(car.d)
+		# Do not reserve a signal from a car-length back on the last
+		# frame of green. Re-evaluate it as the bumper reaches the line.
+		if rule in [0,1] and dist>line+.5:continue
+		if Junction.must_wait(rule,time,dist-line,car.get("pace",0.),car):continue
 		# At a busy four-way stop each queue stops before the zebra. Sorting those
 		# nearly equal floats by distance repeatedly favours one lane. Give
 		# the first arrival priority, after anyone inside the intersection.
@@ -614,7 +634,22 @@ func advance(car:Dictionary,people:Array,dt:float,cells:Dictionary={}) -> void:
 	var p:Vector2=car.point
 	var center:Vector2=car.path.next_crossing(car.d)
 	var gap:=INF
-	if junctions.get(reservation(center),car.id)!=car.id and car.dir.dot(center-p)>0.:gap=p.distance_to(center)-car.path.stop_line(car.d)
+	if center!=Vector2.INF and car.dir.dot(center-p)>0.:
+		var holder:Variant=junctions.get(reservation(center))
+		var line:float=p.distance_to(center)-car.path.stop_line(car.d)
+		if holder!=car.id:
+			var rule:int=car.path.rule(car.d)
+			if holder==null:
+				if Junction.must_wait(rule,time,line,car.pace,car):gap=line
+			else:
+				gap=line
+				# A whole green can be lost waiting 18 m back while the
+				# previous car clears its exit. Roll up only if it's moving
+				# out of the turn. The actual junction stays exclusive.
+				if rule in [0,1] and Junction.phase(time,rule)==Junction.GREEN:
+					var leaving:Dictionary=cars.get(holder,{})
+					if leaving and leaving.pace>1. and leaving.dir.dot(leaving.point-center)>1.:
+						gap=maxf(line,p.distance_to(center)-9.)
 	for person:Vector2 in people:
 		if person.distance_squared_to(p)<=GAP_RADIUS*GAP_RADIUS:gap=minf(gap,clearance(car,person,.5))
 	if city.car:gap=minf(gap,car_gap(car,city.car.center,city.car.direction(),city.car.size))

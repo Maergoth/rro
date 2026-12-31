@@ -1,5 +1,13 @@
 # City vehicle and Relay checks
 
+## Development checks after 46.1
+
+Aiming at a driver for 0.18 seconds starts preparing the two outfits incrementally. Looking away for over 0.55 seconds or targeting another driver discards the preview. It sends no invitation and reserves no seat. The headless two-client `node tools/three/check-city-client.mjs --ride` run covered cancellation, consent, boarding and getting out. Compare a first invitation with a repeat ride on the installed update to check for a visible pause.
+
+After `npm run build:server`, run `node tools/three/check-street-life.mjs`. The Kanto check runs three 90-second local traffic samples, including Wakaba Park and Fujimori. With 45, 59 and 41 cars respectively, the longest stops were 10.2, 14.7 and 12.0 seconds. The check advances the same signal clock used by the junctions. Watch for cars losing a whole green phase when a queue clears.
+
+In two minutes of samples taken five seconds apart within 60 metres of 18 Haruno Crossing Way and 6 Takada Station Avenue, the minimum scheduled pedestrian count rose from three to four at Haruno and from two to four at Takada. Mean counts changed from 5.2 to 5.7 and 3.4 to 4.9 respectively. These route counts exclude animals. Visibility, frame pacing and crowding at the first turn still need a player check.
+
 ## Local evidence for 44.1
 
 The Windows client was extracted from `playtest-52363936005-1`, version `0.3.0-alpha.3+build.44.1`. The archive matched SHA-256 `96863d6a29ae087ddd20609503e51db51f72462adb2ce42cacc76a727e69124b`. Checks used the packaged standard and NVIDIA engines, a development server bound to loopback, disposable accounts and a fresh in-memory career per scenario. The launcher and live player saves were outside the test.

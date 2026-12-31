@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {restaurantWeather} from "../dist/server/restaurant-weather.js";
+import {restaurantWeather,streetWeather} from "../dist/server/restaurant-weather.js";
 import {SERVICE_ZONES} from "../dist/server/regional-time.js";
 
 test("day lengths follow the season and weather is continuous at local clock boundaries",()=>{
@@ -25,4 +25,14 @@ test("players share one regional sky with clear, cloudy and rainy spells and no 
   assert.ok(week.some(w=>w.cloud>.6 && !w.rain));
   assert.ok(week.some(w=>w.rain>.5));
   assert.ok(week.every(w=>w.rain>=0 && w.rain<=w.cloud && w.cloud<=1));
+});
+
+test("road hollows stay wet after a shower, dry after an hour, and agree on re-entry",()=>{
+  const start=Date.UTC(2027,3,1),id="jp-kanto";
+  const minutes=Array.from({length:1440},(_,i)=>streetWeather(id,start+i*360_000));
+  const wet=minutes.findIndex(w=>!w.rain&&w.standingWater>.12);
+  assert.ok(wet>0);
+  assert.deepEqual(minutes[wet],streetWeather(id,start+wet*360_000));
+  assert.ok(minutes.slice(wet).some(w=>!w.standingWater));
+  assert.ok(minutes.every(w=>w.rain<=w.standingWater&&w.standingWater<=1));
 });

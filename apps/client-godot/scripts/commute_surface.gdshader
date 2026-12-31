@@ -20,6 +20,7 @@ uniform sampler2D atlas_levels : filter_nearest, repeat_enable;
 uniform vec3 showroom = vec3(0.);
 uniform vec4 pier_frame = vec4(0.); // shore point and outward unit vector
 uniform vec3 clinic = vec3(0.); // reception x, z and enabled flag
+uniform vec2 signal_phase=vec2(2.,0.);
 instance uniform vec4 porch_light = vec4(0.); // pair centre and signed facade axis
 instance uniform vec4 garage_light = vec4(0.); // lamp pair centre and half span
 uniform float service_level = 0.;
@@ -348,13 +349,24 @@ void fragment() {
 		if(upright)timber_n=vec3(-timber_n.y,timber_n.x,timber_n.z);
 		n=normalize(mix(n,timber_n,.34));
 		base=mix(base,stained,.42);
-	}else if(skin==238){
+	}else if(skin==238 || skin==205){
 		// Thin paint softens the underlying horizontal timber grain.
 		vec3 painted=base;
 		vec3 plank=n;
 		street_finish(4,world,eye,painted,plank,roughness);
-		base=mix(base,painted,.27);
-		n=normalize(mix(n,plank,.42));
+		base=mix(base,painted,.49);
+		n=normalize(mix(n,plank,.71));
+		if(abs(n.y)<.43 && length(eye)<26.){
+			float span=abs(n.x)>abs(n.z)?world.z:world.x;
+			float fade=1.-smoothstep(13.,26.,length(eye));
+			float strip=floor(world.y/.212);
+			float pick=fract(sin(strip*.339+floor(span/3.75)*8.91)*153.87);
+			float wash=sin(span*2.68+strip*.41)+.48*sin(span*7.42+strip*1.2);
+			float grain=sin(182.*world.y+2.4*wash);
+			base*=1.+fade*(.081*(pick-.5)+.026*wash+.023*grain);
+			roughness=clamp(roughness+fade*(.073*wash+.054*grain),.48,.97);
+			n=normalize(n+vec3(0.,fade*.073*grain,0.));
+		}
 	}else if(!ground && COLOR.a>.74 && COLOR.a<.75 && n.y>.9){
 		int motif=int(round(saved_floor.z));
 		kind=(motif==1 || motif==2 || (motif>=4 && motif<=6))?4:5;
@@ -523,8 +535,21 @@ void fragment() {
 		lit+=vec3(.43,.234,.092)*spill*(1.-smoothstep(.05,.261,saved_floor.z));
 	}
 	float water_coat=0.;
-	if(rain_amount>.001 && (ground || relay.z>.5) && (kind==1 || kind==2) && n.y>.8 && length(eye)<54.){
-		float wet=rain_amount*(1.-smoothstep(34.,54.,length(eye)));
+	bool residual=atlas_ground && kind==2 && curb<5.97 && standing_water>.001;
+	if((rain_amount>.001 || residual) && (ground || relay.z>.5) && (kind==1 || kind==2) && n.y>.8 && length(eye)<54.){
+		float reach=1.-smoothstep(34.,54.,length(eye));
+		float wet=rain_amount*reach;
+		float pool=0.;
+		if(residual){
+			vec2 station=world.xz;
+			float bowl=.36*sin(dot(station,vec2(.97,1.63)))+.24*sin(dot(station,vec2(-2.21,.68)))
+				+.12*sin(dot(station,vec2(3.39,2.84)))+.035*sin(dot(station,vec2(12.96,-10.7)));
+			// Water collects along the gutter and in the wheel tracks.
+			float well=bowl+.25*smoothstep(4.3,5.7,curb)+.095*cos(3.56*curb);
+			float level=.84-.43*sqrt(standing_water);
+			pool=smoothstep(level-.028,level+.04,well)*smoothstep(.0,.16,standing_water)*reach;
+			wet=max(wet,pool);
+		}
 		vec2 q=world.xz-relay.xy;
 		if(relay.z>.5){
 			// The market stays dry. Water only reaches a little way
@@ -542,15 +567,16 @@ void fragment() {
 				roughness=clamp(roughness+.86*(patch.b-.55),.27,.98);
 				n.xz+=(patch.rg-.5)*.14;
 			}
+			roughness=mix(roughness,.137,pool);
 			float slick=wet*clamp(1.78-roughness*1.3,.22,1.);
 			water_coat=slick;
-			vec3 film=normalize(mix(vec3(0.,1.,0.),n,.4-.29*slick));
+			vec3 film=normalize(mix(vec3(0.,1.,0.),n,(.4-.29*slick)*(1.-.92*pool)));
 			vec3 ray=reflect(-v,film);
 			float edge=pow(1.-clamp(dot(v,film),0.,1.),3.);
 			float blur=mix(.38,.025,slick);
 			vec3 env=pavement_environment(probe_pos,ray,horizon*(.37+.6*day),day,blur);
 			if(relay.z>.5)env=station_reflection(q,local_y,ray,blur,day,env);
-			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.74*edge));
+			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.085*pool+.74*edge));
 			if(atlas_ground && day<.88){
 				float streak=curb<10. ? wet_lamp(world.xz,ray,roughness) : 0.;
 				float lamps=streak*(1.-smoothstep(.08,.88,day));
@@ -656,6 +682,14 @@ void fragment() {
 			lit=mix(base*(.75+.14*day),lit,.23+grazing*.49);
 			direct*=.11;
 		}
+	}
+	if(skin==206){
+		// Blue carries the approach group, red and green identify the lens.
+		float phase=COLOR.b>.34 ? signal_phase.y : signal_phase.x;
+		float bulb=COLOR.r<.3 ? 2. : COLOR.g>.24 ? 1. : 0.;
+		vec3 enamel=bulb>1.5 ? vec3(.053,.957,.468) : bulb>.5 ? vec3(1.,.53,.045) : vec3(1.,.048,.03);
+		lit=enamel*(abs(bulb-phase)<.1 ? 1.55 : .065+.073*day);
+		direct*=.02;
 	}
 	if(relay.z>.5 && COLOR.a<.018){
 		lit=vec3(1.38,.944,.603);

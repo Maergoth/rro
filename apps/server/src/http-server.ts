@@ -115,7 +115,7 @@ function bearer(req: IncomingMessage): string {
 import {training,train} from "./training.js";
 import {household,hasPremiumPhone} from "./household.js";
 import {regionalTime,SERVICE_ZONES} from "./regional-time.js";
-import {restaurantWeather} from "./restaurant-weather.js";
+import {restaurantWeather,streetWeather} from "./restaurant-weather.js";
 import {deviceCatalog,deviceProfile} from "./personal-devices.js";
 import {phone} from "./phone.js";
 import {PHOTO_BODY_LIMIT} from "./phone-social.js";
@@ -409,7 +409,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
             if(site.layout?.sparse)Object.assign(site,{layout:compactHomePlan(site.layout)});
           }
         }
-        const clock={...regionalTime(region,now),weather:restaurantWeather(region,now)};
+        const clock={...regionalTime(region,now),weather:streetWeather(region,now)};
         const {commercial,walks}=cityBusinesses(db,region,now);
         const guestParking=cityGuestParking(db,region,venue,here,now);
         const chests=here&&nearbyChests(db,id,now);

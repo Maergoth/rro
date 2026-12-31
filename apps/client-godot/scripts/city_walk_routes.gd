@@ -214,13 +214,18 @@ func solve(mapping:Terrain.Survey,request:Dictionary,limit:int) -> Dictionary:
 static func visit_limit(homes:Array) -> int:
 	var weight:=0
 	var frontages:=0
+	var towers:=0
 	for lot:Dictionary in homes:
 		if lot.model=="plot":continue
 		frontages+=1
+		if second_household(lot):towers+=1
 		weight+=1+clampi(floori((float(lot.get("stories",1))-1.)*.5),0,9)
 	# Keep a spare pair if an address is cut off by an unmarked road.
 	# Quiet detached streets retain their previous two-visit minimum.
-	return clampi(mini(ceili(weight/12.),(frontages>>1)-1),2,12)
+	return clampi(mini(ceili(weight/12.),((frontages+towers)>>1)-1),2,12+mini(4,towers>>1))
+
+static func second_household(lot:Dictionary) -> bool:
+	return lot.get("tower",false) and int(lot.get("stories",1))>=9
 
 static func visit_pairs(points:Array,limit:int) -> Array:
 	# Lot IDs follow survey order and often bunch up at one end of a
@@ -249,6 +254,7 @@ static func visit_pairs(points:Array,limit:int) -> Array:
 			if j==start or room[j]<0.:continue
 			var candidate:Array=points[j]
 			var distance:=p.distance_to(candidate[2][-1])
+			if distance<.5:continue
 			# A neighbour a few doors along is usually an easier visit
 			# than a flat across the nearest pair of junctions.
 			var street:=1. if candidate[4]==first[4] else .62
@@ -273,7 +279,7 @@ static func visit_pairs(points:Array,limit:int) -> Array:
 		if room[j]<0.:continue
 		extra.append(points[j])
 		if extra.size()==2:
-			pairs.append(extra)
+			if extra[0][1]!=extra[1][1]:pairs.append(extra)
 			extra=[]
 	return pairs
 
@@ -320,6 +326,10 @@ func visits(homes:Array) -> Dictionary:
 		if index>=0:
 			var demand:=1.+minf(2.,.12*float(lot.get("stories",1)))
 			points.append([lot.id,index,path,demand,lot.get("streetName","")])
+			# A large apartment entry can serve multiple independent
+			# households. Keep separate walks, clocks and identities.
+			if second_household(lot):
+				points.append([lot.id+"/upper",index,path.duplicate(),demand*.83,lot.get("streetName","")])
 	for pair:Array in visit_pairs(points,limit):
 		var a:Array=pair[0]
 		var b:Array=pair[1]

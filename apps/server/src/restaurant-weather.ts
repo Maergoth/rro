@@ -36,3 +36,22 @@ export function restaurantWeather(region:string,at:number) {
   const rain=smooth(clamp((cover-.67)/.31));
   return {sunrise:rounded(6-daylight),sunset:rounded(18+daylight),cloud:rounded(cloud),rain:rounded(rain)};
 }
+
+// One shared sample per region per minute, including after a reconnect.
+// Water in a road hollow outlasts a shower. No separate simulation tick.
+const recent=new Map<string,{minute:number,water:number}>();
+export function streetWeather(region:string,at:number){
+  const sky=restaurantWeather(region,at);
+  const minute=Math.floor(at/60_000);
+  let history=recent.get(region);
+  if(history?.minute!==minute){
+    let water=0;
+    for(let age=0;age<55;age+=3){
+      const rain=restaurantWeather(region,(minute-age)*60_000).rain;
+      water=Math.max(water,rain*smooth(1-age/55));
+    }
+    history={minute,water:rounded(water)};
+    recent.set(region,history);
+  }
+  return {...sky,standingWater:Math.max(sky.rain,history.water)};
+}
