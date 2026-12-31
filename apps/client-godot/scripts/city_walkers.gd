@@ -171,8 +171,12 @@ class Pedestrians extends People:
 				g.node.rotation.y=lerp_angle(g.node.rotation.y,r.face,turn)
 				if g.has("pet"):
 					touch=t
-					if t>=.33 and t-dt<.33:
-						preload("res://scripts/street_animal_audio.gd").respond(g.pet.head,g.pet.kind<3)
+					# The first nearby report can be older than the cue.
+					# Join a voice already in progress once per reaction.
+					if t>=.33 and not r.get("voiced",false):
+						r.voiced=true
+						var offset:=t-.33 if t-dt>=.33 else 0.
+						preload("res://scripts/street_animal_audio.gd").respond(g.pet.head,g.pet.kind<3,offset)
 				else:
 					g.body.pose(0,0.)
 					g.body.react("wave",t-.1)

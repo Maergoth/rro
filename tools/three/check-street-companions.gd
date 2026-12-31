@@ -17,7 +17,7 @@ class Neighbourhood extends Node:
 	var district:=Street.new()
 	var camera:=Camera3D.new()
 	var game:={"bootstrap":{"character":{}}}
-	var ride:={"driver_id":""}
+	var ride:={"driver_id":"","rider":false}
 	var furniture
 	var exit_motion
 	var busy:=false
@@ -30,7 +30,48 @@ class Neighbourhood extends Node:
 	func active() -> bool:return false
 	func tell(_msg:String,_t:float) -> void:pass
 
-func check_reach(pet:Animal,id:String) -> void:
+func check_observer(city:Neighbourhood,event:Dictionary,kind:int,samples:Dictionary) -> void:
+	# Use the packet made by E. A second player's next report can arrive
+	# after the first third of a second, while the sound is already playing.
+	var other:=Walkers.new()
+	other.city=city
+	other.people.street=city
+	other.people.sync([{"id":event.walker,"x":event.x,"z":event.z,"y":0.,"yaw":0.,"look":{}}])
+	for i in 8:
+		other.people.build_step()
+		if not other.people.job:break
+	var g:Dictionary=other.people.others[event.walker]
+	assert(g.pet.kind==kind and not g.has("body"))
+	var mixer:=preload("res://scripts/sound.gd").new()
+	root.add_child(mixer)
+	mixer.settings.muted=false
+	mixer.settings.effects=70
+	preload("res://scripts/car_audio.gd").install(mixer.library,samples)
+	var stamp:=1800000000000
+	var sent:=event.duplicate()
+	sent.at=stamp-610
+	var report:={"serverTime":stamp,"players":[{"id":"neighbour","streetEvents":[sent]}]}
+	other.sync(report)
+	other.people.advance(g,.02,.02)
+	assert(g.pet.head.rotation.x<-.1 and mixer.room_sources.size()==1)
+	var voice:=mixer.room_sources[0]
+	assert(voice.get_parent()==g.pet.head)
+	assert(voice.stream==mixer.library["street_cat_purr" if kind<3 else "street_dog_huff"])
+	assert(absf(voice.get_playback_position()-.30)<.04)
+	mixer.last_fx.clear()
+	other.people.advance(g,1.3,1.32)
+	assert(not g.has("reaction"))
+	other.sync(report)
+	assert(not g.has("reaction"))
+	sent.seq+=1
+	sent.at=stamp-1650
+	other.sync(report)
+	other.people.advance(g,.02,1.34)
+	assert(g.has("reaction") and mixer.room_sources.size()==1)
+	other.people.free()
+	mixer.free()
+
+func check_reach(pet:Animal,id:String,samples:Dictionary) -> void:
 	var city:=Neighbourhood.new()
 	root.add_child(city)
 	city.furniture=city
@@ -66,6 +107,7 @@ func check_reach(pet:Animal,id:String) -> void:
 	var message:={}
 	walkers.attach(message)
 	assert(message.streetEvents.size()==1 and message.streetEvents[0].speed==0.)
+	check_observer(city,message.streetEvents[0],pet.kind,samples)
 	walkers.sync({"serverTime":1800000000,"streetAck":[{"seq":1,"cost":0}]})
 	assert(walkers.outbox.is_empty())
 	city.player=Vector2.ONE
@@ -178,7 +220,7 @@ func run() -> void:
 		assert(state.bend.length()<.0001)
 		pet.groom(.016,12.,0.)
 		assert(not state.fur.visible)
-		check_reach(pet,selected[i])
+		check_reach(pet,selected[i],samples)
 		pet.free()
 	var repeat:=await fit_pet(selected[0])
 	repeat.groom(.016,2.,0.)

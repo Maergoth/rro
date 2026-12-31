@@ -199,7 +199,9 @@ func _allow(key:String,room:=false) -> bool:
 	last_fx[id]=now
 	return true
 
-func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
+func spatial(key:String,room:Node3D,point:Vector3,amount:float,offset:=0.) -> void:
+	# An expired report must not consume a voice or start a cooldown.
+	if offset>0. and (not library.has(key) or offset>=library[key].get_length()):return
 	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop","timer","bar_print"]
 	if room_sources.size()>=6 and not urgent:return
 	if not _allow(key,true):return
@@ -230,7 +232,7 @@ func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
 	player.finished.connect(player.queue_free)
 	room_sources.append(player)
 	_update_effects()
-	player.play()
+	player.play(offset)
 
 func play_effect(key: String) -> void:
 	if key in ["pour","soda_pour","bottle_pour"]:

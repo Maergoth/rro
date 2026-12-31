@@ -44,7 +44,7 @@ static func voice(cat:bool) -> PackedByteArray:
 			pcm[i]=envelope*(first+.64*second)*(.47*hiss+.36*low+chest)
 	return Samples.encode(pcm)
 
-static func respond(animal:Node3D,cat:bool) -> void:
+static func respond(animal:Node3D,cat:bool,offset:float) -> void:
 	if not animal.is_inside_tree():return
 	var mixer=animal.get_tree().get_first_node_in_group("rro_audio")
-	if mixer:mixer.spatial(PURR if cat else HUFF,animal,Vector3.ZERO,.83 if cat else .54)
+	if mixer:mixer.spatial(PURR if cat else HUFF,animal,Vector3.ZERO,.83 if cat else .54,offset)

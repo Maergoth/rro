@@ -81,6 +81,8 @@ These changes are on the development line after 46.1. The checks below used isol
 
 Two local observers checked 315 routes in six areas. They agreed on all six animals. Replaying the same stroke on the second observer let the original reaction finish without restarting it. Repeat this check on separate PCs after the update.
 
+**Delayed audio.** A 610 ms delay used to skip the purr or huff for the second observer. The street test now sends the actual **E** event to a second local view for every coat. After its next 20 ms step, the positional voice at the animal’s head was 300 ms into the clip. A duplicate report and a stroke received after 1.65 seconds added no voice. The 58 restaurant effects and separate kitchen timers passed with the same mixer. Listen for a clean onset on the second PC during the live check.
+
 **First encounter cost.** Generating an animal's shape synchronously took 4.61–6.53 ms in a cold headless run. The street now builds the arrays on a worker and installs the finished parts in short steps. Two runs measured longest main-thread assembly steps of 0.36–0.62 ms across the six types and under 0.07 ms for the returning tabby. The interruption check removed the walker during preparation and left no animal attached. This excludes GPU uploads, shader compilation and rendered frame time.
 
 **Guides.** The phone covers petting, driving, jobs, service, dining and Salt Crypt. The Windows guides link to the 46.1 launchers. The standalone ZIPs now resolve supporting guides against the release revision. The guide test checked both ZIP entry points and local section jumps. A scan of README and docs found no missing paths among 2,102 local links. A separate scan including AGENTS found matching headings for 324 section links.
