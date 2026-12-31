@@ -257,7 +257,7 @@ func street_furniture(city:City) -> void:
 	var bounds:=Rect2(Vector2.ZERO,Vector2(240,240))
 	assert(Lamps.layout(survey,bounds).is_empty())
 	survey.cover.fill(Color.WHITE)
-	var border:=Vector2(46.43,96.1)
+	var border:=Vector2(40.+Lamps.OFFSET,96.1)
 	assert(Lamps.clear(survey,border,0))
 	survey.pave(Vector2(44.,93.7),Vector2(52.,93.7),-4.)
 	assert(not Lamps.clear(survey,border,0))
@@ -280,7 +280,8 @@ func street_furniture(city:City) -> void:
 		assert(minf(absf(along-mark.z),absf(along-mark.w))>=2.54)
 		Lamps.build(block,row,0.,true)
 		assert(block.solids.back().has_point(post))
-		assert(absf(survey.nearest_road(block.lamp_points.back()).distance-4.97)<.002)
+		assert(absf(survey.nearest_road(block.lamp_points.back()).distance-(Lamps.OFFSET-1.46))<.002)
+		assert(hit.distance-Lamps.FOOT*.71>Terrain.Survey.BAY_OFFSET+1.32 and hit.distance+Lamps.FOOT*.71<7.85-.3)
 	assert(block._boxes.size()==10*after.size())
 	var trees:Array[Vector4]=[]
 	var halves:Array[Vector4]=[]
@@ -295,6 +296,7 @@ func street_furniture(city:City) -> void:
 		var line:=survey.nearest_road(base)
 		assert(line.edge!=2 and absf(line.distance-Lamps.TREE_OFFSET)<.003)
 		assert(Lamps.clear(survey,base,line.edge))
+		assert(line.distance-.445>Terrain.Survey.BAY_OFFSET+1.32 and line.distance+.16<7.85-.3)
 		var bars:Vector4=survey.markings[line.edge]
 		var station:float=survey.nodes[survey.edges[line.edge][0]].distance_to(line.pos)
 		assert(minf(absf(station-bars.z),absf(station-bars.w))>=2.99)

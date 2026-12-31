@@ -334,7 +334,7 @@ func _drop(extra:int,slot:=-1) -> void:
 
 func _decide(action:int) -> void:
 	var item_slot:int=pending.slot
-	var old:=gear[item_slot]
+	var old:Dictionary=gear[item_slot]
 	if from_pack>=0:stash.remove_at(from_pack)
 	if action==1:
 		if old.quality:stash.append(old)

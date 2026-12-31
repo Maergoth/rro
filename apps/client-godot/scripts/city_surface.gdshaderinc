@@ -124,15 +124,15 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 		street*=1.-.28*joint;
 		street=mix(street,vec3(.5,.48,.44),stripe(abs(curb-9.82)-.155));
 	}
-	// The curb is 5.8 m from this centreline. Test the whole bay at its
+	// The parking strip is centred 5.4 m from this centreline. Test the whole bay at its
 	// centre, so a nearby carriageway cannot leave half a parking stripe.
-	if(paint_index>=0 && curb>4.34 && curb<7.18 && (flags&8)==0 && (flags&7)<5){
+	if(paint_index>=0 && curb>3.94 && curb<6.78 && (flags&8)==0 && (flags&7)<5){
 		float bay=11.+6.4*floor((along-11.)/6.4+.5);
 		float u=abs(along-bay);
 		if(bay>=11. && along+remaining-bay>=11. && min(abs(bay-marks.z),abs(bay-marks.w))>=4.8){
 			vec4 edge=survey_segment(paint_index-1);
 			vec2 axis=normalize(edge.zw-edge.xy);
-			vec2 center=edge.xy+axis*bay+vec2(-axis.y,axis.x)*sign(cross_2d(axis,pos-edge.xy))*5.8;
+			vec2 center=edge.xy+axis*bay+vec2(-axis.y,axis.x)*sign(cross_2d(axis,pos-edge.xy))*5.4;
 			bool clear=true;
 			for(int i=0;i<road_count;i++){
 				int k=header.x+2*i;
@@ -154,13 +154,13 @@ vec3 atlas_surface(vec2 pos,vec2 viewer,vec3 eye,inout int kind,inout float curb
 				if(length(to_bay)<2.9-radius)clear=false;
 			}
 			if(clear){
-				float v=abs(curb-5.8);
+				float v=abs(curb-5.4);
 				float rim=max(u-3.2,v-1.32);
 				float cap=max(abs(u-3.10)-.052,v-1.17);
 				float edge_line=max(abs(v-1.17)-.055,u-3.1);
 				// Face the stencil toward the pavement on either side. A P
 				// distinguishes this pocket from another narrow travel lane.
-				vec2 glyph=vec2((along-bay)*sign(cross_2d(axis,pos-edge.xy)),5.8-curb);
+				vec2 glyph=vec2((along-bay)*sign(cross_2d(axis,pos-edge.xy)),5.4-curb);
 				float stem=max(abs(glyph.x+.224)-.064,abs(glyph.y)-.44);
 				vec2 corner=abs(glyph-vec2(-.012,.194))-vec2(.109,.077);
 				float bowl=abs(length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-.105)-.064;

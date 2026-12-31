@@ -269,6 +269,4 @@ func tow(data:Dictionary,guide:=true) -> void:
 	car.center=Vector2(slot.x,slot.z)
 	car.yaw=slot.yaw
 	car.align()
-	if guide or not city.destination or city.destination.get("kind")=="car":
-		city.destination={"id":"car","kind":"car","name":"My car","x":slot.x,"z":slot.z}
-	city.car_relocated.emit()
+	city.update_car_marker(slot,guide)

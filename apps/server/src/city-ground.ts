@@ -9,6 +9,9 @@ type Pair=[number,number];
 type Bank={polygon:number;a:Pair;b:Pair};
 type Segment={a:Pair;b:Pair;rank:number;bridge:number;junctionA:boolean;junctionB:boolean};
 type Approach={start:Pair;end:Pair;clearance:number};
+// Same strip as city_survey.gd. Even the 2.38 m track car clears the
+// four metre running lanes and the planting strip outside the bay.
+const BAY_OFFSET=5.4;
 const bin=(n:number)=>Math.floor(n/64);
 const indices=new WeakMap<City,{roads:Map<number,Segment[]>;banks:Map<number,Bank[]>;approaches:Map<number,Approach[]>}>();
 function push<T>(map:Map<number,T[]>,key:number,item:T){
@@ -62,7 +65,7 @@ function survey(city:City){
       dx=Math.abs(u)/length;dz=Math.sign(u)*v/length;
       break;
     }
-    const curb=(d:number):Pair=>[x+dx*d-dz*5.8,z+dz*d+dx*5.8];
+    const curb=(d:number):Pair=>[x+dx*d-dz*BAY_OFFSET,z+dz*d+dx*BAY_OFFSET];
     approaches.push({start:curb(-26),end:curb(26),clearance:4.5});
   }
   // A row of automatic curb placements cannot close a residential
@@ -176,7 +179,7 @@ export function streetParking(city:City,p:Point,side:number,range=65,bothCurbs=f
     for(let d=11;d<=length-11;d+=6.4){
       if(crossings.some(mark=>Math.abs(d-mark)<4.8))continue;
       for(const flank of bothCurbs?[closest,-closest]:[closest]){
-        const x=a[0]+d*dx-5.8*flank*dz,z=a[1]+d*dz+5.8*flank*dx;
+        const x=a[0]+d*dx-BAY_OFFSET*flank*dz,z=a[1]+d*dz+BAY_OFFSET*flank*dx;
         if(Math.hypot(x-p.x,z-p.z)>range||blocksFrontage(fronts,x,z,-dz*flank,dx*flank))continue;
         if(!approaches.get(bin(x)+bin(z)*256)?.some(cut=>acrossDriveway(x,z,cut))&&clearBay(city,road,{x,z}))
           spots.push({x,z,yaw:Math.atan2(-side*flank*dx,-side*flank*dz)});

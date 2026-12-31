@@ -84,9 +84,9 @@ func setup(data:Draft,room,has_garden:=false) -> void:
 		var group:String=def.get("department","")
 		if group and not departments.has(group):departments.append(group)
 		if not rooms.has(group):rooms[group]={}
-		var kind:String=def.category
-		if not rooms[group].has(kind):rooms[group][kind]=[]
-		rooms[group][kind].append(def)
+		var fixture_group:String=def.category
+		if not rooms[group].has(fixture_group):rooms[group][fixture_group]=[]
+		rooms[group][fixture_group].append(def)
 		var slug:String=def.get("collection","")
 		if slug and slug not in collections:collections.append(slug)
 	by_room.clear()

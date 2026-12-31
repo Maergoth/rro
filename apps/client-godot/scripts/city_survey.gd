@@ -8,6 +8,7 @@ const TEXELS:=1024
 const ANCHOR:=Vector2(16.125,15.875)
 const MARGIN:=12.
 const CROSSING:=13.
+const BAY_OFFSET:=5.4
 const Facade=preload("res://scripts/home_facade.gd")
 const COUNT_BASE:=1024
 var belt:float
@@ -229,7 +230,7 @@ func curb_bay(edge:int,goal:Vector2,outward:Vector2,car,heading:Vector2,start:Ve
 	var best:=Vector2.INF
 	var distance:=42.
 	while at<=a.distance_to(b)-11.:
-		var center:=a+axis*at+outward*5.8
+		var center:=a+axis*at+outward*BAY_OFFSET
 		var allowed:=minf(absf(at-marks.z),absf(at-marks.w))>=4.8
 		at+=6.4
 		if not allowed or center.distance_to(goal)>=distance or (center-start).dot(heading)<8.:continue

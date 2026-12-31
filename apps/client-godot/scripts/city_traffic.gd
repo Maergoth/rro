@@ -73,7 +73,7 @@ class Circuit:
 
 	func stop_line(d:float) -> float:
 		if not stops:return 11.
-		var i:=approaches.bsearch(d)
+		var i:int=approaches.bsearch(d)
 		return stops[0 if i==stops.size() else i]
 
 	func append(p:Vector2,weight:=1.) -> void:

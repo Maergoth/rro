@@ -38,7 +38,7 @@ func parking_end(city,route:PackedVector2Array) -> Vector2:
 		if not bay.is_finite():continue
 		curb_side=outward
 		route.resize(i+1)
-		route[i]=bay-outward*5.8
+		route[i]=bay-outward*Survey.BAY_OFFSET
 		return bay
 	return Vector2.INF
 
@@ -71,7 +71,7 @@ func plan(city,stop:Dictionary) -> bool:
 		var length:=a.distance_to(b)
 		if length<.1:continue
 		forward=a.direction_to(b)
-		var across:=-forward.orthogonal()*side
+		var across:Vector2=-forward.orthogonal()*side
 		var lane:Vector2=across*city.traffic.LANE
 		var trim:=minf(3.,length*.22)
 		if i>1 or start.distance_to(a)>7.:add(a+forward*trim+lane)

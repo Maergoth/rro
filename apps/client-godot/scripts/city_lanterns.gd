@@ -2,12 +2,14 @@ extends RefCounted
 ## Street furniture on mapped, built-up roads. The post, its kerb footprint
 ## and its light share one position and retire with the surrounding block.
 const Tag=preload("res://scripts/outdoor_surfaces.gd").Tag
-const OFFSET:=6.43
+# Outside a 2.64 m parking bay, inside the nearer walking lane at 7.85 m.
+# Both bases also clear vehicles saved at the previous 5.8 m curb offset.
+const OFFSET:=7.25
 const SIZE:=640
 const PITCH:=1.25
 const HALF:=SIZE*PITCH*.5
 const FOOT:=.32
-const TREE_OFFSET:=6.76
+const TREE_OFFSET:=7.26
 const Grove=preload("res://scripts/street_grove.gd")
 const IRON:="283749"+Tag.METAL
 const COLLAR:="ad8051"+Tag.BRUSHED

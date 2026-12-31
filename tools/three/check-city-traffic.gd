@@ -252,17 +252,17 @@ func check_auto(flow:Traffic) -> void:
 		if not car.free_space(car.center,axis):continue
 		var pilot:=preload("res://scripts/city_autodrive.gd").new()
 		if not pilot.plan(city,{"x":destination.x,"z":destination.y}):continue
-		if absf((pilot.points[-1]-a).dot(shoulder)-5.8)>.01:continue
+		if absf((pilot.points[-1]-a).dot(shoulder)-Survey.Survey.BAY_OFFSET)>.01:continue
 		# Move a renter in after the route was chosen. Only this side of
 		# the road should be lost, and a new plan must find another spot.
 		var bay:Vector2=pilot.points[-1]
-		var road:=bay-shoulder*5.8
+		var road:=bay-shoulder*Survey.Survey.BAY_OFFSET
 		var house:=bay+shoulder*12.
 		city.parcels[1]={"x":house.x-6.,"z":house.y-6.,"width":12.,"depth":12.,
 			"entrance":[road.x,road.y],"lateral":absf(shoulder.x)>absf(shoulder.y)}
 		city.homes=[{"lot":1,"unit":3}]
 		check(not pilot.review_parking(city),"Auto kept an occupied bay")
-		check(not flow.survey.blocks_frontage(flow.survey.occupied_curbs(city),road-shoulder*5.8,-shoulder),"Lost the opposite curb")
+		check(not flow.survey.blocks_frontage(flow.survey.occupied_curbs(city),road-shoulder*Survey.Survey.BAY_OFFSET,-shoulder),"Lost the opposite curb")
 		var alternate:=preload("res://scripts/city_autodrive.gd").new()
 		if alternate.plan(city,{"x":destination.x,"z":destination.y}):
 			check(alternate.review_parking(city) and alternate.points[-1].distance_to(bay)>3.,"Auto returned to the occupied frontage")

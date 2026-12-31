@@ -90,6 +90,11 @@ signal received
 signal car_relocated
 var delivery_ack:=""
 
+func update_car_marker(slot:Dictionary,guide:bool) -> void:
+	if guide or not destination or destination.get("kind")=="car":
+		destination={"id":"car","kind":"car","name":"My car","x":slot.x,"z":slot.z}
+	car_relocated.emit()
+
 func report_impact() -> void:
 	pending=true
 	if driver_seat and is_instance_valid(driver_seat.sound_drive):

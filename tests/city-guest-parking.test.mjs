@@ -129,6 +129,8 @@ test("parking uses the outer marked shoulders of a divided boulevard and never t
   const bays=streetParking(district,{x:50,z:6},-1,49,true);
   assert.ok(bays.some(b=>b.z<0)&&bays.some(b=>b.z>12));
   for(const b of bays){
+    const offset=b.z<0?-b.z:b.z-12;
+    assert.ok(Math.abs(offset-5.4)<.001 && offset-2.38/2>4 && offset+2.38/2<7.26-.445);
     assert.ok(b.z<0||b.z>12,"bay between carriageways");
     if(b.z<0)assert.ok(Math.abs(b.x-53)>=4.9,"blocked driveway");
     assert.ok(Math.abs(b.x-(b.z<0?13:50))>=4.8,"bay on zebra");

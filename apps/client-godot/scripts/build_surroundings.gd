@@ -60,7 +60,7 @@ func restaurant(city,editor,title:String) -> void:
 	for walk:Dictionary in district.project.walks:
 		if walk.restaurantId!=city.studio_site:continue
 		var normal:=Venue.point(walk.access.doorNormal)
-		var doorstep:=Venue.point(walk.access.path[-1])-normal*Venue.DOOR_INSET
+		var doorstep:Vector2=Venue.point(walk.access.path[-1])-normal*Venue.DOOR_INSET
 		var frame:=Venue.mount(Vector2(editor.map_size.x*.5,editor.map_size.y),normal,doorstep,Rect2())
 		frame.origin.y=city.service.sites[city.studio_site].level+.045
 		if district.trip.restaurantId==city.studio_site:
